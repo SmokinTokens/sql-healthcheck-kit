@@ -333,9 +333,35 @@ class StrictTests(unittest.TestCase):
         import contextlib
         import io
         for bad in ("-1", "61", "nan", "inf"):
-            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit):
+            err = io.StringIO()
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(err):
+                with self.assertRaises(SystemExit) as cm:
                     self.run_main(d, docs, xe, tdb, ["--window-tolerance-s", bad])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("--window-tolerance-s must be a number from 0 to 60", err.getvalue())
+        for ok in ("0", "0.5", "60"):
+            with tempfile.TemporaryDirectory() as d:
+                rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3", "--window-tolerance-s", ok])
+            self.assertEqual(rc, 0, md)
+
+    def test_window_edge_is_exact_not_float_rounded(self):
+        # start 00:00:01, wall 1000 ms -> window ends at 00:00:02 exactly; 100 ns later is outside
+        c = {"start_epoch": E0 + 1, "client_wall_ms": 1000.0}
+        edge = aggregate.parse_xe(xe_line("2026-01-01T00:00:02.0000000Z", "master", 1, 1, "x"))[0]
+        past = aggregate.parse_xe(xe_line("2026-01-01T00:00:02.0000001Z", "master", 1, 1, "x"))[0]
+        before = aggregate.parse_xe(xe_line("2026-01-01T00:00:00.9999999Z", "master", 1, 1, "x"))[0]
+        self.assertTrue(aggregate.in_window(edge, c, 0))
+        self.assertFalse(aggregate.in_window(past, c, 0))
+        self.assertFalse(aggregate.in_window(before, c, 0))
+        self.assertTrue(aggregate.in_window(past, c, 2e-7))  # float 1e-7 is just under 100 ns
+
+    def test_database_name_with_edge_spaces_is_malformed_not_renamed(self):
+        docs, xe, tdb = self.full()
+        for bad_db in (" master", "master ", "\tmaster"):
+            lines = list(xe)
+            lines[0] = xe_line("2026-01-01T00:00:01", bad_db, 1000, 10, self.s1["sql"])
+            md = self.assert_incomplete(docs, lines, tdb, "1 malformed Extended Events lines")
+            self.assertIn("1 of 3 calls have no Extended Events row", md)
 
     def test_database_names_are_exact_not_case_folded(self):
         # case-sensitive server: Sales and sales are two databases with their own readings

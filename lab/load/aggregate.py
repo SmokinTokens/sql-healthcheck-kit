@@ -20,6 +20,7 @@ import argparse
 import calendar
 import csv
 import datetime
+import fractions
 import json
 import math
 import re
@@ -76,6 +77,12 @@ def parse_xe(text, malformed=None, trailer=None):
             if len(p) != len(XE_COLS):
                 raise ValueError("columns")
             r = dict(zip(XE_COLS, p))
+            # Database names are compared exactly, so never strip them: a name with leading or
+            # trailing spaces cannot be told apart from the trimmed name (and sqlcmd -W already
+            # cuts trailing spaces), so such a row is malformed, not silently renamed.
+            raw_db = ln.split(SEP)[XE_COLS.index("database")]
+            if raw_db != raw_db.strip():
+                raise ValueError("database name with edge spaces")
             for k in METRICS:
                 r[k] = _metric(r[k])
             r["text_sha256_utf16"] = r["text_sha256_utf16"].upper()
@@ -105,9 +112,9 @@ def parse_ts(ts):
 
 
 def ts_epoch(t):
-    """parse_ts key (UTC) -> POSIX seconds, for comparing with a call's start_epoch."""
+    """parse_ts key (UTC) -> exact POSIX seconds as a Fraction (no float rounding at 100 ns)."""
     dt, ticks = t
-    return calendar.timegm(dt.timetuple()) + ticks / 1e7
+    return fractions.Fraction(calendar.timegm(dt.timetuple())) + fractions.Fraction(ticks, 10 ** 7)
 
 
 # Default slack (seconds) around a call's window [start_epoch, start_epoch + client wall].
@@ -121,8 +128,11 @@ def in_window(x, c, tol_s):
     s, w = c.get("start_epoch"), c.get("client_wall_ms")
     if not (_reading(s) and _reading(w)):
         return False
+    # Exact arithmetic: an event 100 ns past the edge is outside, even with tolerance 0.
+    F = fractions.Fraction
+    s, w, tol = F(s), F(w), F(tol_s)
     e = ts_epoch(x["t"])
-    return s - tol_s <= e <= s + w / 1000.0 + tol_s
+    return s - tol <= e <= s + w / 1000 + tol
 
 
 def _ms(us):
