@@ -350,15 +350,28 @@ class StrictTests(unittest.TestCase):
         del docs[0]["calls"][0]["start_epoch"]
         self.assert_incomplete(docs, xe, tdb, "1 calls have no valid start_epoch")
 
-    def test_huge_integer_values_do_not_crash_strict(self):
-        # 10**309 overflows float(): must be handled as an int, not raise OverflowError
-        self.assertTrue(aggregate._reading(10 ** 309))
-        docs, xe, tdb = self.full()
-        docs[1]["calls"][0]["start_epoch"] = 10 ** 309  # finite int: must give a summary, not a traceback
-        with tempfile.TemporaryDirectory() as d:
-            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
-        self.assertIn(rc, (0, 4))
-        self.assertIn("# Collector load per check", md)
+    def test_reading_bounds(self):
+        self.assertTrue(aggregate._reading(aggregate.MAX_READING))
+        self.assertTrue(aggregate._reading(float(aggregate.MAX_READING)))
+        for bad in (aggregate.MAX_READING + 1, 10 ** 309, 10 ** 400, 1e300):
+            self.assertFalse(aggregate._reading(bad))  # never OverflowError
+
+    def test_huge_values_are_incomplete_not_a_crash(self):
+        # 10**309 overflows float(): rejected as invalid; summary must still be written
+        cases = (("start_epoch", "1 calls have no valid start_epoch"),
+                 ("client_wall_ms", "1 calls have no valid client wall time"))
+        for field, want in cases:
+            for huge in (10 ** 309, 10 ** 400):
+                docs, xe, tdb = self.full()
+                docs[1]["calls"][0][field] = huge
+                self.assert_incomplete(docs, xe, tdb, want)
+        docs, xe, tdb = self.full()  # two huge wall times on one check (median path)
+        for n in (0, 1):
+            docs[n]["calls"][0]["client_wall_ms"] = 10 ** 309
+        self.assert_incomplete(docs, xe, tdb, "2 calls have no valid client wall time")
+        docs, xe, _ = self.full()
+        tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 10 ** 309}]
+        self.assert_incomplete(docs, xe, tdb, "1 tempdb entries have no valid reading")
 
     def test_invalid_start_epoch_cannot_reorder_join(self):
         # run 3 claims to start before run 1 (negative / -Infinity): it must not take run 1's XE row

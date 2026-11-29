@@ -306,13 +306,19 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
     return why
 
 
+# Upper bound for any reading (tempdb KB, client wall ms, start epoch seconds). Far above any
+# real value (1e15 ms is ~31,000 years), low enough that sums, medians and /1000 stay finite.
+MAX_READING = 10 ** 15
+
+
 def _reading(v):
-    """A tempdb reading is a real, finite, non-negative number (not bool, None, '' or text)."""
+    """A reading is a real number in 0..MAX_READING (not bool, None, '', text, NaN or inf).
+    Ints are compared without float conversion, so huge ints are rejected, never an OverflowError."""
     if isinstance(v, bool):
         return False
-    if isinstance(v, int):  # no float conversion: huge ints would raise OverflowError
-        return v >= 0
-    return isinstance(v, float) and math.isfinite(v) and v >= 0
+    if isinstance(v, int):
+        return 0 <= v <= MAX_READING
+    return isinstance(v, float) and math.isfinite(v) and 0 <= v <= MAX_READING
 
 
 def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=()):
