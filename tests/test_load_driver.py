@@ -471,6 +471,30 @@ class RunLoadDriverTests(unittest.TestCase):
             os.kill(pid, signal.SIGKILL)
         self.assertFalse(alive, "child left by the collector survived the driver")
 
+    def test_term_before_col_pid_after_collector_exited_still_ends_its_group(self):
+        # 11-29 review: TERM lands between the collector's fork and COL_PID=$!, after the
+        # collector already exited (no longer in jobs -pr) but left a child in its group.
+        hook = os.path.join(self.d, "bash-env-exited")
+        with open(hook, "w") as f:
+            f.write('race_debug() {\n'
+                    '  if [[ "$BASH_COMMAND" == \'COL_PID=$!\' && "$BASHPID" == "$$" && -z "${race_done:-}" ]]; then\n'
+                    '    race_done=1; race_col=$!\n'
+                    '    while kill -0 "$race_col" 2>/dev/null; do sleep .01; done\n'
+                    '    kill -TERM "$$"\n'
+                    '  fi\n'
+                    '}\n'
+                    'trap race_debug DEBUG\n')
+        r = self.run_script(FAKE_COLLECTOR="orphan", RUNS="1", BASH_ENV=hook)
+        self.assertEqual(r.returncode, 143, r.stdout + r.stderr)
+        with open(os.path.join(self.d, "mark.orphan")) as f:
+            pid = int(f.read())
+        time.sleep(0.3)
+        alive = self.pid_alive(pid)
+        if alive:
+            os.kill(pid, signal.SIGKILL)
+        self.assertFalse(alive, "child of an exited collector survived a TERM before COL_PID=$!")
+        self.assert_stop_after_start_then_rm(self.calls())
+
     def test_collector_starts_in_its_own_process_group(self):
         with open(SCRIPT) as f:
             code = f.read()

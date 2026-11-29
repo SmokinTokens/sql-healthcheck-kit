@@ -82,6 +82,8 @@ export HC_PW="$(randpw)"
 
 WL_PID=""
 COL_PID=""
+COL_PREV="none"  # $! just before a collector launch (see cleanup)
+COL_LAUNCH=0     # 1 from just before a collector fork until its group is stopped
 CID=""          # set only after our own docker run succeeds
 XE_ON=0         # 1 from the moment xe-start.sql is attempted until xe-stop.sql succeeds
 FAIL=()
@@ -136,6 +138,11 @@ cleanup() {
   # the stop client either; xe_stop is bounded by timeout instead.
   trap - EXIT
   trap '' INT TERM
+  # A signal between the collector's fork and COL_PID=$! leaves COL_PID empty, and a
+  # collector that already exited is no longer in jobs -pr, while a child it left may
+  # still run in its group. $! is set at the fork, so take it when it changed since the
+  # launch began (COL_PREV). Linux keeps a pid unused while it still names a live group.
+  if [ -z "$COL_PID" ] && [ "$COL_LAUNCH" = 1 ] && [ "${!:-none}" != "$COL_PREV" ]; then COL_PID=$!; fi
   [ -n "$COL_PID" ] && kill -TERM -- "-$COL_PID" "$COL_PID" 2>/dev/null   # whole collector group
   stop_workload
   kill_jobs
@@ -270,14 +277,16 @@ for n in $(seq 1 "$RUNS"); do
   # setsid: the collector leads its own process group, so cleanup can TERM/KILL the whole
   # group, its docker exec / sqlcmd child included. A background job of this
   # non-interactive shell never leads a group, so setsid does not fork: the collector's
-  # pid ($!) is its group id.
+  # pid ($!) is its group id. COL_PREV/COL_LAUNCH let cleanup find that group even if a
+  # signal lands before COL_PID=$! runs.
+  COL_PREV="${!:-none}"; COL_LAUNCH=1
   ( cd "$ROOT" && exec setsid "$PY" lab/load/measure_collector.py --run "$n" --out "$OUT/calls-$n.json" \
       --server localhost --user hc_reader --trust-cert --sqlcmd "$SQLCMD" --docker "$CID" \
       --docker-cmd "$DOCKER" ) > "$OUT/run-$n.out" 2>"$OUT/run-$n.err" &
   COL_PID=$!
   wait "$COL_PID"; rc=$?
   stop_group "$COL_PID"   # a child the collector left behind (it exited or crashed) ends too
-  COL_PID=""
+  COL_PID=""; COL_LAUNCH=0
   cat "$OUT/run-$n.out" >> "$OUT/runs.log"
   [ "$rc" = 0 ] || FAIL+=("collector run $n exit $rc")
   sleep "$PAUSE"
