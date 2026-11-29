@@ -1,0 +1,136 @@
+"""LAB ONLY: run the real collector once and time every query it sends.
+
+This wraps the kit's own Sqlcmd connection, so the queries, their order and the guard
+are exactly what a customer run sends. For each call it records the check id, the
+database, the client wall time and a hash of the batch text.
+
+Client wall time is measured around one sqlcmd process: it includes process start,
+login and (with --docker) docker exec. It is an upper bound on what one check costs
+the client side, not the server-side CPU of the query. Server CPU, reads and tempdb
+need a separate server capture; the hash is there so that capture can be joined to
+these calls.
+
+Usage (from the kit root, password in SQLCMDPASSWORD as for sqlhc):
+  python3 lab/load/measure_collector.py --run 1 --out calls-1.json \\
+      --server localhost --user hc_reader --trust-cert \\
+      --sqlcmd /opt/mssql-tools18/bin/sqlcmd --docker CONTAINER
+
+Exit codes: 0 = complete run; 5 = run finished but some checks returned errors (the
+calls JSON is still written for diagnosis, but it is not a complete measurement).
+"""
+import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
+
+from sqlhc import runner  # noqa: E402
+from sqlhc.checks import DB_CHECKS, DB_PRIV_PROBE, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
+
+DBLIST_PREFIX = "SELECT name FROM sys.databases WHERE database_id > 4"
+
+
+def norm(sql):
+    """Normalise batch text for hashing: drop CR, LF/TAB -> space, trim spaces.
+
+    A server-side capture must apply the same steps (REPLACE chain + LTRIM/RTRIM)."""
+    return sql.replace("\r", "").replace("\n", " ").replace("\t", " ").strip(" ")
+
+
+def text_hash(sql):
+    """SHA-256 of the normalised text as UTF-16LE (= HASHBYTES('SHA2_256') over nvarchar)."""
+    return hashlib.sha256(norm(sql).encode("utf-16-le")).hexdigest().upper()
+
+
+def label_map():
+    return {norm(c["sql"]): c["id"] for c in SERVER_CHECKS + DB_CHECKS + [PRIV_PROBE, DB_PRIV_PROBE]}
+
+
+def label_of(sql, labels):
+    n = norm(sql)
+    if n in labels:
+        return labels[n]
+    if n.startswith(DBLIST_PREFIX):
+        return "DBLIST"
+    return "OTHER"
+
+
+class TimedConn:
+    """Drop-in for runner.Sqlcmd: forwards each query unchanged and records its timing."""
+
+    def __init__(self, inner, run, clock=time.perf_counter, wall=time.time):
+        self.inner, self.run, self.calls = inner, run, []
+        self.clock, self.wall = clock, wall
+        self.labels = label_map()
+
+    def query(self, sql, db="master"):
+        rec = {"run": self.run, "seq": len(self.calls) + 1, "check": label_of(sql, self.labels), "db": db,
+               "text_sha256_utf16": text_hash(sql), "sql": sql}
+        t0, p0 = self.wall(), self.clock()
+        try:
+            rc, out, err = self.inner.query(sql, db)
+        except BaseException as e:
+            # A timeout or interrupt may still have cost the server something: keep the row, re-raise.
+            rec.update(start_epoch=round(t0, 3), client_wall_ms=round((self.clock() - p0) * 1000.0, 1),
+                       rc=None, out_bytes=0, exception=type(e).__name__)
+            self.calls.append(rec)
+            raise
+        rec.update(start_epoch=round(t0, 3), client_wall_ms=round((self.clock() - p0) * 1000.0, 1),
+                   rc=rc, out_bytes=len(out or ""))
+        self.calls.append(rec)
+        return rc, out, err
+
+
+def summarize(calls):
+    """Per (check id, database): call count and client wall ms min / median / max."""
+    groups = {}
+    for c in calls:
+        groups.setdefault((c["check"], c["db"]), []).append(c["client_wall_ms"])
+    out = []
+    for (chk, db), ms in sorted(groups.items()):
+        s = sorted(ms)
+        mid = len(s) // 2
+        med = s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2.0
+        out.append({"check": chk, "db": db, "calls": len(s), "min_ms": s[0],
+                    "median_ms": round(med, 1), "max_ms": s[-1]})
+    return out
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--run", type=int, required=True)
+    p.add_argument("--out", required=True, help="calls JSON to write (must not exist)")
+    p.add_argument("--server", required=True)
+    p.add_argument("--user", required=True)
+    p.add_argument("--trust-cert", action="store_true")
+    p.add_argument("--sqlcmd", default="sqlcmd")
+    p.add_argument("--docker")
+    p.add_argument("--docker-cmd", default="docker")
+    a = p.parse_args(argv)
+    # Check the output path before any SQL runs, so a bad path cannot waste a lab run.
+    if os.path.lexists(a.out):
+        raise SystemExit(f"refusing to overwrite {a.out}")
+    if not os.path.isdir(os.path.dirname(os.path.abspath(a.out))):
+        raise SystemExit(f"output folder does not exist: {os.path.dirname(os.path.abspath(a.out))}")
+    inner = runner.Sqlcmd(a.server, a.user, False, a.trust_cert, a.docker, a.sqlcmd, docker_cmd=a.docker_cmd)
+    conn = TimedConn(inner, a.run)
+    t0 = time.perf_counter()
+    data = runner.collect(conn)
+    total = (time.perf_counter() - t0) * 1000.0
+    errors = runner.errors_of(data)
+    doc = {"run": a.run, "started": data["started"], "collector_secs": data["secs"],
+           "total_wall_ms": round(total, 1), "dbs": data["dbs"], "check_errors": errors,
+           "per_check": summarize(conn.calls), "calls": conn.calls}
+    with open(a.out, "x", encoding="utf-8") as f:
+        json.dump(doc, f, indent=1)
+    print(json.dumps({"run": a.run, "calls": len(conn.calls), "total_wall_ms": doc["total_wall_ms"],
+                      "check_errors": len(errors)}))
+    return 5 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
