@@ -39,12 +39,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$(dirname "$HERE")")"
 PY="${PY:-python3}"
 SEPC=$'\x1f'
-case "$RUNS" in ''|*[!0-9]*|0) echo "refusing: RUNS must be a positive whole number"; exit 2;; esac
+# Positive whole numbers only, no leading zero: timeout treats 0 (and 00) as "no limit",
+# and $(( )) reads 08/09 as bad octal.
+case "$RUNS" in ''|*[!0-9]*|0*) echo "refusing: RUNS must be a positive whole number"; exit 2;; esac
 case "$PAUSE" in ''|*[!0-9]*) echo "refusing: PAUSE must be a whole number of seconds"; exit 2;; esac
 WL_WAIT="${WL_WAIT:-30}"   # seconds to wait for workload sessions to end after the loop stops
-case "$WL_WAIT" in ''|*[!0-9]*|0) echo "refusing: WL_WAIT must be a positive whole number"; exit 2;; esac
+case "$WL_WAIT" in ''|*[!0-9]*|0*) echo "refusing: WL_WAIT must be a positive whole number"; exit 2;; esac
 CLEAN_TIMEOUT="${CLEAN_TIMEOUT:-60}"   # seconds each exit step (capture stop, container stop/rm) may take
-case "$CLEAN_TIMEOUT" in ''|*[!0-9]*|0) echo "refusing: CLEAN_TIMEOUT must be a positive whole number"; exit 2;; esac
+case "$CLEAN_TIMEOUT" in ''|*[!0-9]*|0*) echo "refusing: CLEAN_TIMEOUT must be a positive whole number"; exit 2;; esac
 [ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
 mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
 OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
@@ -137,7 +139,9 @@ as_sa() {  # $1 = sql file on stdin; output withheld (failed batches can echo va
 }
 sa_out() {  # $1 = sql file, $2 = output file (sep 0x1F, no headers, trailing spaces trimmed)
   # No -y: sqlcmd rejects -h with -y 0, and -W with -y. No output column is (max), so default widths fit.
-  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+  # Bounded like the cleanup steps (CLEAN_TIMEOUT s; exit 124/137 on timeout): a hung export
+  # must not hold the run, and the cleanup that stops the capture, forever.
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
     $SQLCMD -S localhost -U sa -C -b -x -h -1 -W -s "$SEPC" -i /dev/stdin < "$1" > "$2" 2>"$2.err"
 }
 SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C -h -1 -W \

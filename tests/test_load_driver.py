@@ -66,6 +66,9 @@ if cmd == "exec":
                 time.sleep(delay)
         elif "fn_xe_file_target_read_file" in sql:
             kind = "xe-export"
+            if os.environ.get("FAKE_EXPORT_HANG"):
+                out("exec xe-export")
+                time.sleep(120)
             print("XEF\x1f1\x1f0")
         elif "WHILE @i < 200" in sql:
             kind = "workload"
@@ -365,10 +368,33 @@ class RunLoadDriverTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(self.calls(), [])
         os.rmdir(self.out)
-        for bad in ("0", "x", "-1", "2.5", "1 2"):  # empty RUNS means the default, 3
+        for bad in ("0", "00", "000", "01", "x", "-1", "2.5", "1 2"):  # empty RUNS means the default, 3
             r = self.run_script(RUNS=bad)
             self.assertEqual(r.returncode, 2, bad)
         self.assertEqual(self.calls(), [])
+
+    def test_refuses_zero_or_leading_zero_timeouts(self):
+        # timeout(1) reads 0 and 00 as "no limit", so they must never pass as positive.
+        for var in ("WL_WAIT", "CLEAN_TIMEOUT"):
+            for bad in ("0", "00", "000", "05", "x", "-1", "1.5"):
+                with self.subTest(var=var, bad=bad):
+                    r = self.run_script(**{var: bad})
+                    self.assertEqual(r.returncode, 2, (var, bad, r.stdout))
+                    self.assertIn(f"refusing: {var} must be a positive whole number", r.stdout)
+                    self.assertFalse(os.path.exists(self.out), (var, bad))
+        self.assertEqual(self.calls(), [])
+
+    def test_hung_xe_export_is_bounded_and_incomplete(self):
+        t0 = time.time()
+        r = self.run_script(FAKE_EXPORT_HANG="1", CLEAN_TIMEOUT="1")
+        self.assertLess(time.time() - t0, 30, "hung xe export was not bounded")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        c = self.calls()
+        self.assertIn("exec xe-export", c)
+        self.assertLess(c.index("exec xe-stop"), c.index("exec xe-export"))
+        self.assertEqual(c[-1], "rm", c)
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertRegex(f.read(), r"xe export exit (124|137)")
 
     def test_script_text_rules(self):
         import re
