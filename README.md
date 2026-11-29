@@ -248,7 +248,8 @@ against them, so a row is a lead to check, not proof of a slow query. Statistics
 `NORECOMPUTE` are labelled so, because someone chose that. The function returns no row
 (not an error) when the login may not view a statistic, so D12 counts those as
 `statistics not readable by this login`, unknown rather than clean; the reader login is
-not given more rights for this check.
+not given more rights for this check. The executive summary then names each such database
+and how many statistics were skipped, and the run is never reported as clean.
 
 ## Quick start
 
