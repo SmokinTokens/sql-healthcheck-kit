@@ -27,4 +27,8 @@ SELECT
       NCHAR(13), N''), NCHAR(10), N' '), NCHAR(9), N' ')))), 2)
 FROM x
 ORDER BY 2;
+-- One trailer row: how many .xel files and events were read. More than one file means
+-- rollover (events may be lost) or a stale file from an earlier capture.
+SELECT 'XEF', COUNT(DISTINCT file_name), COUNT(*)
+FROM sys.fn_xe_file_target_read_file(N'/var/opt/mssql/log/hc_load*.xel', NULL, NULL, NULL);
 GO

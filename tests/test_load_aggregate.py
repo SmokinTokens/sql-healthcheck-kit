@@ -1,4 +1,6 @@
 """Offline tests for lab/load/aggregate.py and the lab/load/xe-*.sql capture. No SQL Server needed."""
+import calendar
+import datetime
 import hashlib
 import json
 import os
@@ -17,6 +19,9 @@ from sqlhc import runner  # noqa: E402
 from sqlhc.checks import DB_CHECKS, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
 
 SEP = "\x1f"
+# 2026-01-01T00:00:00Z: fixture call start_epoch values are offsets from this, on the same
+# clock as the XE timestamps, so each XE row falls inside its call window.
+E0 = calendar.timegm(datetime.datetime(2026, 1, 1).timetuple())
 LOAD = os.path.join(ROOT, "lab", "load")
 
 
@@ -31,6 +36,11 @@ def xe_line(ts, db, cpu_us, reads, text, writes=0, session="55"):
                      sql_hash(text)])
 
 
+def xef(lines, files=1):
+    """The XEF trailer xe-export.sql prints: .xel file count and event count."""
+    return SEP.join(["XEF", str(files), str(sum(1 for ln in lines if ln.split(SEP)[0] == "XE"))])
+
+
 def raw_line(ts, metrics, h, db="master"):
     """metrics = (duration, cpu, logical, physical, writes, rows) as strings."""
     return SEP.join(["XE", ts, "55", db, *metrics, "OK", h])
@@ -43,17 +53,17 @@ class AggregateTests(unittest.TestCase):
     def doc(self, run, t0):
         calls = []
         for i, (chk, db) in enumerate(((self.s1, "master"), (self.d1, "DemoShop"))):
-            calls.append({"run": run, "seq": i + 1, "check": chk["id"], "db": db, "start_epoch": t0 + i,
+            calls.append({"run": run, "seq": i + 1, "check": chk["id"], "db": db, "start_epoch": E0 + t0 + i,
                           "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(chk["sql"])})
         return {"run": run, "complete": True, "incomplete_reasons": [], "calls": calls, "check_errors": []}
 
     def test_join_in_time_order_across_runs(self):
-        docs = [self.doc(1, 100), self.doc(2, 200)]
+        docs = [self.doc(1, 1), self.doc(2, 61)]
         xe = aggregate.parse_xe("\n".join([
             xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"] + "\n"),
             xe_line("2026-01-01T00:00:02", "DemoShop", 3000, 30, self.d1["sql"] + "\n"),
             xe_line("2026-01-01T00:01:01", "master", 2000, 20, self.s1["sql"] + "\n"),
-            xe_line("2026-01-01T00:01:02", "demoshop", 4000, 40, self.d1["sql"] + "\n"),
+            xe_line("2026-01-01T00:01:02", "DemoShop", 4000, 40, self.d1["sql"] + "\n"),
             "garbage line",
         ]))
         rows, unmatched = aggregate.join(docs, xe, [{"check": self.d1["id"], "db": "DemoShop", "tempdb_kb": 16}])
@@ -68,7 +78,7 @@ class AggregateTests(unittest.TestCase):
         self.assertIn("- image: test", md)
 
     def test_unmatched_reported_not_dropped(self):
-        docs = [self.doc(1, 100)]
+        docs = [self.doc(1, 1)]
         xe = aggregate.parse_xe(xe_line("2026-01-01T00:00:01", "tempdb", 9, 9, "SELECT 1"))
         rows, unmatched = aggregate.join(docs, xe)
         self.assertEqual(len(unmatched), 1)
@@ -78,7 +88,7 @@ class AggregateTests(unittest.TestCase):
         self.assertIn("## Unmatched XE rows", md)
 
     def test_same_hash_other_database_does_not_match(self):
-        docs = [self.doc(1, 100)]
+        docs = [self.doc(1, 1)]
         xe = aggregate.parse_xe(xe_line("2026-01-01T00:00:01", "tempdb", 9, 9, self.d1["sql"]))
         rows, unmatched = aggregate.join(docs, xe)
         self.assertEqual(len(unmatched), 1)
@@ -88,7 +98,7 @@ class AggregateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cp, xp = os.path.join(d, "calls-1.json"), os.path.join(d, "xe.txt")
             with open(cp, "w") as f:
-                json.dump(self.doc(1, 100), f)
+                json.dump(self.doc(1, 1), f)
             with open(xp, "w") as f:
                 f.write(xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"]) + "\n")
             args = ["--calls", cp, "--xe", xp, "--csv", os.path.join(d, "o.csv"), "--summary", os.path.join(d, "s.md")]
@@ -104,7 +114,7 @@ class AggregateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             cp, xp = os.path.join(d, "calls-1.json"), os.path.join(d, "xe.txt")
             with open(cp, "w") as f:
-                json.dump(self.doc(1, 100), f)
+                json.dump(self.doc(1, 1), f)
             with open(xp, "w") as f:
                 f.write("")
             import contextlib
@@ -160,10 +170,10 @@ class StrictTests(unittest.TestCase):
     def doc(self, run, errors=()):
         return {"run": run, "complete": not errors, "incomplete_reasons": ["check_errors"] if errors else [],
                 "check_errors": list(errors), "skipped_dbs": [], "calls": [
-                    {"run": run, "seq": 1, "check": self.s1["id"], "db": "master", "start_epoch": 100 + run,
+                    {"run": run, "seq": 1, "check": self.s1["id"], "db": "master", "start_epoch": E0 + run,
                      "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(self.s1["sql"])}]}
 
-    def run_main(self, d, docs, xe_lines, tempdb, extra=()):
+    def run_main(self, d, docs, xe_lines, tempdb, extra=(), trailer=True):
         paths = []
         for doc in docs:
             p = os.path.join(d, f"calls-{doc['run']}.json")
@@ -172,7 +182,7 @@ class StrictTests(unittest.TestCase):
             paths.append(p)
         xp, tp = os.path.join(d, "xe.txt"), os.path.join(d, "t.json")
         with open(xp, "w") as f:
-            f.write("\n".join(xe_lines) + "\n")
+            f.write("\n".join(list(xe_lines) + ([xef(xe_lines)] if trailer else [])) + "\n")
         args = ["--strict", "--calls", *paths, "--xe", xp, "--csv", os.path.join(d, "o.csv"),
                 "--summary", os.path.join(d, "s.md"), *extra]
         if tempdb is not None:
@@ -268,8 +278,88 @@ class StrictTests(unittest.TestCase):
     def test_conflicting_tempdb_readings_are_incomplete(self):
         docs, xe, _ = self.full()
         tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0},
-               {"check": self.s1["id"], "db": "MASTER", "tempdb_kb": 64}]
+               {"check": self.s1["id"], "db": "master", "tempdb_kb": 64}]
         self.assert_incomplete(docs, xe, tdb, "1 check/db pairs have conflicting tempdb readings")
+
+    # --- pre-publish findings: XE file bound, call time window, exact database names ---
+
+    def test_missing_or_bad_xef_trailer_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"], trailer=False)
+        self.assertEqual(rc, 4)
+        self.assertIn("export has 0 XEF trailer lines (need exactly 1)", md)
+        self.assert_incomplete(docs, xe + [xef(xe)], tdb, "export has 2 XEF trailer lines")
+        self.assert_incomplete(docs, xe + [SEP.join(["XEF", "x", "3"])], tdb, "1 malformed Extended Events lines")
+
+    def test_rollover_or_stale_xel_file_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe + [xef(xe, files=2)], tdb, ["--expect-runs", "3"], trailer=False)
+        self.assertEqual(rc, 4)
+        self.assertIn("capture spans 2 .xel files (rollover or stale file; need 1)", md)
+
+    def test_xef_event_count_must_match_rows(self):
+        docs, xe, tdb = self.full()
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe + [SEP.join(["XEF", "1", "5"])], tdb, ["--expect-runs", "3"],
+                                   trailer=False)
+        self.assertEqual(rc, 4)
+        self.assertIn("lists 3 rows but the trailer counts 5 events", md)
+
+    def test_xe_event_outside_call_window_never_matches(self):
+        # a Nov call must not take a Jan event with the same hash (stale file / other capture)
+        docs, _, tdb = self.full()
+        for d in docs:
+            d["calls"][0]["start_epoch"] = calendar.timegm(datetime.datetime(2025, 11, 1).timetuple()) + d["run"]
+        xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000, 10, self.s1["sql"]) for n in (1, 2, 3)]
+        md = self.assert_incomplete(docs, xe, tdb, "3 Extended Events rows fall outside their call's time window")
+        self.assertIn("3 of 3 calls have no Extended Events row", md)
+
+    def test_window_bounds_and_tolerance(self):
+        c = {"start_epoch": E0 + 10, "client_wall_ms": 500.0}  # window 00:00:10.0 .. 00:00:10.5
+        row = aggregate.parse_xe(xe_line("2026-01-01T00:00:10.4", "master", 1, 1, "x"))[0]
+        self.assertTrue(aggregate.in_window(row, c, 0))
+        late = aggregate.parse_xe(xe_line("2026-01-01T00:00:11.0", "master", 1, 1, "x"))[0]
+        self.assertFalse(aggregate.in_window(late, c, 0))
+        self.assertTrue(aggregate.in_window(late, c, 1.0))
+        early = aggregate.parse_xe(xe_line("2026-01-01T00:00:08.9", "master", 1, 1, "x"))[0]
+        self.assertFalse(aggregate.in_window(early, c, 1.0))
+        for bad in ({"client_wall_ms": 1.0}, {"start_epoch": E0, "client_wall_ms": None}):
+            self.assertFalse(aggregate.in_window(row, bad, 60))
+
+    def test_window_tolerance_flag_is_bounded(self):
+        docs, xe, tdb = self.full()
+        import contextlib
+        import io
+        for bad in ("-1", "61", "nan", "inf"):
+            with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    self.run_main(d, docs, xe, tdb, ["--window-tolerance-s", bad])
+
+    def test_database_names_are_exact_not_case_folded(self):
+        # case-sensitive server: Sales and sales are two databases with their own readings
+        docs, xe, _ = self.full()
+        docs[1]["calls"][0]["db"] = "Sales"
+        docs[2]["calls"][0]["db"] = "sales"
+        xe = [xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"]),
+              xe_line("2026-01-01T00:00:02", "Sales", 2000, 10, self.s1["sql"]),
+              xe_line("2026-01-01T00:00:03", "sales", 3000, 10, self.s1["sql"])]
+        tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0},
+               {"check": self.s1["id"], "db": "Sales", "tempdb_kb": 8},
+               {"check": self.s1["id"], "db": "sales", "tempdb_kb": 64}]
+        rows, un = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)), tdb)
+        self.assertEqual(un, [])
+        self.assertEqual([(r["db"], r["cpu_ms"], r["tempdb_kb"]) for r in rows],
+                         [("master", 1.0, 0), ("Sales", 2.0, 8), ("sales", 3.0, 64)])
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
+        self.assertEqual(rc, 0, md)
+        # only one of the two readings given: the other database has none (no case-folded borrow)
+        md = self.assert_incomplete(docs, xe, tdb[:2], "1 check/db pairs have no tempdb reading")
+        # XE row for a case-different name does not match the call
+        xe[2] = xe_line("2026-01-01T00:00:03", "SALES", 3000, 10, self.s1["sql"])
+        self.assert_incomplete(docs, xe, tdb, "1 of 3 calls have no Extended Events row")
 
     def test_call_run_ids_must_match_their_file(self):
         docs, xe, tdb = self.full()
@@ -282,7 +372,7 @@ class StrictTests(unittest.TestCase):
     def test_duplicate_run_files_are_incomplete(self):
         docs, xe, tdb = self.full(2)
         docs.append(self.doc(2))
-        docs[2]["calls"][0]["start_epoch"] = 103
+        docs[2]["calls"][0]["start_epoch"] = E0 + 3
         xe.append(xe_line("2026-01-01T00:00:03", "master", 1000, 10, self.s1["sql"]))
         with tempfile.TemporaryDirectory() as d:
             # write the duplicate under a different file name
@@ -294,7 +384,7 @@ class StrictTests(unittest.TestCase):
                 paths.append(p)
             xp, tp = os.path.join(d, "xe.txt"), os.path.join(d, "t.json")
             with open(xp, "w") as f:
-                f.write("\n".join(xe) + "\n")
+                f.write("\n".join(xe + [xef(xe)]) + "\n")
             with open(tp, "w") as f:
                 json.dump(tdb, f)
             rc = aggregate.main(["--strict", "--calls", *paths, "--xe", xp, "--tempdb", tp,
@@ -380,7 +470,7 @@ class StrictTests(unittest.TestCase):
             xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000 * n, 10, self.s1["sql"]) for n in (1, 2, 3)]
             docs[2]["calls"][0]["start_epoch"] = bad
             rows, _ = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)))
-            self.assertEqual([(r["run"], r["cpu_ms"]) for r in rows], [(1, 1.0), (2, 2.0), (3, 3.0)])
+            self.assertEqual([(r["run"], r["cpu_ms"]) for r in rows], [(1, 1.0), (2, 2.0), (3, "")])
 
     def test_xe_result_other_than_ok_is_incomplete(self):
         for bad in ("Error", "Abort", "NULL", ""):
@@ -488,7 +578,8 @@ class EndToEndTests(unittest.TestCase):
     """measure_collector calls JSON -> server-side hash of the SAME text -> strict aggregate passes."""
 
     def test_real_collector_calls_join_completely(self):
-        conn = mc.TimedConn(FakeInner(), run=1)
+        ticks = iter(range(1000))
+        conn = mc.TimedConn(FakeInner(), run=1, wall=lambda: E0 + next(ticks))
         runner.collect(conn)
         doc = {"run": 1, "complete": True, "incomplete_reasons": [], "check_errors": [], "skipped_dbs": [],
                "calls": conn.calls}
@@ -503,7 +594,7 @@ class EndToEndTests(unittest.TestCase):
             with open(cp, "w") as f:
                 json.dump(doc, f)
             with open(xp, "w") as f:
-                f.write("\n".join(xe) + "\n")
+                f.write("\n".join(xe + [xef(xe)]) + "\n")
             with open(tp, "w") as f:
                 json.dump(tdb, f)
             rc = aggregate.main(["--strict", "--expect-runs", "1", "--calls", cp, "--xe", xp, "--tempdb", tp,
@@ -549,6 +640,25 @@ class XeSqlTests(unittest.TestCase):
         self.assertIn("WHERE sqlserver.server_principal_name = N'hc_reader'", s)
         self.assertIn("EVENT_RETENTION_MODE = NO_EVENT_LOSS", s)
         self.assertIn("ACTION (sqlserver.session_id, sqlserver.database_name", s)
+
+    def test_capture_storage_is_bounded(self):
+        s = re.sub(r"--[^\n]*", "", self.read("xe-start.sql"))
+        self.assertRegex(s, r"max_file_size\s*=\s*50\b")
+        m = re.search(r"max_rollover_files\s*=\s*(\d+)", s)
+        if m is None:
+            self.fail("no max_rollover_files: XE storage would be unbounded")
+        self.assertTrue(1 <= int(m.group(1)) <= 5)
+
+    def test_export_prints_file_count_trailer(self):
+        s = self.read("xe-export.sql")
+        self.assertIn("SELECT 'XEF', COUNT(DISTINCT file_name), COUNT(*)", s)
+        rows, bad, tr = [], [], []
+        rows = aggregate.parse_xe(SEP.join(["XEF", "1", "0"]), bad, tr)
+        self.assertEqual((rows, bad, tr), ([], [], [(1, 0)]))
+
+    def test_stop_is_idempotent(self):
+        s = self.read("xe-stop.sql")
+        self.assertIn("IF EXISTS (SELECT 1 FROM sys.dm_xe_sessions WHERE name = N'hc_load')", s)
 
     def test_lab_sql_has_no_writes_outside_the_event_session(self):
         for name in ("xe-start.sql", "xe-stop.sql", "xe-export.sql"):

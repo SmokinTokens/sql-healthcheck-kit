@@ -3,16 +3,21 @@
 Inputs: calls-N.json (measure_collector.py), xe-raw.txt (xe-export.sql output) and
 optionally tempdb.json (a list of {"check", "db", "tempdb_kb"} readings). Outputs:
 per-call CSV and a one-page Markdown summary. Join rule: each XE row matches the next
-unused call with the same text hash and database, in time order. Unmatched rows on
+unused call with the same text hash and exact database name (case kept), in time
+order, and only if the event time falls inside that call's client window
+[start_epoch, start_epoch + client wall] +/- --window-tolerance-s. Unmatched rows on
 either side are counted and printed in the summary, never dropped silently. A line
 that starts with the XE tag but cannot be parsed is counted as malformed; with
 --strict any malformed line, incomplete calls file, NULL metric, XE result other than
-OK or invalid call start_epoch makes the result incomplete (exit 4).
+OK, invalid call start_epoch, XE row outside its call window, or an export trailer
+(XEF) that is missing, reports more than one .xel file or a different event count
+makes the result incomplete (exit 4).
 
   python3 lab/load/aggregate.py --calls calls-1.json calls-2.json calls-3.json \
       --xe xe-raw.txt --tempdb tempdb.json --csv per-check.csv --summary SUMMARY.md --meta meta.txt
 """
 import argparse
+import calendar
 import csv
 import datetime
 import json
@@ -42,14 +47,29 @@ def _metric(v):
     return int(v)
 
 
-def parse_xe(text, malformed=None):
+def parse_xe(text, malformed=None, trailer=None):
     """Parse xe-export.sql lines. Lines whose first field is the XE tag but which have
     the wrong column count, a non-numeric metric or a bad hash are appended (as line
     numbers) to `malformed` instead of being dropped silently. Other lines (sqlcmd
-    noise) are ignored."""
+    noise) are ignored. The XEF trailer line (file count, event count) is appended to
+    `trailer` as a (files, events) tuple; a bad trailer counts as malformed."""
     rows = []
     for n, ln in enumerate(text.splitlines(), 1):
         p = [x.strip() for x in ln.split(SEP)]
+        if p[0] == "XEF":
+            try:
+                if len(p) != 3:
+                    raise ValueError("columns")
+                files, events = _metric(p[1]), _metric(p[2])
+                if files is None or events is None:
+                    raise ValueError("null")
+            except ValueError:
+                if malformed is not None:
+                    malformed.append(n)
+                continue
+            if trailer is not None:
+                trailer.append((files, events))
+            continue
         if p[0] != "XE":
             continue
         try:
@@ -84,6 +104,27 @@ def parse_ts(ts):
     return (datetime.datetime.fromisoformat(m.group(1)), int((m.group(2) or "").ljust(7, "0")))
 
 
+def ts_epoch(t):
+    """parse_ts key (UTC) -> POSIX seconds, for comparing with a call's start_epoch."""
+    dt, ticks = t
+    return calendar.timegm(dt.timetuple()) + ticks / 1e7
+
+
+# Default slack (seconds) around a call's window [start_epoch, start_epoch + client wall].
+# Live run 4: every matched event fell inside its window with 0 s slack (same host clock).
+DEFAULT_WINDOW_TOL_S = 1.0
+
+
+def in_window(x, c, tol_s):
+    """True if XE row x completed inside call c's client window +/- tol_s seconds.
+    A call without a valid start_epoch or wall time has no window and never matches."""
+    s, w = c.get("start_epoch"), c.get("client_wall_ms")
+    if not (_reading(s) and _reading(w)):
+        return False
+    e = ts_epoch(x["t"])
+    return s - tol_s <= e <= s + w / 1000.0 + tol_s
+
+
 def _ms(us):
     return "" if us is None else round(us / 1000.0, 3)
 
@@ -104,29 +145,36 @@ def _id_key(v):
     return (0, v, "") if isinstance(v, int) and not isinstance(v, bool) else (1, 0, str(v))
 
 
-def join(call_docs, xe_rows, tempdb=None):
+def join(call_docs, xe_rows, tempdb=None, tol_s=DEFAULT_WINDOW_TOL_S, out_of_window=None):
+    """Database names are compared exactly (no case folding): on a case-sensitive server
+    Sales and sales are two databases. An XE row only matches the next pending call with
+    its hash and database if it completed inside that call's window (in_window); a row
+    outside it (stale file, wrong clock, other capture) stays unmatched and is also
+    appended to `out_of_window`."""
     calls = [c for d in call_docs for c in d["calls"]]
     calls.sort(key=lambda c: (_start_key(c), _id_key(c.get("run")), _id_key(c.get("seq"))))
     pending = defaultdict(deque)
     for c in calls:
-        pending[(c["text_sha256_utf16"], c["db"].lower())].append(c)
+        pending[(c["text_sha256_utf16"], c["db"])].append(c)
     unmatched_xe = []
     matched = {}
     for x in xe_rows:
-        q = pending.get((x["text_sha256_utf16"], (x["database"] or "").lower()))
-        if q:
+        q = pending.get((x["text_sha256_utf16"], x["database"] or ""))
+        if q and in_window(x, q[0], tol_s):
             matched[id(q.popleft())] = x
         else:
+            if q and out_of_window is not None:
+                out_of_window.append(x)
             unmatched_xe.append(x)
     # Only valid readings are shown; invalid or missing ones stay blank and --strict reports them.
-    tdb = {(t.get("check"), str(t.get("db", "")).lower()): t["tempdb_kb"] for t in (tempdb or [])
+    tdb = {(t.get("check"), str(t.get("db", ""))): t["tempdb_kb"] for t in (tempdb or [])
            if _reading(t.get("tempdb_kb"))}
     out = []
     for c in calls:
         x = matched.get(id(c))
         row = {"run": c["run"], "seq": c["seq"], "check": c["check"], "db": c["db"],
                "client_wall_ms": c["client_wall_ms"] if _reading(c.get("client_wall_ms")) else "",
-               "tempdb_kb": tdb.get((c["check"], c["db"].lower()), ""),
+               "tempdb_kb": tdb.get((c["check"], c["db"]), ""),
                "matched": "yes" if x else "no"}
         if x:
             row.update(server_ms=_ms(x["duration_us"]), cpu_ms=_ms(x["cpu_us"]),
@@ -230,9 +278,24 @@ def _sum(vals):
 
 
 def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, harness_failures=(),
-                 malformed_xe=(), null_xe=0, bad_result_xe=0):
-    """Return the reasons this measurement is not complete evidence (empty list = complete)."""
+                 malformed_xe=(), null_xe=0, bad_result_xe=0, out_of_window=0, xe_files=None, xe_lines=None):
+    """Return the reasons this measurement is not complete evidence (empty list = complete).
+    xe_files: list of (files, events) trailer tuples from parse_xe. Anything other than
+    exactly one trailer reporting exactly one .xel file means rollover (events may be
+    gone) or a stale file; an event count other than xe_lines (XE lines seen, parsed or
+    malformed) means a cut-off export."""
     why = list(harness_failures)
+    if xe_files is not None:
+        if len(xe_files) != 1:
+            why.append(f"Extended Events export has {len(xe_files)} XEF trailer lines (need exactly 1)")
+        else:
+            files, events = xe_files[0]
+            if files != 1:
+                why.append(f"Extended Events capture spans {files} .xel files (rollover or stale file; need 1)")
+            if xe_lines is not None and events != xe_lines:
+                why.append(f"Extended Events export lists {xe_lines} rows but the trailer counts {events} events")
+    if out_of_window:
+        why.append(f"{out_of_window} Extended Events rows fall outside their call's time window")
     runs = sorted(d["run"] for d in call_docs)
     if expect_runs is not None and (len(runs) != expect_runs or runs != list(range(1, expect_runs + 1))):
         why.append(f"expected runs 1..{expect_runs}, got {runs}")
@@ -287,7 +350,7 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
     else:
         have, bad, clash = {}, 0, set()
         for t in tempdb:
-            key = (t.get("check"), str(t.get("db", "")).lower())
+            key = (t.get("check"), str(t.get("db", "")))  # exact: Sales and sales are two databases
             v = t.get("tempdb_kb")
             if not _reading(v):
                 bad += 1
@@ -300,7 +363,7 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
         if clash:
             why.append(f"{len(clash)} check/db pairs have conflicting tempdb readings")
         miss = sorted({(r["check"], r["db"]) for r in rows if r["check"] not in ("DBLIST", "OTHER")
-                       and (r["check"], r["db"].lower()) not in have})
+                       and (r["check"], r["db"]) not in have})
         if miss:
             why.append(f"{len(miss)} check/db pairs have no tempdb reading")
     return why
@@ -396,16 +459,23 @@ def main(argv=None):
     p.add_argument("--strict", action="store_true",
                    help="exit 4 (summary marked INCOMPLETE) unless every run, call, XE row and tempdb reading is complete")
     p.add_argument("--expect-runs", type=int)
+    p.add_argument("--window-tolerance-s", type=float, default=DEFAULT_WINDOW_TOL_S,
+                   help="seconds of slack around each call's [start, start + client wall] window an XE "
+                        "row must fall in to match it (default %(default)s; must be 0..60)")
     p.add_argument("--harness-failure", action="append", default=[],
                    help="failure seen by the driver script; always makes the result incomplete")
     a = p.parse_args(argv)
+    if not (math.isfinite(a.window_tolerance_s) and 0 <= a.window_tolerance_s <= 60):
+        p.error("--window-tolerance-s must be a number from 0 to 60")
     docs = []
     for path in a.calls:
         with open(path, encoding="utf-8") as f:
             docs.append(json.load(f))
-    malformed = []
+    malformed, trailer = [], []
     with open(a.xe, encoding="utf-8", errors="replace") as f:
-        xe = parse_xe(f.read(), malformed)
+        xe_text = f.read()
+    xe = parse_xe(xe_text, malformed, trailer)
+    xe_lines = sum(1 for ln in xe_text.splitlines() if ln.split(SEP)[0].strip() == "XE")
     tdb = None
     if a.tempdb:
         with open(a.tempdb, encoding="utf-8") as f:
@@ -414,13 +484,14 @@ def main(argv=None):
     if a.meta:
         with open(a.meta, encoding="utf-8", errors="replace") as f:
             meta = [ln.strip() for ln in f if ln.strip() and not ln.startswith("ok:")]
-    rows, unmatched = join(docs, xe, tdb)
+    oow = []
+    rows, unmatched = join(docs, xe, tdb, a.window_tolerance_s, oow)
     call_hashes = {c["text_sha256_utf16"].upper() for d in docs for c in d.get("calls", [])}
     setup, unmatched = split_setup(xe, unmatched, call_hashes, len(rows))
     null_xe = sum(1 for x in xe if any(x[k] is None for k in METRICS))  # all rows, setup ones included
     bad_result = sum(1 for x in xe if x["result"] != "OK")  # all rows, setup ones included
     why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe,
-                        bad_result) if a.strict else [])
+                        bad_result, len(oow), trailer, xe_lines) if a.strict else [])
     with open(a.csv, "x", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS)
         w.writeheader()
@@ -429,7 +500,8 @@ def main(argv=None):
         f.write(summary(rows, unmatched, docs, meta, why, setup))
     print(json.dumps({"rows": len(rows), "matched": sum(1 for r in rows if r["matched"] == "yes"),
                       "unmatched_xe": len(unmatched), "malformed_xe": len(malformed),
-                      "setup_xe": sum(s["count"] for s in setup), "strict": a.strict,
+                      "setup_xe": sum(s["count"] for s in setup), "out_of_window_xe": len(oow),
+                      "strict": a.strict,
                       "complete": bool(a.strict) and not why, "incomplete_reasons": why}))
     return 4 if why else 0
 
