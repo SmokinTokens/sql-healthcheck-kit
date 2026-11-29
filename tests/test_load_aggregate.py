@@ -350,6 +350,16 @@ class StrictTests(unittest.TestCase):
         del docs[0]["calls"][0]["start_epoch"]
         self.assert_incomplete(docs, xe, tdb, "1 calls have no valid start_epoch")
 
+    def test_huge_integer_values_do_not_crash_strict(self):
+        # 10**309 overflows float(): must be handled as an int, not raise OverflowError
+        self.assertTrue(aggregate._reading(10 ** 309))
+        docs, xe, tdb = self.full()
+        docs[1]["calls"][0]["start_epoch"] = 10 ** 309  # finite int: must give a summary, not a traceback
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
+        self.assertIn(rc, (0, 4))
+        self.assertIn("# Collector load per check", md)
+
     def test_invalid_start_epoch_cannot_reorder_join(self):
         # run 3 claims to start before run 1 (negative / -Infinity): it must not take run 1's XE row
         for bad in (-1, float("-inf")):

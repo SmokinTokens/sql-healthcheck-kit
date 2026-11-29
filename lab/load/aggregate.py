@@ -308,7 +308,11 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
 
 def _reading(v):
     """A tempdb reading is a real, finite, non-negative number (not bool, None, '' or text)."""
-    return (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0)
+    if isinstance(v, bool):
+        return False
+    if isinstance(v, int):  # no float conversion: huge ints would raise OverflowError
+        return v >= 0
+    return isinstance(v, float) and math.isfinite(v) and v >= 0
 
 
 def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=()):
