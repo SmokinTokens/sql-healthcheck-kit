@@ -36,9 +36,15 @@ def tok(run):
     return f"hcload-{run:016x}"
 
 
+def host_hex(name):
+    """What xe-export.sql prints for client_hostname: UTF-16LE bytes as upper hex (CONVERT style 2).
+    "" and "NULL" pass through unchanged (sqlcmd prints NULL for a missing action)."""
+    return name if name in ("", "NULL") else name.encode("utf-16-le").hex().upper()
+
+
 def xe_line(ts, db, cpu_us, reads, text, writes=0, session="55", run=1, token=None):
     return SEP.join(["XE", ts, session, db, str(cpu_us * 2), str(cpu_us), str(reads), "0", str(writes), "1", "OK",
-                     sql_hash(text), tok(run) if token is None else token])
+                     sql_hash(text), host_hex(tok(run) if token is None else token)])
 
 
 def xef(lines, files=1):
@@ -48,7 +54,7 @@ def xef(lines, files=1):
 
 def raw_line(ts, metrics, h, db="master", run=1):
     """metrics = (duration, cpu, logical, physical, writes, rows) as strings."""
-    return SEP.join(["XE", ts, "55", db, *metrics, "OK", h, tok(run)])
+    return SEP.join(["XE", ts, "55", db, *metrics, "OK", h, host_hex(tok(run))])
 
 
 class AggregateTests(unittest.TestCase):
@@ -385,6 +391,30 @@ class StrictTests(unittest.TestCase):
         xe[2] = xe_line("2026-01-01T00:00:03", "master", 1000, 10, self.s1["sql"], run=2)
         self.assert_incomplete(docs, xe, tdb, "two or more calls files share a host_token")
 
+    def test_padded_or_multiline_hostname_is_not_this_runs_token(self):
+        # Review MED (207eea0): sqlcmd output is trimmed and split by line, so a raw hostname
+        # ' hcload-...' or 'hcload-...\nsuffix' used to pass strict as run 1. Hex export keeps
+        # the exact value; it never equals the token, so the row is foreign and strict fails.
+        for host in (" " + tok(1), tok(1) + " ", tok(1) + "\n", tok(1) + "\nforeign-host-suffix",
+                     tok(1) + SEP + "x", "\t" + tok(1), tok(1).upper()):
+            docs, xe, tdb = self.full()
+            xe[0] = xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"], token=host)
+            rows, _ = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)))
+            self.assertEqual(rows[0]["matched"], "no", repr(host))
+            md = self.assert_incomplete(docs, xe, tdb, "1 Extended Events rows carry no run token")
+            self.assertIn("1 of 3 calls have no Extended Events row", md)
+
+    def test_host_field_that_is_not_utf16_hex_is_malformed(self):
+        good = host_hex(tok(1))
+        # (Edge spaces around the hex are sqlcmd padding and harmless: hex itself has no spaces.)
+        for bad in (tok(1), good.lower(), good[:-2], good + "0", "0x" + good, "00D8"):  # 00D8 = lone surrogate
+            line = xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"]).rsplit(SEP, 1)[0]
+            bad_lines, tr = [], []
+            self.assertEqual(aggregate.parse_xe(line + SEP + bad, bad_lines, tr), [], repr(bad))
+            self.assertEqual(bad_lines, [1], repr(bad))
+        self.assertIsNone(aggregate.decode_host("NULL"))
+        self.assertEqual(aggregate.decode_host(good), tok(1))
+
     def test_setup_rows_with_foreign_token_keep_strict_failing(self):
         docs, xe, tdb = self.full()
         for n in range(1, 4):
@@ -577,14 +607,14 @@ class StrictTests(unittest.TestCase):
         for bad in ("Error", "Abort", "NULL", ""):
             docs, xe, tdb = self.full()
             xe[1] = SEP.join(["XE", "2026-01-01T00:00:02", "55", "master", "2000", "1000", "10", "0", "0", "1", bad,
-                              sql_hash(self.s1["sql"]), tok(2)])
+                              sql_hash(self.s1["sql"]), host_hex(tok(2))])
             self.assert_incomplete(docs, xe, tdb, "1 Extended Events rows have a result other than OK")
 
     def test_setup_shaped_rows_with_bad_result_are_not_setup(self):
         h = sql_hash("SET X ON")
         for bad in ("Error", "NULL"):
             extra = [SEP.join(["XE", f"2026-01-01T00:00:0{n - 1}.5", "55", "master", "100", "0", "0", "0", "0", "0",
-                               bad, h, tok(n)]) for n in (1, 2, 3)]
+                               bad, h, host_hex(tok(n))]) for n in (1, 2, 3)]
             docs, xe, tdb = self.full()
             md = self.assert_incomplete(docs, xe + extra, tdb, "3 Extended Events rows have a result other than OK")
             self.assertIn("3 Extended Events rows match no call", md)
@@ -763,7 +793,8 @@ class XeSqlTests(unittest.TestCase):
         exp = self.read("xe-export.sql")
         body = exp[exp.index("SELECT\n"):exp.index("FROM x")]
         self.assertTrue(body.rstrip().endswith(
-            "e.value('(event/action[@name=\"client_hostname\"]/value)[1]', 'nvarchar(128)')"))
+            "CONVERT(varchar(512), CAST(\n"
+            "    e.value('(event/action[@name=\"client_hostname\"]/value)[1]', 'nvarchar(128)') AS varbinary(256)), 2)"))
         self.assertEqual(aggregate.XE_COLS[-1], "host_token")
         self.assertEqual(aggregate.TOKEN_RE.pattern, r"^hcload-[0-9a-f]{16}$")
         self.assertTrue(aggregate._token(mc.new_run_token()))

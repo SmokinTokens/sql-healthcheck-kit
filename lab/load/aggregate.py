@@ -53,6 +53,22 @@ def _metric(v):
     return int(v)
 
 
+def decode_host(field):
+    """xe-export.sql prints client_hostname as hex of its UTF-16LE bytes, so spaces, line
+    breaks or the column separator inside a hostname cannot be trimmed away or split into
+    a fake row. Returns the exact hostname, or None for NULL / empty (no token: never matches,
+    --strict counts it). Raises ValueError for anything that is not whole UTF-16LE hex.
+    The value is not trimmed: ' hcload-...' stays a foreign hostname, never this run's token."""
+    if field in ("", "NULL"):
+        return None
+    if len(field) % 4 or not set(field) <= HEX:
+        raise ValueError("host hex")
+    try:
+        return bytes.fromhex(field).decode("utf-16-le")
+    except UnicodeDecodeError:
+        raise ValueError("host utf-16") from None
+
+
 def parse_xe(text, malformed=None, trailer=None):
     """Parse xe-export.sql lines. Lines whose first field is the XE tag but which have
     the wrong column count, a non-numeric metric or a bad hash are appended (as line
@@ -94,10 +110,7 @@ def parse_xe(text, malformed=None, trailer=None):
             if len(r["text_sha256_utf16"]) != 64 or not set(r["text_sha256_utf16"]) <= HEX:
                 raise ValueError("hash")
             r["t"] = parse_ts(r["ts"])
-            # Missing token (NULL / empty) is kept as None: it never matches a call and
-            # --strict counts it with the other rows that belong to no run of this capture.
-            if r["host_token"] in ("", "NULL"):
-                r["host_token"] = None
+            r["host_token"] = decode_host(r["host_token"])
         except ValueError:
             if malformed is not None:
                 malformed.append(n)
