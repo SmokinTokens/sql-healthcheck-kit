@@ -46,6 +46,7 @@ as_sa "$HERE/seed-demo.sql"
 as_sa "$HERE/seed-tlog.sql"
 as_sa "$HERE/seed-qs.sql"
 as_sa "$HERE/seed-certs.sql"
+as_sa "$HERE/seed-stats.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -100,3 +101,7 @@ python3 "$HERE/assert-qs.py" "$OUT/results.json"
 # Proof 8: the reader login judged the planted certificates (S29): TDE key never exported,
 # backup certificate expiring in 10 days; exported and unused certificates are not listed.
 python3 "$HERE/assert-certs.py" "$OUT/results.json"
+
+# Proof 9: the reader login ran D12 (statistics): StatsOff AUTO_UPDATE_STATISTICS OFF listed,
+# DemoShop (ON) not listed; the count of statistics it could not read is printed.
+python3 "$HERE/assert-stats.py" "$OUT/results.json"

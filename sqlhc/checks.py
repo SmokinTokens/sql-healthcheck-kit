@@ -648,6 +648,71 @@ WHERE q.actual_state IN (0, 1, 3) OR q.desired_state <> q.actual_state""",
                 "run SET QUERY_STORE CLEAR or CLEAR ALL as routine cleanup: it deletes the captured history "
                 "that forced plans and Query Store hints rely on, so treat it as a separate owner decision."),
     },
+    {
+        # Statistics health of the current database, three kinds of row:
+        # 1. AUTO_UPDATE_STATISTICS OFF (sys.databases.is_auto_update_stats_on = 0): plans keep
+        #    using out-of-date statistics until someone updates them by hand.
+        # 2. 'not readable': sys.dm_db_stats_properties returns an EMPTY rowset (no error) when
+        #    the login may not view a statistics object, so a missing row is counted and shown,
+        #    never read as healthy. Needs SELECT on the statistics columns, table ownership,
+        #    db_owner or db_ddladmin (Microsoft Learn, Permissions).
+        # 3. 'stale': user-table statistics last updated more than 7 server-local calendar days
+        #    ago whose modification_counter has reached Microsoft's SQL Server 2016+ (compat 130)
+        #    auto-update threshold for the row count at that update: 500 for <= 500 rows, else
+        #    MIN(500 + 0.20 * n, SQRT(1000 * n)). Older compatibility levels wait for 500 + 20 %.
+        #    last_updated NULL (empty table, no statistics blob) is skipped; memory-optimized
+        #    tables are skipped (their counter has a different meaning); indexed views are not read.
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/statistics/statistics#auto_update_statistics-option
+        "id": "D12", "title": "Stale statistics (7 days, past auto-update threshold) or AUTO_UPDATE_STATISTICS OFF",
+        "area": "Performance",
+        "sql": """;WITH st AS (
+ SELECT t.schema_id, t.name AS table_name, s.name AS stats_name, s.no_recompute,
+  p.stats_id AS p_stats_id, p.last_updated, p.rows AS stats_rows, p.modification_counter
+ FROM sys.tables t
+ JOIN sys.stats s ON s.object_id = t.object_id
+ OUTER APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) p
+ WHERE t.is_ms_shipped = 0 AND t.is_memory_optimized = 0)
+SELECT TOP (50) x.issue, x.table_name, x.stats_name, x.last_updated, x.stats_rows, x.modifications
+FROM (
+ SELECT 0 AS ord, CAST(0 AS bigint) AS sort_mods, 'AUTO_UPDATE_STATISTICS OFF' AS issue, '' AS table_name,
+  '' AS stats_name, '' AS last_updated, '' AS stats_rows, '' AS modifications
+ FROM sys.databases d WHERE d.database_id = DB_ID() AND d.is_auto_update_stats_on = 0
+ UNION ALL
+ SELECT 1, CAST(0 AS bigint), 'statistics not readable by this login', '', '', '',
+  CAST(COUNT(st.stats_name) AS varchar(20)), ''
+ FROM st WHERE st.p_stats_id IS NULL HAVING COUNT(st.stats_name) > 0
+ UNION ALL
+ SELECT 2, st.modification_counter,
+  CASE WHEN st.no_recompute = 1 THEN 'stale (NORECOMPUTE)' ELSE 'stale' END,
+  SCHEMA_NAME(st.schema_id) + '.' + st.table_name, st.stats_name,
+  CONVERT(varchar(19), st.last_updated, 120), CAST(st.stats_rows AS varchar(20)),
+  CAST(st.modification_counter AS varchar(20))
+ FROM st
+ WHERE st.p_stats_id IS NOT NULL AND st.last_updated IS NOT NULL AND st.stats_rows IS NOT NULL
+  AND st.last_updated < DATEADD(day, -7, GETDATE())
+  AND st.modification_counter >= CASE WHEN st.stats_rows <= 500 THEN 500
+   WHEN 500 + 0.20 * st.stats_rows < SQRT(1000.0 * st.stats_rows) THEN 500 + 0.20 * st.stats_rows
+   ELSE SQRT(1000.0 * st.stats_rows) END
+) x
+ORDER BY x.ord, x.sort_mods DESC, x.table_name, x.stats_name""",
+        "cols": ["issue", "table", "statistic", "last_updated", "rows_at_update", "modifications"],
+        "severity": "low",
+        "fix": ("Agree any change with the database owner first. AUTO_UPDATE_STATISTICS OFF: ask why; some "
+                "vendor applications or maintenance jobs manage statistics themselves. If nothing updates them on "
+                "a schedule and the vendor does not require OFF, run `ALTER DATABASE [name] SET "
+                "AUTO_UPDATE_STATISTICS ON` in a change window. Stale: with automatic updates ON, statistics "
+                "past the threshold are only refreshed when a query compiles against them, so a stale row can be "
+                "harmless if nothing reads it; check whether slow queries use the table first. To refresh one, "
+                "run `UPDATE STATISTICS [schema].[table] ([statistic])` in a quiet window: it reads the table "
+                "(FULLSCAN reads every row), and plans that use it recompile, which can change them for better "
+                "or worse; there is no undo for a statistics update. Stale (NORECOMPUTE): someone turned "
+                "automatic updates off for that statistic on purpose; ask before you change it, because an "
+                "update without NORECOMPUTE turns them back on. Not readable: this login may not view those "
+                "statistics (it needs SELECT on the columns, table ownership, db_owner or db_ddladmin), so the "
+                "result is unknown, not clean; do not add the reader to db_owner or db_ddladmin just for this "
+                "check. A top-50 list is not a full inventory."),
+    },
 ]
 
 # Privilege probe: read-only functions only. The runner refuses to run when the

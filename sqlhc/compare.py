@@ -48,13 +48,17 @@ KEY_COLS = {
     # D11: at most one row per database (sys.database_query_store_options), so a state
     # change (OFF -> READ_ONLY) is a changed detail, not a fix plus a new finding.
     "D11": [],
+    # D12: the issue is part of the key because the database-level rows (AUTO_UPDATE OFF,
+    # not readable) have an empty table/statistic; dates, row counts and modification
+    # counts are details. stale -> stale (NORECOMPUTE) shows as fixed plus new.
+    "D12": ["issue", "table", "statistic"],
     "S26": ["database"], "S27": ["database"],
     # S29: one row per certificate name (unique in master); counts and dates are details.
     "S29": ["certificate"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
-CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "D07": 50}
+CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "D07": 50, "D12": 50}
 # System databases are not in the 'dbs' list (database_id <= 4), so a run holds no
 # record of their state. master and tempdb cannot be set OFFLINE and the instance does
 # not run without them, so they are always covered. model and msdb have no state

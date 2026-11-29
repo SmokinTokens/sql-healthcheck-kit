@@ -199,7 +199,7 @@ class ReportTests(unittest.TestCase):
     def test_every_check_has_one_impact_line(self):
         ids = {c["id"] for c in SERVER_CHECKS + DB_CHECKS}
         self.assertEqual(set(IMPACT), ids)
-        self.assertEqual(len(IMPACT), 33)
+        self.assertEqual(len(IMPACT), 34)
         for cid, text in IMPACT.items():
             self.assertTrue(text.endswith("."), cid)
             self.assertNotIn("\n", text, cid)
@@ -1039,7 +1039,7 @@ class TransactionLogCheckTests(unittest.TestCase):
 
     def test_new_checks_sit_after_d06(self):
         ids = [c["id"] for c in DB_CHECKS]
-        self.assertEqual(ids[ids.index("D06") + 1:], ["D07", "D08", "D09", "D10", "D11"])
+        self.assertEqual(ids[ids.index("D06") + 1:], ["D07", "D08", "D09", "D10", "D11", "D12"])
 
     def test_findings_and_summary_include_log_checks(self):
         data = ReportTests().fake()
