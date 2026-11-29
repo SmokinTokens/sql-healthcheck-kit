@@ -133,9 +133,12 @@ def main(argv=None):
                "per_check": summarize(conn.calls), "calls": conn.calls}
         try:
             write_doc(a.out, doc)
-        except OSError as w:
-            # Never let a failed artifact write hide the original failure.
-            print(f"could not write incomplete artifact: {type(w).__name__}", file=sys.stderr)
+        except Exception as w:
+            # Never let a failed artifact write (or its diagnostic) hide the original failure.
+            try:
+                print(f"could not write incomplete artifact: {type(w).__name__}", file=sys.stderr)
+            except Exception:
+                pass
         raise
     total = (time.perf_counter() - t0) * 1000.0
     errors = runner.errors_of(data)

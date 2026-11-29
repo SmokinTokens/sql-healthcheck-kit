@@ -245,6 +245,34 @@ class MeasureTests(unittest.TestCase):
         finally:
             runner.Sqlcmd, mc.write_doc = orig, orig_w
 
+    def test_main_exception_survives_failed_write_and_broken_stderr(self):
+        class TimesOut(FakeInner):
+            def query(self, sql, db="master"):
+                raise subprocess.TimeoutExpired("sqlcmd", 1)
+
+        class BrokenStream:
+            def write(self, s):
+                raise BrokenPipeError(32, "Broken pipe")
+
+            def flush(self):
+                raise BrokenPipeError(32, "Broken pipe")
+
+        def bad_write(path, doc):
+            raise OSError("disk full")
+        orig, orig_w, orig_err = runner.Sqlcmd, mc.write_doc, sys.stderr
+        runner.Sqlcmd = lambda *a, **k: TimesOut()
+        mc.write_doc = bad_write
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                sys.stderr = BrokenStream()
+                try:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        mc.main(["--run", "1", "--out", os.path.join(d, "c.json"), "--server", "x", "--user", "u"])
+                finally:
+                    sys.stderr = orig_err
+        finally:
+            runner.Sqlcmd, mc.write_doc = orig, orig_w
+
 
 if __name__ == "__main__":
     unittest.main()
