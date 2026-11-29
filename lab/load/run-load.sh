@@ -11,8 +11,13 @@
 # failure after the start was attempted, and interrupt (INT/TERM), from the EXIT trap,
 # before the container is removed. So no capture keeps writing, even with KEEP=1.
 # During that cleanup further INT/TERM are ignored, so a second signal cannot cut the
-# stop short; the stop is bounded at 60 s instead. KEEP=1 stops the container (so no
-# SQL keeps running in it) but does not remove it.
+# stop short; the stop is bounded at 60 s instead. Cleanup also kills and reaps every
+# child still in the job table (TERM, then KILL), so a child launched just before a
+# signal cannot outlive the driver. Every docker call is bounded by a timeout, and the
+# setup SQL runs in the background + wait, so a hung client cannot hold a signal back.
+# The container is created, then started, so a created container that fails to start is
+# still removed (by id). KEEP=1 stops the container (so no SQL keeps running in it) but
+# does not remove it. EXPECT_IMAGE_ID is a literal hex prefix of the image id.
 #
 # Passwords: random, in this process's environment only, never on argv.
 # Usage: DOCKER="sudo -n --preserve-env=MSSQL_SA_PASSWORD,SQLCMDPASSWORD,HC_PW docker" \
@@ -47,6 +52,11 @@ WL_WAIT="${WL_WAIT:-30}"   # seconds to wait for workload sessions to end after 
 case "$WL_WAIT" in ''|*[!0-9]*|0*) echo "refusing: WL_WAIT must be a positive whole number"; exit 2;; esac
 CLEAN_TIMEOUT="${CLEAN_TIMEOUT:-60}"   # seconds each exit step (capture stop, container stop/rm) may take
 case "$CLEAN_TIMEOUT" in ''|*[!0-9]*|0*) echo "refusing: CLEAN_TIMEOUT must be a positive whole number"; exit 2;; esac
+STEP_TIMEOUT="${STEP_TIMEOUT:-600}"   # seconds each setup SQL script (seed, grants, capture start) may take
+case "$STEP_TIMEOUT" in ''|*[!0-9]*|0*) echo "refusing: STEP_TIMEOUT must be a positive whole number"; exit 2;; esac
+# Expected image: a hex prefix of the image id, with or without "sha256:".
+EXPECT_IMAGE_ID="${EXPECT_IMAGE_ID#sha256:}"
+case "$EXPECT_IMAGE_ID" in *[!0-9a-f]*) echo "refusing: EXPECT_IMAGE_ID must be a lowercase hex id prefix"; exit 2;; esac
 [ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
 mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
 OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
@@ -78,6 +88,17 @@ stop_workload() {  # end the loop AND its running docker exec client (the loop's
   kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; WL_PID=""
 }
 
+kill_jobs() {  # every child still in this shell's job table: TERM, up to 5 s, then KILL; reap
+  # A job is in the table from the moment it is forked, so this also catches a child
+  # launched just before a signal, whose pid never reached WL_PID/COL_PID. TERM first
+  # (the workload loop's own TERM trap needs up to ~3 s to kill and reap its client).
+  local j k
+  j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
+  for k in $(seq 1 50); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
+  j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
+  wait 2>/dev/null
+}
+
 cleanup() {
   local rc=$?
   # Ignore (not reset) INT/TERM: a second signal must not cut the capture stop short.
@@ -87,6 +108,7 @@ cleanup() {
   trap '' INT TERM
   [ -n "$COL_PID" ] && kill "$COL_PID" 2>/dev/null
   stop_workload
+  kill_jobs
   if [ -n "$CID" ] && [ "$XE_ON" = 1 ]; then
     if xe_stop; then
       XE_ON=0; note "capture stopped on exit (xe-stop.sql)"
@@ -113,27 +135,42 @@ trap cleanup EXIT
 trap 'note "RESULT: interrupted (INT)"; exit 130' INT
 trap 'note "RESULT: interrupted (TERM)"; exit 143' TERM
 
-CID="$($DOCKER run -d --pull=never --name "$NAME" --cpus 4 --memory 4g -e MSSQL_MEMORY_LIMIT_MB=3200 \
-  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$IMAGE")" || { CID=""; note "RESULT: docker run failed (image must be local)"; exit 2; }
-[ -n "$CID" ] || { note "RESULT: docker run printed no container id"; exit 2; }
-IMG_ID="$($DOCKER inspect -f '{{.Image}}' "$CID" 2>/dev/null)"
+# create, then start: CID is known as soon as the container exists, so a container that
+# was created but failed to start is still removed by cleanup (by id, never by name).
+CID="$(timeout -k 5 "$STEP_TIMEOUT" $DOCKER create --pull=never --name "$NAME" --cpus 4 --memory 4g -e MSSQL_MEMORY_LIMIT_MB=3200 \
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$IMAGE")" || { CID=""; note "RESULT: docker create failed (image must be local)"; exit 2; }
+[ -n "$CID" ] || { note "RESULT: docker create printed no container id"; exit 2; }
+IMG_ID="$(timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER inspect -f '{{.Image}}' "$CID" 2>/dev/null)"
 note "image: $IMAGE (${IMG_ID:0:19})"
-if [ -n "$EXPECT_IMAGE_ID" ] && [ "${IMG_ID#sha256:}" = "${IMG_ID#sha256:$EXPECT_IMAGE_ID}" ]; then
-  note "RESULT: image id ${IMG_ID:0:19} is not the expected $EXPECT_IMAGE_ID"; exit 2
+if [ -n "$EXPECT_IMAGE_ID" ]; then
+  # Literal prefix match on the bare id (quoted, so no pattern characters apply).
+  case "${IMG_ID#sha256:}" in
+    "$EXPECT_IMAGE_ID"*) ;;
+    *) note "RESULT: image id ${IMG_ID:0:19} is not the expected $EXPECT_IMAGE_ID"; exit 2;;
+  esac
 fi
+timeout -k 5 "$STEP_TIMEOUT" $DOCKER start "$CID" >/dev/null || { note "RESULT: docker start failed"; exit 2; }
 note "container limits: 4 CPUs, 4 GB, max server memory 3200 MB"
 ready=""
 for i in $(seq 1 120); do
-  if SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" \
+  if SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 2 10 $DOCKER exec -e SQLCMDPASSWORD "$CID" \
        $SQLCMD -S localhost -U sa -C -Q "SELECT 1" >/dev/null 2>&1; then ready="$i"; break; fi
   sleep 2
 done
 [ -n "$ready" ] || { note "RESULT: SQL Server not ready after 240 s"; exit 2; }
 
 as_sa() {  # $1 = sql file on stdin; output withheld (failed batches can echo values)
-  if ! SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD -e HC_PW "$CID" \
-       $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$1" >/dev/null 2>&1; then
-    note "RESULT: failed at $(basename "$1") (output withheld)"; exit 3
+  # bash runs a trap only after a foreground command returns, so a hung client here would
+  # hold INT/TERM (and the capture stop) back. So: bounded by STEP_TIMEOUT s, and run in
+  # the background + wait, so a signal reaches the trap at once; cleanup's kill_jobs then
+  # ends the client (it is in the job table even if a signal lands before $! is read).
+  local rc=0 p
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 "$STEP_TIMEOUT" $DOCKER exec -i -e SQLCMDPASSWORD -e HC_PW "$CID" \
+       $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$1" >/dev/null 2>&1 &
+  p=$!
+  wait "$p" || rc=$?
+  if [ "$rc" != 0 ]; then
+    note "RESULT: failed at $(basename "$1") (exit $rc; output withheld)"; exit 3
   fi
   echo "ok: $(basename "$1")" >> "$META"
 }
@@ -144,7 +181,7 @@ sa_out() {  # $1 = sql file, $2 = output file (sep 0x1F, no headers, trailing sp
   SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
     $SQLCMD -S localhost -U sa -C -b -x -h -1 -W -s "$SEPC" -i /dev/stdin < "$1" > "$2" 2>"$2.err"
 }
-SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C -h -1 -W \
+SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 2 30 $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C -h -1 -W \
   -Q "SET NOCOUNT ON; SELECT CONCAT('version: ', CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), ' ', CAST(SERVERPROPERTY('ProductLevel') AS nvarchar(128)), ' ', CAST(SERVERPROPERTY('ProductUpdateLevel') AS nvarchar(128)), ', ', (SELECT cpu_count FROM sys.dm_os_sys_info), ' CPUs visible')" \
   2>/dev/null | tee -a "$META"
 

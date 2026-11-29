@@ -29,14 +29,17 @@ if cmd == "inspect" and "--type" in a:
     out("inspect-name " + a[-1])
     sys.exit(int(os.environ.get("FAKE_INSPECT_RC", "1")))
 if cmd == "inspect":
-    print("sha256:abc123")
+    print(os.environ.get("FAKE_IMAGE_ID", "sha256:abc123"))
     sys.exit(0)
-if cmd == "run":
-    out("run " + " ".join(a[1:]))
+if cmd == "create":
+    out("create " + " ".join(a[1:]))
     rc = int(os.environ.get("FAKE_RUN_RC", "0"))
     if rc == 0:
         print("cid123")
     sys.exit(rc)
+if cmd == "start":
+    out("start " + " ".join(a[1:]))
+    sys.exit(int(os.environ.get("FAKE_START_RC", "0")))
 if cmd in ("rm", "stop"):
     out(cmd + " " + " ".join(a[1:]))
     if os.environ.get("FAKE_TEARDOWN_HANG"):
@@ -86,6 +89,10 @@ if cmd == "exec":
             kind = "sql"
     if kind != "workload":
         out("exec " + kind)
+    if kind == os.environ.get("FAKE_HANG_KIND"):
+        with open(os.environ["FAKE_MARK"] + ".hang", "w") as f:
+            f.write(str(os.getpid()))
+        time.sleep(120)
     sys.exit(1 if kind in fail else 0)
 out("other " + " ".join(a))
 sys.exit(0)
@@ -358,9 +365,147 @@ class RunLoadDriverTests(unittest.TestCase):
             raw = f.read().splitlines()
         self.assertEqual(r.returncode, 2)
         self.assertFalse(any(ln.startswith("rm") or ln.startswith("exec") for ln in raw), raw)
-        runs = [ln for ln in raw if ln.startswith("run ")]
+        runs = [ln for ln in raw if ln.startswith("create ")]
         self.assertEqual(len(runs), 1)
         self.assertIn("--pull=never", runs[0])
+        self.assertFalse(any(ln.startswith("start") for ln in raw), raw)
+
+    def test_created_container_that_fails_to_start_is_removed_by_id(self):
+        r = self.run_script(FAKE_START_RC="1")
+        with open(self.log) as f:
+            raw = f.read().splitlines()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("docker start failed", self.meta())
+        self.assertFalse(any(ln.startswith("exec") for ln in raw), raw)
+        self.assertEqual(raw[-1].split(" ")[0], "rm", raw)
+        self.assertIn("cid123", raw[-1])        # by id ...
+        self.assertNotIn("test-x", raw[-1])     # ... never by name
+        self.assertIn("container removed", self.meta())
+
+    def test_expected_image_id_is_a_literal_prefix(self):
+        import shutil
+        cases = (  # (EXPECT_IMAGE_ID, image id docker reports, accepted?)
+            ("abc", "sha256:abc123", True),
+            ("abc123", "sha256:abc123", True),
+            ("sha256:abc1", "sha256:abc123", True),
+            ("def", "sha256:abc123", False),        # 11-29 Warden: a wrong prefix was accepted
+            ("abc1234", "sha256:abc123", False),    # longer than the real id
+            ("bc12", "sha256:abc123", False),       # not at the start
+            ("abc", "", False),                     # inspect gave nothing
+        )
+        for want, have, ok in cases:
+            with self.subTest(want=want, have=have):
+                if os.path.exists(self.out):
+                    shutil.rmtree(self.out)
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                r = self.run_script(EXPECT_IMAGE_ID=want, FAKE_IMAGE_ID=have, FAKE_FAIL="seed")
+                c = self.calls()
+                if ok:
+                    self.assertEqual(r.returncode, 3, r.stdout)   # went on to the (failing) seed
+                    self.assertIn("start", c)
+                else:
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn("is not the expected", self.meta())
+                    self.assertNotIn("start", c)
+                    self.assertNotIn("exec seed", c)
+                self.assertEqual(c[-1], "rm", c)
+        for bad in ("a*", "ABC", "ab c", "../x", "[a]"):
+            with self.subTest(bad=bad):
+                if os.path.exists(self.out):
+                    shutil.rmtree(self.out)
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                r = self.run_script(EXPECT_IMAGE_ID=bad)
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn("EXPECT_IMAGE_ID must be", r.stdout)
+                self.assertEqual(self.calls(), [])
+
+    def wait_for(self, path, p, secs=30):
+        deadline = time.time() + secs
+        while not os.path.exists(path) and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        return os.path.exists(path)
+
+    def test_term_while_xe_start_client_hangs_still_stops_capture(self):
+        # 11-29 pre-publish: a hung setup client deferred INT/TERM, so cleanup never ran.
+        p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out], env=self.env(FAKE_HANG_KIND="xe-start"),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        hang = os.path.join(self.d, "mark.hang")
+        self.assertTrue(self.wait_for(hang, p), "xe-start never hung")
+        with open(hang) as f:
+            client = int(f.read())
+        t0 = time.time()
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=30)
+        self.assertLess(time.time() - t0, 20, "TERM waited for the hung client")
+        self.assertEqual(p.returncode, 143)
+        self.assert_stop_after_start_then_rm(self.calls())
+        self.assertIn("capture stopped on exit", self.meta())
+        time.sleep(0.2)
+        alive = self.pid_alive(client)
+        if alive:
+            os.kill(client, signal.SIGKILL)
+        self.assertFalse(alive, "hung xe-start client outlived the driver")
+
+    def test_hung_setup_client_is_bounded_without_a_signal(self):
+        t0 = time.time()
+        r = self.run_script(FAKE_HANG_KIND="xe-start", STEP_TIMEOUT="1")
+        self.assertLess(time.time() - t0, 30, "hung xe-start was not bounded")
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertRegex(self.meta(), r"failed at xe-start.sql \(exit (124|137)")
+        self.assert_stop_after_start_then_rm(self.calls())
+
+    def test_refuses_bad_step_timeout(self):
+        for bad in ("0", "00", "05", "x", "-1", "1.5"):
+            with self.subTest(bad=bad):
+                r = self.run_script(STEP_TIMEOUT=bad)
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn("refusing: STEP_TIMEOUT must be a positive whole number", r.stdout)
+        self.assertEqual(self.calls(), [])
+
+    def race_hook(self, assign):
+        # Via BASH_ENV: a DEBUG hook TERMs the driver itself right before `assign` runs, i.e.
+        # after the background job is forked but before its pid is stored.
+        hook = os.path.join(self.d, "bash-env")
+        with open(hook, "w") as f:
+            f.write('race_debug() {\n'
+                    f'  if [[ "$BASH_COMMAND" == \'{assign}\' && "$BASHPID" == "$$" && -z "${{race_done:-}}" ]]; then\n'
+                    '    race_done=1; printf "%s\\n" "$!" > "$RACE_PID"; kill -TERM "$$"\n'
+                    '  fi\n'
+                    '}\n'
+                    'trap race_debug DEBUG\n')
+        return hook
+
+    def test_term_between_background_launch_and_pid_assignment_kills_child(self):
+        for assign, extra in (("WL_PID=$!", {}), ("COL_PID=$!", {"FAKE_COLLECTOR": "hang"})):
+            with self.subTest(assign=assign):
+                import shutil
+                for path in (self.out, os.path.join(self.d, "racepid"), self.log, os.path.join(self.d, "mark.wl")):
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                racepid = os.path.join(self.d, "racepid")
+                t0 = time.time()
+                r = self.run_script(BASH_ENV=self.race_hook(assign), RACE_PID=racepid, **extra)
+                self.assertLess(time.time() - t0, 30)
+                self.assertEqual(r.returncode, 143, r.stdout + r.stderr)
+                self.assertTrue(os.path.exists(racepid), "hook never fired")
+                with open(racepid) as f:
+                    pid = int(f.read())
+                time.sleep(0.3)
+                alive = self.pid_alive(pid)
+                if alive:
+                    os.kill(pid, signal.SIGKILL)
+                self.assertFalse(alive, f"child launched before {assign} survived the driver")
+                # and nothing keeps running the workload after exit
+                wl = os.path.join(self.d, "mark.wl")
+                n0 = os.path.getsize(wl) if os.path.exists(wl) else 0
+                time.sleep(0.6)
+                n1 = os.path.getsize(wl) if os.path.exists(wl) else 0
+                self.assertEqual(n0, n1, "workload passes continued after driver exit")
+                self.assert_stop_after_start_then_rm(self.calls())
 
     def test_refuses_existing_out_dir_and_bad_runs(self):
         os.mkdir(self.out)
