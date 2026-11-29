@@ -48,13 +48,24 @@ KEY_COLS = {
     # D11: at most one row per database (sys.database_query_store_options), so a state
     # change (OFF -> READ_ONLY) is a changed detail, not a fix plus a new finding.
     "D11": [],
+    # D12: the issue is part of the key because the database-level rows (AUTO_UPDATE OFF,
+    # not readable) have an empty table/statistic; dates, row counts and modification
+    # counts are details. stale -> stale (NORECOMPUTE) shows as fixed plus new.
+    "D12": ["issue", "table", "statistic"],
     "S26": ["database"], "S27": ["database"],
     # S29: one row per certificate name (unique in master); counts and dates are details.
     "S29": ["certificate"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
-CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "D07": 50}
+CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "D07": 50, "D12": 50}
+# Checks whose run can see only part of the items: when that run holds the marker row,
+# an item it does not list may only have been unreadable, so it is unknown, never fixed
+# or new. D12: dm_db_stats_properties returns no row for statistics the login may not view.
+# The database-level AUTO_UPDATE_STATISTICS OFF row is read from sys.databases and stays exact.
+PARTIAL_READ = {"D12": {"marker": "statistics not readable by this login",
+                        "items": {"stale", "stale (NORECOMPUTE)"},
+                        "why": "some statistics could not be read by this login; the item may only be hidden"}}
 # System databases are not in the 'dbs' list (database_id <= 4), so a run holds no
 # record of their state. master and tempdb cannot be set OFFLINE and the instance does
 # not run without them, so they are always covered. model and msdb have no state
@@ -230,11 +241,15 @@ def _why_not_fixed(chk, row, before, after, a_rows):
     return None
 
 
-def _capped_why(chk, rows, side):
-    """Per-database checks (scope = the database): only the top-N cap can hide a row."""
+def _capped_why(chk, rows, side, row=None):
+    """Per-database checks (scope = the database): the top-N cap, or a partial read, can hide a row."""
     cap = CAPPED.get(chk["id"])
     if cap is not None and len(rows) >= cap:
         return f"{side}: list is a full top {cap}; the item may only have been ranked out"
+    part = PARTIAL_READ.get(chk["id"])
+    if part is not None and row is not None and row[0] in part["items"] \
+            and any(r[0] == part["marker"] for r in rows):
+        return f"{side}: {part['why']}"
     return None
 
 
@@ -334,14 +349,14 @@ def compare(before, after):
                     extra = {}
                     if b is None:
                         why = (_why_not_new(chk, a, before, after, b_rows) if is_server
-                               else _capped_why(chk, b_rows, "before"))
+                               else _capped_why(chk, b_rows, "before", a))
                         if why:
                             st, extra = "unknown", {"reason": why}
                         else:
                             st = "new"
                     elif a is None:
                         why = (_why_not_fixed(chk, b, before, after, a_rows) if is_server
-                               else _capped_why(chk, a_rows, "after"))
+                               else _capped_why(chk, a_rows, "after", b))
                         if why:
                             st, extra = "unknown", {"reason": why}
                         else:

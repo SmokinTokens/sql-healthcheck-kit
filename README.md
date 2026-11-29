@@ -75,6 +75,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D07 | Orphaned database users: login-based users with no matching login (top 50) | low |
 | D09 | More than 1,000 virtual log files (VLFs) in the transaction log | low |
 | D11 | Query Store OFF, READ_ONLY or ERROR, or not in the requested mode (SQL Server 2016+) | low |
+| D12 | `AUTO_UPDATE_STATISTICS` OFF, or user-table statistics older than 7 days and past the auto-update threshold (top 50) | low |
 | S01, S12, S14, D06 | Inventory, top waits, top queries by CPU (redacted), file sizes | context |
 
 The report also warns when uptime is under 7 days (DMV stats reset at restart) and when
@@ -230,6 +231,24 @@ databases keep their old setting
 ([Enable the Query Store](https://learn.microsoft.com/sql/relational-databases/performance/monitoring-performance-by-using-the-query-store#enable-the-query-store)),
 so `OFF` is a choice to confirm with the owner, not a fault. The advice never suggests
 `SET QUERY_STORE CLEAR`: it deletes the captured history.
+D12 reads `sys.databases.is_auto_update_stats_on` and, for each user table that is not
+memory-optimized,
+[`sys.dm_db_stats_properties`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql).
+It lists a database with `AUTO_UPDATE_STATISTICS OFF` (plans keep using out-of-date
+statistics; Microsoft recommends ON), and statistics last updated more than 7 days ago
+whose `modification_counter` has reached Microsoft's SQL Server 2016+ auto-update
+threshold for the row count at that update: 500 for up to 500 rows, else
+`MIN(500 + 0.20 * n, SQRT(1000 * n))`
+([AUTO_UPDATE_STATISTICS option](https://learn.microsoft.com/sql/relational-databases/statistics/statistics#auto_update_statistics-option)).
+Below compatibility level 130 the engine waits for `500 + 0.20 * n`, so D12 uses that there.
+Trace flag 2371 lowers the old threshold; D12 does not read trace flags, so on such a
+database it can miss a statistic but never flags one early.
+With automatic updates ON such statistics are refreshed only when a query compiles
+against them, so a row is a lead to check, not proof of a slow query. Statistics set
+`NORECOMPUTE` are labelled so, because someone chose that. The function returns no row
+(not an error) when the login may not view a statistic, so D12 counts those as
+`statistics not readable by this login`, unknown rather than clean; the reader login is
+not given more rights for this check.
 
 ## Quick start
 
@@ -275,7 +294,10 @@ sources (S22, S23) with `lab/assert-integrity.py`, found the planted orphaned us
 guest `CONNECT` grant (D07, D08) with `lab/assert-security.py`, and that S26/S27 judge
 three planted backups correctly (a plain full, a full `WITH CHECKSUM`, a copy-only full)
 with `lab/assert-backup-quality.py`, and that D11 lists the `QsReadOnly` database
-(Query Store `READ_ONLY`) but not DemoShop (`READ_WRITE`) with `lab/assert-qs.py`. Passwords are random and are never put on
+(Query Store `READ_ONLY`) but not DemoShop (`READ_WRITE`) with `lab/assert-qs.py`, and that
+D12 lists the `StatsOff` database (`AUTO_UPDATE_STATISTICS OFF`) but not DemoShop with
+`lab/assert-stats.py` (a fresh container holds no week-old statistics, so the stale branch
+is tested offline only). Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
