@@ -251,6 +251,79 @@ class StrictTests(unittest.TestCase):
         md = self.assert_incomplete(docs, xe, tdb, "1 matched calls have a NULL server metric")
         self.assertNotIn("None", md)
 
+    def test_null_row_count_on_matched_call_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        xe[1] = raw_line("2026-01-01T00:00:02", ("2000", "1000", "10", "0", "0", "NULL"), sql_hash(self.s1["sql"]))
+        self.assert_incomplete(docs, xe, tdb, "1 matched calls have a NULL server metric")
+
+    def test_tempdb_entry_without_a_number_is_not_a_reading(self):
+        docs, xe, _ = self.full()
+        for bad in (None, "", "0", True, -1, float("nan"), float("inf")):
+            tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": bad}]
+            md = self.assert_incomplete(docs, xe, tdb, "1 tempdb entries have no valid reading")
+            self.assertIn("1 check/db pairs have no tempdb reading", md)
+        tdb = [{"check": self.s1["id"], "db": "master"}]
+        self.assert_incomplete(docs, xe, tdb, "1 tempdb entries have no valid reading")
+
+    def test_conflicting_tempdb_readings_are_incomplete(self):
+        docs, xe, _ = self.full()
+        tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0},
+               {"check": self.s1["id"], "db": "MASTER", "tempdb_kb": 64}]
+        self.assert_incomplete(docs, xe, tdb, "1 check/db pairs have conflicting tempdb readings")
+
+    def test_call_run_ids_must_match_their_file(self):
+        docs, xe, tdb = self.full()
+        for d in docs:
+            for c in d["calls"]:
+                c["run"] = 1  # three files, but every call claims run 1
+        md = self.assert_incomplete(docs, xe, tdb, "run 2: 1 calls carry another run id")
+        self.assertIn("run 3: 1 calls carry another run id", md)
+
+    def test_duplicate_run_files_are_incomplete(self):
+        docs, xe, tdb = self.full(2)
+        docs.append(self.doc(2))
+        docs[2]["calls"][0]["start_epoch"] = 103
+        xe.append(xe_line("2026-01-01T00:00:03", "master", 1000, 10, self.s1["sql"]))
+        with tempfile.TemporaryDirectory() as d:
+            # write the duplicate under a different file name
+            paths = []
+            for i, doc in enumerate(docs):
+                p = os.path.join(d, f"c{i}.json")
+                with open(p, "w") as f:
+                    json.dump(doc, f)
+                paths.append(p)
+            xp, tp = os.path.join(d, "xe.txt"), os.path.join(d, "t.json")
+            with open(xp, "w") as f:
+                f.write("\n".join(xe) + "\n")
+            with open(tp, "w") as f:
+                json.dump(tdb, f)
+            rc = aggregate.main(["--strict", "--calls", *paths, "--xe", xp, "--tempdb", tp,
+                                 "--csv", os.path.join(d, "o.csv"), "--summary", os.path.join(d, "s.md")])
+            with open(os.path.join(d, "s.md")) as f:
+                md = f.read()
+        self.assertEqual(rc, 4)
+        self.assertIn("duplicate run ids in calls files: [1, 2, 2]", md)
+
+    def test_call_seq_gaps_or_repeats_are_incomplete(self):
+        docs, xe, tdb = self.full()
+        docs[0]["calls"][0]["seq"] = 2
+        self.assert_incomplete(docs, xe, tdb, "run 1: call seq is not 1..1")
+
+    def test_garbage_timestamps_are_malformed(self):
+        docs, _, tdb = self.full()
+        xe = [raw_line(ts, ("2000", "1000", "10", "0", "0", "1"), sql_hash(self.s1["sql"]))
+              for ts in ("garbage", "2026-01-01 00:00:02", "2026-01-01T00:00:03.12345678Z")]
+        md = self.assert_incomplete(docs, xe, tdb, "3 malformed Extended Events lines")
+        self.assertIn("3 of 3 calls have no Extended Events row", md)
+
+    def test_timestamps_sort_as_instants_not_strings(self):
+        rows = aggregate.parse_xe("\n".join([
+            raw_line("2026-01-01T00:00:01.5Z", ("1", "1", "0", "0", "0", "1"), sql_hash("b")),
+            raw_line("2026-01-01T00:00:01.25Z", ("1", "1", "0", "0", "0", "1"), sql_hash("a")),
+            raw_line("2026-01-01T00:00:01Z", ("1", "1", "0", "0", "0", "1"), sql_hash("z")),
+        ]))
+        self.assertEqual([r["text_sha256_utf16"] for r in rows], [sql_hash("z"), sql_hash("a"), sql_hash("b")])
+
     def test_unmatched_xe_row_is_incomplete(self):
         docs, xe, tdb = self.full(1)
         xe.append(xe_line("2026-01-01T00:00:09", "master", 5, 5, "SELECT 1"))

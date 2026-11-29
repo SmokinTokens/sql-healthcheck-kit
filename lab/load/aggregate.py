@@ -14,7 +14,10 @@ incomplete (exit 4).
 """
 import argparse
 import csv
+import datetime
 import json
+import math
+import re
 import statistics
 import sys
 from collections import defaultdict, deque
@@ -56,15 +59,29 @@ def parse_xe(text, malformed=None):
             for k in METRICS:
                 r[k] = _metric(r[k])
             r["text_sha256_utf16"] = r["text_sha256_utf16"].upper()
-            if len(r["text_sha256_utf16"]) != 64 or not set(r["text_sha256_utf16"]) <= HEX or not r["ts"]:
-                raise ValueError("hash or timestamp")
+            if len(r["text_sha256_utf16"]) != 64 or not set(r["text_sha256_utf16"]) <= HEX:
+                raise ValueError("hash")
+            r["t"] = parse_ts(r["ts"])
         except ValueError:
             if malformed is not None:
                 malformed.append(n)
             continue
         rows.append(r)
-    rows.sort(key=lambda r: r["ts"])
+    rows.sort(key=lambda r: r["t"])
     return rows
+
+
+TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,7}))?Z?$")
+
+
+def parse_ts(ts):
+    """XE event timestamp (ISO 8601, UTC, e.g. 2026-11-23T15:06:26.008Z) -> datetime.
+    Anything else raises ValueError, so a corrupted timestamp cannot reorder the join."""
+    m = TS_RE.match(ts)
+    if not m:
+        raise ValueError("timestamp")
+    frac = (m.group(2) or "")[:6].ljust(6, "0")
+    return datetime.datetime.fromisoformat(f"{m.group(1)}.{frac}")
 
 
 def _ms(us):
@@ -89,7 +106,9 @@ def join(call_docs, xe_rows, tempdb=None):
             matched[id(q.popleft())] = x
         else:
             unmatched_xe.append(x)
-    tdb = {(t["check"], t["db"].lower()): t["tempdb_kb"] for t in (tempdb or [])}
+    # Only valid readings are shown; invalid or missing ones stay blank and --strict reports them.
+    tdb = {(t.get("check"), str(t.get("db", "")).lower()): t["tempdb_kb"] for t in (tempdb or [])
+           if _reading(t.get("tempdb_kb"))}
     out = []
     for c in calls:
         x = matched.get(id(c))
@@ -171,9 +190,9 @@ def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
         for x in xe_rows:  # already sorted by ts
             sessions[x["session_id"]].append(x)
         for rs in sessions.values():
-            m_ts = [x["ts"] for x in rs if id(x) not in unmatched_ids]  # matched check rows
+            m_ts = [x["t"] for x in rs if id(x) not in unmatched_ids]  # matched check rows
             for c in list(cand):
-                if not _one_per_slot([x["ts"] for x in rs if x["text_sha256_utf16"] == c], m_ts):
+                if not _one_per_slot([x["t"] for x in rs if x["text_sha256_utf16"] == c], m_ts):
                     cand.discard(c)
     setup, rest = [], []
     for h, xs in by_hash.items():
@@ -184,7 +203,7 @@ def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
             setup.append(agg)
         else:
             rest.extend(xs)
-    rest.sort(key=lambda r: r["ts"])
+    rest.sort(key=lambda r: r["t"])
     setup.sort(key=lambda s: s["hash"])
     return setup, rest
 
@@ -214,13 +233,23 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
             why.append(f"run {d['run']}: {len(d['skipped_dbs'])} databases skipped")
         if not d.get("calls"):
             why.append(f"run {d['run']}: no calls recorded")
+        cs = d.get("calls") or []
+        wrong_run = sum(1 for c in cs if c.get("run") != d["run"])
+        if wrong_run:
+            why.append(f"run {d['run']}: {wrong_run} calls carry another run id")
+        seqs = [c.get("seq") for c in cs]
+        if seqs != list(range(1, len(cs) + 1)):
+            why.append(f"run {d['run']}: call seq is not 1..{len(cs)}")
+    if len(runs) != len(set(runs)):
+        why.append(f"duplicate run ids in calls files: {runs}")
     bad_rc = sum(1 for d in call_docs for c in d.get("calls", []) if c.get("rc") != 0)
     if bad_rc:
         why.append(f"{bad_rc} calls returned nonzero or no rc")
     if malformed_xe:
         why.append(f"{len(malformed_xe)} malformed Extended Events lines")
     null_metric = sum(1 for r in rows if r["matched"] == "yes"
-                      and any(r[k] == "" for k in ("server_ms", "cpu_ms", "logical_reads", "physical_reads", "writes")))
+                      and any(r[k] == "" for k in ("server_ms", "cpu_ms", "logical_reads", "physical_reads", "writes",
+                                                   "row_count")))
     if null_metric:
         why.append(f"{null_metric} matched calls have a NULL server metric")
     if not rows:
@@ -233,12 +262,30 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
     if not tempdb:
         why.append("tempdb pass missing or empty")
     else:
-        have = {(t["check"], t["db"].lower()) for t in tempdb}
+        have, bad, clash = {}, 0, set()
+        for t in tempdb:
+            key = (t.get("check"), str(t.get("db", "")).lower())
+            v = t.get("tempdb_kb")
+            if not _reading(v):
+                bad += 1
+                continue
+            if key in have and have[key] != v:
+                clash.add(key)
+            have[key] = v
+        if bad:
+            why.append(f"{bad} tempdb entries have no valid reading (need a number >= 0)")
+        if clash:
+            why.append(f"{len(clash)} check/db pairs have conflicting tempdb readings")
         miss = sorted({(r["check"], r["db"]) for r in rows if r["check"] not in ("DBLIST", "OTHER")
                        and (r["check"], r["db"].lower()) not in have})
         if miss:
             why.append(f"{len(miss)} check/db pairs have no tempdb reading")
     return why
+
+
+def _reading(v):
+    """A tempdb reading is a real, finite, non-negative number (not bool, None, '' or text)."""
+    return (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0)
 
 
 def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=()):
