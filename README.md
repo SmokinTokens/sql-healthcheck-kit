@@ -240,6 +240,9 @@ whose `modification_counter` has reached Microsoft's SQL Server 2016+ auto-updat
 threshold for the row count at that update: 500 for up to 500 rows, else
 `MIN(500 + 0.20 * n, SQRT(1000 * n))`
 ([AUTO_UPDATE_STATISTICS option](https://learn.microsoft.com/sql/relational-databases/statistics/statistics#auto_update_statistics-option)).
+Below compatibility level 130 the engine waits for `500 + 0.20 * n`, so D12 uses that there.
+Trace flag 2371 lowers the old threshold; D12 does not read trace flags, so on such a
+database it can miss a statistic but never flags one early.
 With automatic updates ON such statistics are refreshed only when a query compiles
 against them, so a row is a lead to check, not proof of a slow query. Statistics set
 `NORECOMPUTE` are labelled so, because someone chose that. The function returns no row

@@ -659,7 +659,9 @@ WHERE q.actual_state IN (0, 1, 3) OR q.desired_state <> q.actual_state""",
         # 3. 'stale': user-table statistics last updated more than 7 server-local calendar days
         #    ago whose modification_counter has reached Microsoft's SQL Server 2016+ (compat 130)
         #    auto-update threshold for the row count at that update: 500 for <= 500 rows, else
-        #    MIN(500 + 0.20 * n, SQRT(1000 * n)). Older compatibility levels wait for 500 + 20 %.
+        #    MIN(500 + 0.20 * n, SQRT(1000 * n)). Below compatibility 130 the engine waits for
+        #    500 + 20 %, so D12 uses that there; trace flag 2371 (which lowers it) is not read,
+        #    so on such a database D12 can only under-report, never flag early.
         #    last_updated NULL (empty table, no statistics blob) is skipped; memory-optimized
         #    tables are skipped (their counter has a different meaning); indexed views are not read.
         # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-db-stats-properties-transact-sql
@@ -692,6 +694,8 @@ FROM (
  WHERE st.p_stats_id IS NOT NULL AND st.last_updated IS NOT NULL AND st.stats_rows IS NOT NULL
   AND st.last_updated < DATEADD(day, -7, GETDATE())
   AND st.modification_counter >= CASE WHEN st.stats_rows <= 500 THEN 500
+   WHEN (SELECT d.compatibility_level FROM sys.databases d WHERE d.database_id = DB_ID()) < 130
+    THEN 500 + 0.20 * st.stats_rows
    WHEN 500 + 0.20 * st.stats_rows < SQRT(1000.0 * st.stats_rows) THEN 500 + 0.20 * st.stats_rows
    ELSE SQRT(1000.0 * st.stats_rows) END
 ) x

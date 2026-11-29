@@ -65,6 +65,10 @@ class D12ShapeTests(unittest.TestCase):
         self.assertIn("WHEN 500 + 0.20 * st.stats_rows < SQRT(1000.0 * st.stats_rows) "
                       "THEN 500 + 0.20 * st.stats_rows ELSE SQRT(1000.0 * st.stats_rows) END", sql)
         self.assertIn("st.modification_counter >=", sql)
+        # Below compatibility 130 the engine waits for 500 + 20 %: never flag before that.
+        self.assertIn("WHEN (SELECT d.compatibility_level FROM sys.databases d WHERE d.database_id = DB_ID()) "
+                      "< 130 THEN 500 + 0.20 * st.stats_rows WHEN 500 + 0.20", sql)
+        self.assertLess(sql.index("< 130 THEN"), sql.index("SQRT(1000.0"))
         # Microsoft Learn's worked example: 2,000,000 rows -> 44,721 modifications.
         self.assertEqual(int(threshold(2_000_000)), 44_721)
         self.assertEqual(threshold(100), 500)
@@ -123,6 +127,38 @@ class D12ReportTests(unittest.TestCase):
         items = [x for x in compare(before, after)["items"] if x["check"] == "D12"]
         # OFF row gone = fixed; not-readable count 12 -> 9 = changed detail, same item.
         self.assertEqual(sorted(x["status"] for x in items), ["changed", "fixed"])
+
+    def test_unreadable_side_makes_stale_unknown_not_fixed_or_new(self):
+        unread = ["statistics not readable by this login", "", "", "", "4", ""]
+        nr = ["stale (NORECOMPUTE)"] + self.ROW[1:]
+        for b_rows, a_rows in (([self.ROW, nr], [unread]), ([unread], [self.ROW, nr])):
+            before, after = fake(), fake()
+            before["results"]["db"]["Shop"]["D12"] = {"rows": b_rows}
+            after["results"]["db"]["Shop"]["D12"] = {"rows": a_rows}
+            items = [x for x in compare(before, after)["items"] if x["check"] == "D12"]
+            stale = [x for x in items if (x["before"] or x["after"])[0].startswith("stale")]
+            self.assertEqual([x["status"] for x in stale], ["unknown", "unknown"])
+            self.assertTrue(all("could not be read" in x["reason"] for x in stale))
+            # the marker row itself is still a real new/fixed item
+            self.assertIn([x["status"] for x in items if x not in stale][0], ("new", "fixed"))
+
+    def test_off_row_stays_exact_when_stats_unreadable(self):
+        off = ["AUTO_UPDATE_STATISTICS OFF", "", "", "", "", ""]
+        unread = ["statistics not readable by this login", "", "", "", "4", ""]
+        before, after = fake(), fake()
+        before["results"]["db"]["Shop"]["D12"] = {"rows": [off, unread]}
+        after["results"]["db"]["Shop"]["D12"] = {"rows": [unread]}
+        st = {x["before"][0]: x["status"] for x in compare(before, after)["items"]
+              if x["check"] == "D12" and x["before"]}
+        self.assertEqual(st["AUTO_UPDATE_STATISTICS OFF"], "fixed")
+
+    def test_unreadable_only_summary_does_not_overclaim(self):
+        data = fake()
+        data["results"]["db"]["Shop"]["D12"] = {"rows": [["statistics not readable by this login",
+                                                          "", "", "", "4", ""]]}
+        md, _, _ = render_markdown(data)
+        self.assertIn("or this login could not read some statistics", md)
+        self.assertIn("could not read some statistics", IMPACT["D12"])
 
 
 if __name__ == "__main__":
