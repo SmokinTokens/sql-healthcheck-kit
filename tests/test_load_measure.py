@@ -29,6 +29,7 @@ class FakeInner:
 
     def __init__(self):
         self.seen = []
+        self.base = ["sqlcmd", "-S", "x"]  # like runner.Sqlcmd.base; tag_host appends -H token
 
     def query(self, sql, db="master"):
         runner.guard(sql)
@@ -145,6 +146,55 @@ class MeasureTests(unittest.TestCase):
                 self.assertEqual(doc["run"], 1)
                 self.assertEqual(doc["check_errors"], [])
                 self.assertEqual(sum(p["calls"] for p in doc["per_check"]), len(doc["calls"]))
+        finally:
+            runner.Sqlcmd = orig
+
+    def test_main_sends_run_token_as_host_and_records_it(self):
+        made = []
+
+        def factory(*a, **k):
+            made.append(FakeInner())
+            return made[-1]
+        orig = runner.Sqlcmd
+        runner.Sqlcmd = factory
+        try:
+            toks = []
+            with tempfile.TemporaryDirectory() as d:
+                for n in (1, 2):
+                    out = os.path.join(d, f"calls-{n}.json")
+                    self.assertEqual(mc.main(["--run", str(n), "--out", out, "--server", "x", "--user", "u"]), 0)
+                    with open(out, encoding="utf-8") as f:
+                        doc = json.load(f)
+                    tok = doc["host_token"]
+                    self.assertRegex(tok, r"^hcload-[0-9a-f]{16}$")
+                    self.assertEqual(made[-1].base[-2:], ["-H", tok])  # every login of the run sends it
+                    self.assertTrue(all(c["host_token"] == tok for c in doc["calls"]))
+                    toks.append(tok)
+            self.assertNotEqual(toks[0], toks[1])  # fresh token per run
+        finally:
+            runner.Sqlcmd = orig
+
+    def test_tag_host_refuses_bad_tokens(self):
+        for bad in (None, "", "hcload-", "hcload-XYZ", "x -Q DROP", "hcload-0123456789abcdeF",
+                    "hcload-0123456789abcdef0", "hcload-0123456789abcdef\n"):
+            with self.assertRaises(ValueError):
+                mc.tag_host(FakeInner(), bad)
+
+    def test_exception_artifact_keeps_run_token(self):
+        class TimesOut(FakeInner):
+            def query(self, sql, db="master"):
+                raise subprocess.TimeoutExpired("sqlcmd", 1)
+        orig = runner.Sqlcmd
+        runner.Sqlcmd = lambda *a, **k: TimesOut()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "c.json")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    mc.main(["--run", "1", "--out", out, "--server", "x", "--user", "u"])
+                with open(out, encoding="utf-8") as f:
+                    doc = json.load(f)
+                self.assertRegex(doc["host_token"], r"^hcload-[0-9a-f]{16}$")
+                self.assertEqual(doc["calls"][0]["host_token"], doc["host_token"])
         finally:
             runner.Sqlcmd = orig
 

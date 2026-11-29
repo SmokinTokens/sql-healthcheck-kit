@@ -8,7 +8,12 @@ Client wall time is measured around one sqlcmd process: it includes process star
 login and (with --docker) docker exec. It is an upper bound on what one check costs
 the client side, not the server-side CPU of the query. Server CPU, reads and tempdb
 need a separate server capture; the hash is there so that capture can be joined to
-these calls.
+these calls. Each run also makes a random host token (hcload-<16 hex>) and sends it
+as the sqlcmd workstation name (-H) on every login, and records it on every call:
+the capture reads it back per event, so events of one run can be told apart from
+events of another run or an earlier capture. The token is client-supplied correlation,
+not provenance or authentication: it separates runs only when every client on the lab
+server is isolated and trusted. It does not defend against a client that copies a token.
 
 Usage (from the kit root, password in SQLCMDPASSWORD as for sqlhc):
   python3 lab/load/measure_collector.py --run 1 --out calls-1.json \\
@@ -26,6 +31,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import secrets
 import sys
 import time
 
@@ -63,17 +70,45 @@ def label_of(sql, labels):
     return "OTHER"
 
 
-class TimedConn:
-    """Drop-in for runner.Sqlcmd: forwards each query unchanged and records its timing."""
+TOKEN_PREFIX = "hcload-"
 
-    def __init__(self, inner, run, clock=time.perf_counter, wall=time.time):
+
+def new_run_token():
+    """Random per-run token, e.g. hcload-3f9a0c1d2b4e5f60 (64 random bits)."""
+    return TOKEN_PREFIX + secrets.token_hex(8)
+
+
+def tag_host(inner, token):
+    """Make every sqlcmd login of this run send `token` as its workstation name (-H).
+
+    The server records it per session (sys.dm_exec_sessions.host_name) and the Extended
+    Events capture reads it with the sqlserver.client_hostname action. aggregate.py then
+    joins an event to a call only if both carry the same token, so an event from another
+    run or an earlier capture of these isolated, trusted lab clients does not stand in for
+    this run's call. Any client can send any workstation name, so this is correlation, not
+    proof of who sent the event. The batch text sent to
+    the server is unchanged (the kit's guard refuses comments, so no token goes in there)."""
+    if not (isinstance(token, str) and re.fullmatch(TOKEN_PREFIX + "[0-9a-f]{16}", token)):
+        raise ValueError("bad run token")
+    inner.base = list(inner.base) + ["-H", token]
+    return inner
+
+
+class TimedConn:
+    """Drop-in for runner.Sqlcmd: forwards each query unchanged and records its timing.
+
+    host_token is recorded on every call; it must be the -H value the inner connection
+    sends (see tag_host), so the server-side capture can be tied to this run."""
+
+    def __init__(self, inner, run, clock=time.perf_counter, wall=time.time, host_token=None):
         self.inner, self.run, self.calls = inner, run, []
         self.clock, self.wall = clock, wall
+        self.host_token = host_token if host_token is not None else new_run_token()
         self.labels = label_map()
 
     def query(self, sql, db="master"):
         rec = {"run": self.run, "seq": len(self.calls) + 1, "check": label_of(sql, self.labels), "db": db,
-               "text_sha256_utf16": text_hash(sql), "sql": sql}
+               "host_token": self.host_token, "text_sha256_utf16": text_hash(sql), "sql": sql}
         t0, p0 = self.wall(), self.clock()
         try:
             rc, out, err = self.inner.query(sql, db)
@@ -121,14 +156,15 @@ def main(argv=None):
     if not os.path.isdir(os.path.dirname(os.path.abspath(a.out))):
         raise SystemExit(f"output folder does not exist: {os.path.dirname(os.path.abspath(a.out))}")
     inner = runner.Sqlcmd(a.server, a.user, False, a.trust_cert, a.docker, a.sqlcmd, docker_cmd=a.docker_cmd)
-    conn = TimedConn(inner, a.run)
+    token = new_run_token()
+    conn = TimedConn(tag_host(inner, token), a.run, host_token=token)
     t0 = time.perf_counter()
     try:
         data = runner.collect(conn)
     except BaseException as e:
         # Timeout, interrupt or refusal mid-run: keep the timings taken so far in an artifact
         # that says plainly it is incomplete, then re-raise so the caller still sees the failure.
-        doc = {"run": a.run, "complete": False, "incomplete_reasons": ["exception"],
+        doc = {"run": a.run, "host_token": token, "complete": False, "incomplete_reasons": ["exception"],
                "exception": type(e).__name__, "total_wall_ms": round((time.perf_counter() - t0) * 1000.0, 1),
                "per_check": summarize(conn.calls), "calls": conn.calls}
         try:
@@ -144,7 +180,7 @@ def main(argv=None):
     errors = runner.errors_of(data)
     skipped = list(data.get("skipped_dbs") or [])
     reasons = (["check_errors"] if errors else []) + (["skipped_dbs"] if skipped else [])
-    doc = {"run": a.run, "complete": not reasons, "incomplete_reasons": reasons,
+    doc = {"run": a.run, "host_token": token, "complete": not reasons, "incomplete_reasons": reasons,
            "started": data["started"], "collector_secs": data["secs"],
            "total_wall_ms": round(total, 1), "dbs": data["dbs"], "skipped_dbs": skipped, "check_errors": errors,
            "per_check": summarize(conn.calls), "calls": conn.calls}
