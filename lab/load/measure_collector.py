@@ -15,8 +15,12 @@ Usage (from the kit root, password in SQLCMDPASSWORD as for sqlhc):
       --server localhost --user hc_reader --trust-cert \\
       --sqlcmd /opt/mssql-tools18/bin/sqlcmd --docker CONTAINER
 
-Exit codes: 0 = complete run; 5 = run finished but some checks returned errors (the
-calls JSON is still written for diagnosis, but it is not a complete measurement).
+Exit codes: 0 = complete run; 5 = run finished but some checks returned errors;
+6 = run finished but some databases were skipped (unusual names), so they were not
+measured. For 5 and 6 the calls JSON is still written, with "complete": false and
+"incomplete_reasons", but it is not a complete measurement. If the run stops on an
+exception (timeout, interrupt, refusal), an incomplete JSON with the timings taken so
+far is written first and the exception is then raised again.
 """
 import argparse
 import hashlib
@@ -76,11 +80,11 @@ class TimedConn:
         except BaseException as e:
             # A timeout or interrupt may still have cost the server something: keep the row, re-raise.
             rec.update(start_epoch=round(t0, 3), client_wall_ms=round((self.clock() - p0) * 1000.0, 1),
-                       rc=None, out_bytes=0, exception=type(e).__name__)
+                       rc=None, out_chars=0, exception=type(e).__name__)
             self.calls.append(rec)
             raise
         rec.update(start_epoch=round(t0, 3), client_wall_ms=round((self.clock() - p0) * 1000.0, 1),
-                   rc=rc, out_bytes=len(out or ""))
+                   rc=rc, out_chars=len(out or ""))
         self.calls.append(rec)
         return rc, out, err
 
@@ -119,17 +123,39 @@ def main(argv=None):
     inner = runner.Sqlcmd(a.server, a.user, False, a.trust_cert, a.docker, a.sqlcmd, docker_cmd=a.docker_cmd)
     conn = TimedConn(inner, a.run)
     t0 = time.perf_counter()
-    data = runner.collect(conn)
+    try:
+        data = runner.collect(conn)
+    except BaseException as e:
+        # Timeout, interrupt or refusal mid-run: keep the timings taken so far in an artifact
+        # that says plainly it is incomplete, then re-raise so the caller still sees the failure.
+        doc = {"run": a.run, "complete": False, "incomplete_reasons": ["exception"],
+               "exception": type(e).__name__, "total_wall_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+               "per_check": summarize(conn.calls), "calls": conn.calls}
+        try:
+            write_doc(a.out, doc)
+        except OSError as w:
+            # Never let a failed artifact write hide the original failure.
+            print(f"could not write incomplete artifact: {type(w).__name__}", file=sys.stderr)
+        raise
     total = (time.perf_counter() - t0) * 1000.0
     errors = runner.errors_of(data)
-    doc = {"run": a.run, "started": data["started"], "collector_secs": data["secs"],
-           "total_wall_ms": round(total, 1), "dbs": data["dbs"], "check_errors": errors,
+    skipped = list(data.get("skipped_dbs") or [])
+    reasons = (["check_errors"] if errors else []) + (["skipped_dbs"] if skipped else [])
+    doc = {"run": a.run, "complete": not reasons, "incomplete_reasons": reasons,
+           "started": data["started"], "collector_secs": data["secs"],
+           "total_wall_ms": round(total, 1), "dbs": data["dbs"], "skipped_dbs": skipped, "check_errors": errors,
            "per_check": summarize(conn.calls), "calls": conn.calls}
-    with open(a.out, "x", encoding="utf-8") as f:
-        json.dump(doc, f, indent=1)
+    write_doc(a.out, doc)
     print(json.dumps({"run": a.run, "calls": len(conn.calls), "total_wall_ms": doc["total_wall_ms"],
-                      "check_errors": len(errors)}))
-    return 5 if errors else 0
+                      "check_errors": len(errors), "skipped_dbs": len(skipped), "complete": doc["complete"]}))
+    if errors:
+        return 5
+    return 6 if skipped else 0
+
+
+def write_doc(path, doc):
+    with open(path, "x", encoding="utf-8") as f:
+        json.dump(doc, f, indent=1)
 
 
 if __name__ == "__main__":

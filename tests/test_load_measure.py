@@ -160,9 +160,90 @@ class MeasureTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 out = os.path.join(d, "calls-1.json")
                 self.assertEqual(mc.main(["--run", "1", "--out", out, "--server", "x", "--user", "u"]), 5)
-                self.assertTrue(os.path.exists(out))
+                with open(out, encoding="utf-8") as f:
+                    doc = json.load(f)
+                self.assertIs(doc["complete"], False)
+                self.assertEqual(doc["incomplete_reasons"], ["check_errors"])
         finally:
             runner.Sqlcmd = orig
+
+    def test_main_complete_flag_on_clean_run(self):
+        orig = runner.Sqlcmd
+        runner.Sqlcmd = lambda *a, **k: FakeInner()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "calls-1.json")
+                self.assertEqual(mc.main(["--run", "1", "--out", out, "--server", "x", "--user", "u"]), 0)
+                with open(out, encoding="utf-8") as f:
+                    doc = json.load(f)
+                self.assertIs(doc["complete"], True)
+                self.assertEqual((doc["incomplete_reasons"], doc["skipped_dbs"]), ([], []))
+                self.assertTrue(all("out_chars" in c and "out_bytes" not in c for c in doc["calls"]))
+        finally:
+            runner.Sqlcmd = orig
+
+    def test_main_skipped_db_is_incomplete_exit_6(self):
+        class OddName(FakeInner):
+            def query(self, sql, db="master"):
+                if sql.startswith(mc.DBLIST_PREFIX):
+                    self.seen.append((sql, db))
+                    return 0, "DemoShop\nOdd/Name\n(2 rows affected)\n", ""
+                return super().query(sql, db)
+        orig = runner.Sqlcmd
+        runner.Sqlcmd = lambda *a, **k: OddName()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "calls-1.json")
+                self.assertEqual(mc.main(["--run", "1", "--out", out, "--server", "x", "--user", "u"]), 6)
+                with open(out, encoding="utf-8") as f:
+                    doc = json.load(f)
+                self.assertEqual(doc["skipped_dbs"], ["Odd/Name"])
+                self.assertEqual(doc["dbs"], ["DemoShop"])
+                self.assertIs(doc["complete"], False)
+                self.assertEqual(doc["incomplete_reasons"], ["skipped_dbs"])
+        finally:
+            runner.Sqlcmd = orig
+
+    def test_main_exception_writes_incomplete_artifact_then_reraises(self):
+        class TimesOut(FakeInner):
+            def query(self, sql, db="master"):
+                if sql == SERVER_CHECKS[1]["sql"]:
+                    raise subprocess.TimeoutExpired("sqlcmd", 1)
+                return super().query(sql, db)
+        orig = runner.Sqlcmd
+        runner.Sqlcmd = lambda *a, **k: TimesOut()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out = os.path.join(d, "calls-1.json")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    mc.main(["--run", "1", "--out", out, "--server", "x", "--user", "u"])
+                with open(out, encoding="utf-8") as f:
+                    doc = json.load(f)
+                self.assertIs(doc["complete"], False)
+                self.assertEqual((doc["incomplete_reasons"], doc["exception"]), (["exception"], "TimeoutExpired"))
+                # P01, S first check, then the timed-out call itself.
+                self.assertEqual(len(doc["calls"]), 3)
+                self.assertEqual(doc["calls"][-1]["exception"], "TimeoutExpired")
+                self.assertEqual(sum(p["calls"] for p in doc["per_check"]), 3)
+        finally:
+            runner.Sqlcmd = orig
+
+    def test_main_exception_survives_failed_artifact_write(self):
+        class TimesOut(FakeInner):
+            def query(self, sql, db="master"):
+                raise subprocess.TimeoutExpired("sqlcmd", 1)
+        orig, orig_w = runner.Sqlcmd, mc.write_doc
+        runner.Sqlcmd = lambda *a, **k: TimesOut()
+
+        def bad_write(path, doc):
+            raise OSError("disk full")
+        mc.write_doc = bad_write
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    mc.main(["--run", "1", "--out", os.path.join(d, "c.json"), "--server", "x", "--user", "u"])
+        finally:
+            runner.Sqlcmd, mc.write_doc = orig, orig_w
 
 
 if __name__ == "__main__":
