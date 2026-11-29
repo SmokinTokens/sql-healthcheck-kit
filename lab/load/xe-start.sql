@@ -6,7 +6,7 @@
 -- one file; xe-export.sql reports the file count and aggregate.py --strict treats
 -- any other count (rollover, so events may be gone, or a stale file) as incomplete.
 -- Any driver that runs this must also run xe-stop.sql on every exit path, failures
--- included (for example from a shell EXIT trap). No driver ships in lab/load yet.
+-- included; lab/load/run-load.sh does this from its EXIT trap.
 -- client_hostname carries the per-run token measure_collector.py sends with sqlcmd -H,
 -- so aggregate.py can join each event to its run. That is client-supplied correlation for
 -- isolated, trusted lab clients only, not proof of who sent the event.

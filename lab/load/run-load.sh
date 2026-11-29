@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# LAB ONLY: measure what the collector costs the server, per check.
+# Starts a throwaway SQL Server container, seeds DemoShop (lab/seed-demo.sql),
+# creates hc_reader, starts the Extended Events capture (lab/load/xe-start.sql),
+# replays lab/load/workload-loop.sql in the background as sa (not captured), runs the
+# real collector RUNS times (default 3) through lab/load/measure_collector.py, stops
+# and exports the capture, then builds per-check.csv + SUMMARY.md in OUT_DIR with
+# lab/load/aggregate.py --strict.
+#
+# The capture is stopped (lab/load/xe-stop.sql) on EVERY exit path: success, any
+# failure after the start was attempted, and interrupt (INT/TERM), from the EXIT trap,
+# before the container is removed. So no capture keeps writing, even with KEEP=1.
+#
+# Passwords: random, in this process's environment only, never on argv.
+# Usage: DOCKER="sudo -n --preserve-env=MSSQL_SA_PASSWORD,SQLCMDPASSWORD,HC_PW docker" \
+#          [EXPECT_IMAGE_ID=<id prefix>] bash lab/load/run-load.sh [CONTAINER_NAME] [OUT_DIR]
+# The image must already be local (--pull=never). The script refuses an existing
+# container name and removes only the container it created (unless KEEP=1).
+#
+# Exit codes: 0 = every run, the workload, the capture and the join are complete;
+# 2 = refused or container setup failed; 3 = a setup SQL script failed;
+# 4 = finished but INCOMPLETE (reasons in OUT_DIR/SUMMARY.md and meta.txt): not evidence;
+# 130/143 = interrupted. Per-check tempdb readings are not taken by this driver yet,
+# so aggregate.py --strict lists "tempdb pass missing" and the result is 4 until a
+# tempdb pass is added; every other reason is a real problem with the run.
+set -uo pipefail
+NAME="${1:-test-sqlhc-load}"
+OUT="${2:-lab-load-out}"
+RUNS="${RUNS:-3}"
+PAUSE="${PAUSE:-3}"   # seconds between steps (XE dispatch latency is 1 s); tests set 0
+DOCKER="${DOCKER:-docker}"
+IMAGE="${IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}"
+EXPECT_IMAGE_ID="${EXPECT_IMAGE_ID:-}"
+SQLCMD=/opt/mssql-tools18/bin/sqlcmd
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(dirname "$(dirname "$HERE")")"
+PY="${PY:-python3}"
+SEPC=$'\x1f'
+case "$RUNS" in ''|*[!0-9]*|0) echo "refusing: RUNS must be a positive whole number"; exit 2;; esac
+case "$PAUSE" in ''|*[!0-9]*) echo "refusing: PAUSE must be a whole number of seconds"; exit 2;; esac
+[ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
+mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
+OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
+META="$OUT/meta.txt"
+note() { echo "$*" | tee -a "$META"; }
+
+if $DOCKER inspect --type container "$NAME" >/dev/null 2>&1; then
+  note "RESULT: refusing: container $NAME already exists (not ours, not touched)"; exit 2
+fi
+
+randpw() { "$PY" -I -c 'import secrets; print("Lab-" + secrets.token_urlsafe(18) + "9a!")'; }
+export MSSQL_SA_PASSWORD="$(randpw)"
+export HC_PW="$(randpw)"
+[ -n "$MSSQL_SA_PASSWORD" ] && [ -n "$HC_PW" ] || { note "RESULT: could not make lab passwords"; exit 2; }
+
+WL_PID=""
+COL_PID=""
+CID=""          # set only after our own docker run succeeds
+XE_ON=0         # 1 from the moment xe-start.sql is attempted until xe-stop.sql succeeds
+FAIL=()
+
+xe_stop() {  # stop the capture; returns nonzero if the stop script failed
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+    $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$HERE/xe-stop.sql" >/dev/null 2>&1
+}
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  [ -n "$COL_PID" ] && kill "$COL_PID" 2>/dev/null
+  [ -n "$WL_PID" ] && { kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; }
+  if [ -n "$CID" ] && [ "$XE_ON" = 1 ]; then
+    if xe_stop; then
+      XE_ON=0; note "capture stopped on exit (xe-stop.sql)"
+    else
+      note "WARNING: xe-stop.sql failed on exit; capture may still be running"
+      [ "$rc" = 0 ] && rc=4
+    fi
+  fi
+  if [ -n "$CID" ] && [ "${KEEP:-0}" != 1 ]; then
+    $DOCKER rm -f "$CID" >/dev/null 2>&1 && note "container removed: $NAME (${CID:0:12})"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'note "RESULT: interrupted (INT)"; exit 130' INT
+trap 'note "RESULT: interrupted (TERM)"; exit 143' TERM
+
+CID="$($DOCKER run -d --pull=never --name "$NAME" --cpus 4 --memory 4g -e MSSQL_MEMORY_LIMIT_MB=3200 \
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$IMAGE")" || { CID=""; note "RESULT: docker run failed (image must be local)"; exit 2; }
+[ -n "$CID" ] || { note "RESULT: docker run printed no container id"; exit 2; }
+IMG_ID="$($DOCKER inspect -f '{{.Image}}' "$CID" 2>/dev/null)"
+note "image: $IMAGE (${IMG_ID:0:19})"
+if [ -n "$EXPECT_IMAGE_ID" ] && [ "${IMG_ID#sha256:}" = "${IMG_ID#sha256:$EXPECT_IMAGE_ID}" ]; then
+  note "RESULT: image id ${IMG_ID:0:19} is not the expected $EXPECT_IMAGE_ID"; exit 2
+fi
+note "container limits: 4 CPUs, 4 GB, max server memory 3200 MB"
+ready=""
+for i in $(seq 1 120); do
+  if SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" \
+       $SQLCMD -S localhost -U sa -C -Q "SELECT 1" >/dev/null 2>&1; then ready="$i"; break; fi
+  sleep 2
+done
+[ -n "$ready" ] || { note "RESULT: SQL Server not ready after 240 s"; exit 2; }
+
+as_sa() {  # $1 = sql file on stdin; output withheld (failed batches can echo values)
+  if ! SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD -e HC_PW "$CID" \
+       $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$1" >/dev/null 2>&1; then
+    note "RESULT: failed at $(basename "$1") (output withheld)"; exit 3
+  fi
+  echo "ok: $(basename "$1")" >> "$META"
+}
+sa_out() {  # $1 = sql file, $2 = output file (sep 0x1F, no headers, trailing spaces trimmed)
+  # No -y: sqlcmd rejects -h with -y 0, and -W with -y. No output column is (max), so default widths fit.
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+    $SQLCMD -S localhost -U sa -C -b -x -h -1 -W -s "$SEPC" -i /dev/stdin < "$1" > "$2" 2>"$2.err"
+}
+SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C -h -1 -W \
+  -Q "SET NOCOUNT ON; SELECT CONCAT('version: ', CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)), ' ', CAST(SERVERPROPERTY('ProductLevel') AS nvarchar(128)), ' ', CAST(SERVERPROPERTY('ProductUpdateLevel') AS nvarchar(128)), ', ', (SELECT cpu_count FROM sys.dm_os_sys_info), ' CPUs visible')" \
+  2>/dev/null | tee -a "$META"
+
+as_sa "$ROOT/lab/seed-demo.sql"
+as_sa "$ROOT/sql/grant-reader.sql"
+as_sa "$ROOT/lab/workload.sql"
+XE_ON=1   # before the attempt: a start that fails half way must still be stopped
+as_sa "$HERE/xe-start.sql"
+
+# Background workload as sa (not captured: the XE filter is login hc_reader).
+# Each pass appends ok/fail to workload.log; any failure invalidates the measurement.
+WLOG="$OUT/workload.log"
+( trap - EXIT INT TERM
+  while true; do
+    if SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+         $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$HERE/workload-loop.sql" >/dev/null 2>&1; then
+      echo ok >> "$WLOG"
+    else
+      echo fail >> "$WLOG"; sleep 1
+    fi
+  done ) &
+WL_PID=$!
+note "background workload: lab/load/workload-loop.sql in a loop (pid $WL_PID)"
+sleep "$PAUSE"
+
+export SQLCMDPASSWORD="$HC_PW"
+for n in $(seq 1 "$RUNS"); do
+  # Background + wait, so INT/TERM reach the trap at once instead of after the run.
+  ( cd "$ROOT" && exec "$PY" lab/load/measure_collector.py --run "$n" --out "$OUT/calls-$n.json" \
+      --server localhost --user hc_reader --trust-cert --sqlcmd "$SQLCMD" --docker "$CID" \
+      --docker-cmd "$DOCKER" ) > "$OUT/run-$n.out" 2>"$OUT/run-$n.err" &
+  COL_PID=$!
+  wait "$COL_PID"; rc=$?
+  COL_PID=""
+  cat "$OUT/run-$n.out" >> "$OUT/runs.log"
+  [ "$rc" = 0 ] || FAIL+=("collector run $n exit $rc")
+  sleep "$PAUSE"
+done
+unset SQLCMDPASSWORD
+kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; WL_PID=""
+wl_ok=$(grep -c '^ok$' "$WLOG" 2>/dev/null); wl_fail=$(grep -c '^fail$' "$WLOG" 2>/dev/null)
+note "background workload stopped: ${wl_ok:-0} ok, ${wl_fail:-0} failed passes"
+[ "${wl_ok:-0}" -gt 0 ] || FAIL+=("background workload never completed a pass")
+[ "${wl_fail:-0}" = 0 ] || FAIL+=("background workload failed ${wl_fail} passes")
+
+sleep "$PAUSE"   # let the last events dispatch (MAX_DISPATCH_LATENCY = 1 s)
+if xe_stop; then XE_ON=0; echo "ok: xe-stop.sql" >> "$META"; else FAIL+=("xe-stop.sql failed"); fi
+sa_out "$HERE/xe-export.sql" "$OUT/xe-raw.txt" || FAIL+=("xe export exit $?")
+
+shopt -s nullglob
+CALLS=("$OUT"/calls-*.json)
+shopt -u nullglob
+if [ "${#CALLS[@]}" = 0 ]; then
+  note "RESULT: INCOMPLETE (no calls files written; ${FAIL[*]:-no driver failure recorded}) - not usable as evidence"
+  exit 4
+fi
+FARGS=(); for f in "${FAIL[@]}"; do FARGS+=(--harness-failure "$f"); done
+( cd "$ROOT" && exec "$PY" lab/load/aggregate.py --strict --expect-runs "$RUNS" --calls "${CALLS[@]}" \
+    --xe "$OUT/xe-raw.txt" "${FARGS[@]}" --csv "$OUT/per-check.csv" --summary "$OUT/SUMMARY.md" --meta "$META" )
+arc=$?
+if [ "$arc" = 0 ] && [ "${#FAIL[@]}" = 0 ]; then
+  note "RESULT: done ($OUT/per-check.csv, $OUT/SUMMARY.md)"; exit 0
+fi
+note "RESULT: INCOMPLETE (aggregate exit $arc; reasons in $OUT/SUMMARY.md) - not usable as evidence"
+exit 4

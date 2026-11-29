@@ -1,0 +1,248 @@
+"""Offline tests for lab/load/run-load.sh with a fake docker and a fake collector.
+
+No SQL Server or Docker needed. The fake docker logs every call and names each
+`docker exec` by the SQL it receives on stdin, so the tests can check the order of
+steps: above all that xe-stop.sql runs on every exit path once the capture start was
+attempted (success, failure, interrupt, KEEP=1), and that only our container is removed.
+"""
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "lab", "load", "run-load.sh")
+
+FAKE_DOCKER = r'''#!{py}
+import os, sys, time
+a = sys.argv[1:]
+log = os.environ["FAKE_LOG"]
+fail = set(filter(None, os.environ.get("FAKE_FAIL", "").split(",")))
+def out(line):
+    with open(log, "a") as f:
+        f.write(line + "\n")
+cmd = a[0] if a else ""
+if cmd == "inspect" and "--type" in a:
+    out("inspect-name " + a[-1])
+    sys.exit(int(os.environ.get("FAKE_INSPECT_RC", "1")))
+if cmd == "inspect":
+    print("sha256:abc123")
+    sys.exit(0)
+if cmd == "run":
+    out("run " + " ".join(a[1:]))
+    rc = int(os.environ.get("FAKE_RUN_RC", "0"))
+    if rc == 0:
+        print("cid123")
+    sys.exit(rc)
+if cmd == "rm":
+    out("rm " + " ".join(a[1:]))
+    sys.exit(0)
+if cmd == "exec":
+    if "-Q" in a:
+        kind = "query"
+    else:
+        sql = sys.stdin.read() if "-i" in a else ""
+        if "STATE = START" in sql:
+            kind = "xe-start"
+        elif "STATE = STOP" in sql:
+            kind = "xe-stop"
+        elif "fn_xe_file_target_read_file" in sql:
+            kind = "xe-export"
+            print("XEF\x1f1\x1f0")
+        elif "WHILE @i < 200" in sql:
+            kind = "workload"
+            time.sleep(0.1)
+        elif "DemoShop" in sql and "CREATE DATABASE" in sql:
+            kind = "seed"
+        else:
+            kind = "sql"
+    if kind != "workload":
+        out("exec " + kind)
+    sys.exit(1 if kind in fail else 0)
+out("other " + " ".join(a))
+sys.exit(0)
+'''
+
+FAKE_PY = r'''#!{py}
+import json, os, sys, time
+a = sys.argv[1:]
+if a and a[0] == "lab/load/measure_collector.py":
+    mode = os.environ.get("FAKE_COLLECTOR", "ok")
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write("collector " + a[a.index("--run") + 1] + "\n")
+    if mode == "hang":
+        open(os.environ["FAKE_MARK"], "w").close()
+        time.sleep(60)
+        sys.exit(0)
+    with open(a[a.index("--out") + 1], "x") as f:
+        json.dump({"run": int(a[a.index("--run") + 1]), "host_token": "hcload-%016x" % 1,
+                   "complete": True, "calls": []}, f)
+    sys.exit(0)
+if a and a[0] == "lab/load/aggregate.py":
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write("aggregate\n")
+os.execv({py!r}, [{py!r}] + a)
+'''
+
+
+class RunLoadDriverTests(unittest.TestCase):
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.log = os.path.join(self.d, "calls.log")
+        self.docker = os.path.join(self.d, "fake-docker")
+        self.py = os.path.join(self.d, "fake-py")
+        for path, body in ((self.docker, FAKE_DOCKER), (self.py, FAKE_PY)):
+            with open(path, "w") as f:
+                f.write(body.replace("{py}", sys.executable).replace("{py!r}", repr(sys.executable)))
+            os.chmod(path, 0o700)
+        self.out = os.path.join(self.d, "out")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def env(self, **kw):
+        e = dict(os.environ, DOCKER=self.docker, PY=self.py, FAKE_LOG=self.log, PAUSE="0", RUNS="2",
+                 FAKE_MARK=os.path.join(self.d, "mark"))
+        e.pop("KEEP", None)
+        e.update(kw)
+        return e
+
+    def run_script(self, **kw):
+        return subprocess.run(["bash", SCRIPT, "test-x", self.out], env=self.env(**kw),
+                              capture_output=True, text=True, timeout=60)
+
+    def calls(self):
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return [ln.split(" ")[0] + (" " + ln.split(" ")[1] if ln.startswith("exec ") else "")
+                    for ln in f.read().splitlines()]
+
+    def meta(self):
+        with open(os.path.join(self.out, "meta.txt")) as f:
+            return f.read()
+
+    def assert_stop_after_start_then_rm(self, calls, stops=1, rm=True):
+        self.assertIn("exec xe-start", calls)
+        self.assertEqual(calls.count("exec xe-stop"), stops, calls)
+        last_stop = len(calls) - 1 - calls[::-1].index("exec xe-stop")
+        self.assertGreater(last_stop, calls.index("exec xe-start"))
+        if rm:
+            self.assertEqual(calls[-1], "rm", calls)
+            self.assertLess(last_stop, calls.index("rm"))
+        else:
+            self.assertNotIn("rm", calls)
+
+    def test_normal_run_stops_once_before_export_and_aggregates(self):
+        r = self.run_script()
+        c = self.calls()
+        # No tempdb pass in this driver yet, so strict aggregate reports INCOMPLETE (exit 4).
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assert_stop_after_start_then_rm(c, stops=1)
+        self.assertLess(c.index("exec xe-stop"), c.index("exec xe-export"))
+        self.assertLess(c.index("exec xe-export"), c.index("aggregate"))
+        self.assertEqual(c.count("collector"), 2)
+        self.assertIn("ok: xe-stop.sql", self.meta())
+        self.assertNotIn("capture stopped on exit", self.meta())
+
+    def test_failed_xe_start_still_runs_stop(self):
+        r = self.run_script(FAKE_FAIL="xe-start")
+        c = self.calls()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assert_stop_after_start_then_rm(c)
+        self.assertNotIn("collector", c)
+        self.assertIn("capture stopped on exit", self.meta())
+
+    def test_failure_before_start_does_not_run_stop(self):
+        r = self.run_script(FAKE_FAIL="seed")
+        c = self.calls()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertNotIn("exec xe-start", c)
+        self.assertNotIn("exec xe-stop", c)
+        self.assertEqual(c[-1], "rm")
+
+    def test_failed_stop_on_normal_path_is_retried_on_exit_and_incomplete(self):
+        r = self.run_script(FAKE_FAIL="xe-stop")
+        c = self.calls()
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assert_stop_after_start_then_rm(c, stops=2)
+        self.assertIn("xe-stop.sql failed on exit", self.meta())
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertIn("xe-stop.sql failed", f.read())
+
+    def test_keep_still_stops_capture_but_keeps_container(self):
+        r = self.run_script(KEEP="1", FAKE_FAIL="xe-start")
+        c = self.calls()
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assert_stop_after_start_then_rm(c, rm=False)
+
+    def test_interrupt_during_collector_stops_capture_and_removes(self):
+        p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out], env=self.env(FAKE_COLLECTOR="hang"),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        mark = os.path.join(self.d, "mark")
+        deadline = time.time() + 30
+        while not os.path.exists(mark) and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(mark), "collector never started")
+        t0 = time.time()
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=30)
+        self.assertLess(time.time() - t0, 20, "TERM waited for the collector to finish")
+        self.assertEqual(p.returncode, 143)
+        c = self.calls()
+        self.assert_stop_after_start_then_rm(c)
+        self.assertNotIn("exec xe-export", c)
+        self.assertIn("interrupted (TERM)", self.meta())
+        self.assertIn("capture stopped on exit", self.meta())
+
+    def test_existing_container_is_refused_and_not_touched(self):
+        r = self.run_script(FAKE_INSPECT_RC="0")
+        c = self.calls()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("already exists", r.stdout)
+        self.assertEqual(c, ["inspect-name"])
+
+    def test_failed_docker_run_never_removes_by_name_and_never_pulls(self):
+        r = self.run_script(FAKE_RUN_RC="125")
+        with open(self.log) as f:
+            raw = f.read().splitlines()
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse(any(ln.startswith("rm") or ln.startswith("exec") for ln in raw), raw)
+        runs = [ln for ln in raw if ln.startswith("run ")]
+        self.assertEqual(len(runs), 1)
+        self.assertIn("--pull=never", runs[0])
+
+    def test_refuses_existing_out_dir_and_bad_runs(self):
+        os.mkdir(self.out)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.calls(), [])
+        os.rmdir(self.out)
+        for bad in ("0", "x", "-1", "2.5", "1 2"):  # empty RUNS means the default, 3
+            r = self.run_script(RUNS=bad)
+            self.assertEqual(r.returncode, 2, bad)
+        self.assertEqual(self.calls(), [])
+
+    def test_script_text_rules(self):
+        import re
+        with open(SCRIPT) as f:
+            code = f.read()
+        lines = [ln.split("#")[0] for ln in code.splitlines()]
+        # Live run 11-23: sqlcmd rejects -h with -y 0, and -W with -y.
+        for ln in lines:
+            self.assertNotRegex(ln, r"\s-y\s*\d")
+        # Live run 11-23: Msg 257, CONCAT of raw SERVERPROPERTY (sql_variant) fails.
+        for m in re.finditer(r"SERVERPROPERTY\('[A-Za-z]+'\)", code):
+            self.assertRegex(code[max(0, m.start() - 6):m.start()], r"CAST\($")
+        # Passwords never on argv: only -e NAME (copied from the environment).
+        self.assertNotRegex(code, r"-e (MSSQL_SA_PASSWORD|SQLCMDPASSWORD|HC_PW)=")
+        self.assertNotRegex(code, r"-P\s")
+
+
+if __name__ == "__main__":
+    unittest.main()
