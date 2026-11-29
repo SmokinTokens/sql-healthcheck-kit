@@ -39,13 +39,19 @@ if cmd == "run":
     sys.exit(rc)
 if cmd in ("rm", "stop"):
     out(cmd + " " + " ".join(a[1:]))
+    if os.environ.get("FAKE_TEARDOWN_HANG"):
+        time.sleep(120)
     sys.exit(0)
 if cmd == "exec":
     if "-Q" in a:
         q = a[a.index("-Q") + 1]
         if "dm_exec_sessions" in q:
             kind = "sessions"
+            out("exec sessions")
+            if os.environ.get("FAKE_SESSIONS_HANG"):
+                time.sleep(120)
             print(os.environ.get("FAKE_SESSIONS_LEFT", "0"))
+            sys.exit(0)
         else:
             kind = "query"
     else:
@@ -244,9 +250,55 @@ class RunLoadDriverTests(unittest.TestCase):
     def test_workload_sessions_left_open_make_result_incomplete(self):
         r = self.run_script(FAKE_SESSIONS_LEFT="2", WL_WAIT="2")
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-        self.assertEqual(self.calls().count("exec sessions"), 2)
+        self.assertIn(self.calls().count("exec sessions"), (2, 3, 4))
         with open(os.path.join(self.out, "SUMMARY.md")) as f:
             self.assertIn("background workload sessions still open after 2 s: 2", f.read())
+
+    def test_hung_session_poll_is_bounded_and_never_reads_as_zero(self):
+        t0 = time.time()
+        r = self.run_script(FAKE_SESSIONS_HANG="1", WL_WAIT="1")
+        self.assertLess(time.time() - t0, 30, "hung sessions poll was not bounded")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn("unknown sessions left", self.meta())
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertIn("background workload sessions still open after 1 s: unknown", f.read())
+
+    def test_hung_container_teardown_is_bounded_and_keeps_exit_code(self):
+        for keep, word in (("0", "rm"), ("1", "stop")):
+            with self.subTest(keep=keep):
+                if os.path.exists(self.out):
+                    import shutil
+                    shutil.rmtree(self.out)
+                t0 = time.time()
+                r = self.run_script(FAKE_FAIL="xe-start", FAKE_TEARDOWN_HANG="1", CLEAN_TIMEOUT="1", KEEP=keep)
+                self.assertLess(time.time() - t0, 20, "hung docker teardown was not bounded")
+                self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+                self.assertIn(f"WARNING: docker {word} failed", self.meta())
+
+    def test_term_between_workload_fork_and_pid_assignment_still_kills_client(self):
+        # A DEBUG hook (via BASH_ENV) sends TERM to the loop subshell right before c=$! on
+        # the 2nd pass, i.e. after the client is forked but before its pid is recorded.
+        hook = os.path.join(self.d, "bash-env")
+        with open(hook, "w") as f:
+            f.write('set -T\n'
+                    'review_debug() {\n'
+                    '  if [[ "$BASH_COMMAND" == \'c=$!\' ]]; then\n'
+                    '    review_n=$(( ${review_n:-0} + 1 ))\n'
+                    '    if [[ "$review_n" == 2 ]]; then printf "%s\\n" "$!" > "$RACE_PID"; kill -TERM "$BASHPID"; fi\n'
+                    '  fi\n'
+                    '}\n'
+                    'trap review_debug DEBUG\n')
+        racepid = os.path.join(self.d, "racepid")
+        r = self.run_script(FAKE_WL_BLOCK="1", PAUSE="1", RUNS="1", WL_WAIT="1", KEEP="1",
+                            BASH_ENV=hook, RACE_PID=racepid)
+        self.assertTrue(os.path.exists(racepid), r.stdout + r.stderr)
+        with open(racepid) as f:
+            pid = int(f.read())
+        time.sleep(0.3)
+        alive = self.pid_alive(pid)
+        if alive:
+            os.kill(pid, signal.SIGKILL)
+        self.assertFalse(alive, "client forked before c=$! survived the loop's TERM")
 
     def test_second_signal_during_exit_stop_does_not_cut_it_short(self):
         # TERM during the collector enters cleanup; while xe-stop is running (delayed),

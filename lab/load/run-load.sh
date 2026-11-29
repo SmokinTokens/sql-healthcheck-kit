@@ -43,6 +43,8 @@ case "$RUNS" in ''|*[!0-9]*|0) echo "refusing: RUNS must be a positive whole num
 case "$PAUSE" in ''|*[!0-9]*) echo "refusing: PAUSE must be a whole number of seconds"; exit 2;; esac
 WL_WAIT="${WL_WAIT:-30}"   # seconds to wait for workload sessions to end after the loop stops
 case "$WL_WAIT" in ''|*[!0-9]*|0) echo "refusing: WL_WAIT must be a positive whole number"; exit 2;; esac
+CLEAN_TIMEOUT="${CLEAN_TIMEOUT:-60}"   # seconds each exit step (capture stop, container stop/rm) may take
+case "$CLEAN_TIMEOUT" in ''|*[!0-9]*|0) echo "refusing: CLEAN_TIMEOUT must be a positive whole number"; exit 2;; esac
 [ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
 mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
 OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
@@ -64,8 +66,8 @@ CID=""          # set only after our own docker run succeeds
 XE_ON=0         # 1 from the moment xe-start.sql is attempted until xe-stop.sql succeeds
 FAIL=()
 
-xe_stop() {  # stop the capture; returns nonzero if the stop script failed or took over 60 s
-  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 60 $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+xe_stop() {  # stop the capture; nonzero if the stop script failed or took over CLEAN_TIMEOUT s
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
     $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$HERE/xe-stop.sql" >/dev/null 2>&1
 }
 
@@ -94,11 +96,12 @@ cleanup() {
   if [ -n "$CID" ]; then
     # Removing (or, with KEEP=1, stopping) the container ends every process in it: any
     # workload or collector SQL still running there after its host-side client was killed.
+    # Bounded like the capture stop: INT/TERM are ignored here, so nothing may hang.
     if [ "${KEEP:-0}" = 1 ]; then
-      $DOCKER stop "$CID" >/dev/null 2>&1 && note "container stopped and kept (KEEP=1): $NAME (${CID:0:12})" \
+      timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER stop "$CID" >/dev/null 2>&1 && note "container stopped and kept (KEEP=1): $NAME (${CID:0:12})" \
         || { note "WARNING: docker stop failed for $NAME (${CID:0:12})"; [ "$rc" = 0 ] && rc=4; }
     else
-      $DOCKER rm -f "$CID" >/dev/null 2>&1 && note "container removed: $NAME (${CID:0:12})" \
+      timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER rm -f "$CID" >/dev/null 2>&1 && note "container removed: $NAME (${CID:0:12})" \
         || { note "WARNING: docker rm failed for $NAME (${CID:0:12})"; [ "$rc" = 0 ] && rc=4; }
     fi
   fi
@@ -153,9 +156,21 @@ as_sa "$HERE/xe-start.sql"
 # the running docker exec client at once. Its sessions carry the workstation name
 # hc-workload, so the driver can check in sys.dm_exec_sessions that none is left.
 WLOG="$OUT/workload.log"
+# The TERM trap kills every job in the loop's job table, not only "$c": a job is in the
+# table from the moment it is forked, so a TERM between the fork and c=$! still kills it.
+# TERM first (sudo relays TERM to docker; it cannot relay KILL), then KILL after 3 s for
+# anything left, so the trap's final wait cannot hang. The in-container session is
+# checked separately below.
 ( trap - EXIT INT
   c=""
-  trap '[ -n "$c" ] && { kill "$c" 2>/dev/null; wait "$c" 2>/dev/null; }; exit 0' TERM
+  wl_term() {
+    local j k
+    j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
+    for k in $(seq 1 30); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
+    j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
+    wait; exit 0
+  }
+  trap wl_term TERM
   while true; do
     SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
       $SQLCMD -S localhost -U sa -C -b -H hc-workload -i /dev/stdin < "$HERE/workload-loop.sql" >/dev/null 2>&1 &
@@ -189,12 +204,20 @@ stop_workload
 wl_ok=$(grep -c '^ok$' "$WLOG" 2>/dev/null); wl_fail=$(grep -c '^fail$' "$WLOG" 2>/dev/null)
 # Killing the host-side client does not by itself end the SQL in the container: wait
 # (bounded) until no hc-workload session is left, and count it a failure otherwise.
+# Bounded by an elapsed-time deadline AND a per-call timeout (sqlcmd has no query timeout),
+# so a hung poll can neither overrun WL_WAIT by more than one call nor delay INT/TERM.
+# A poll that times out or fails gives no number, so it can never read as 0 left.
 wl_left=""
-for _ in $(seq 1 "$WL_WAIT"); do
-  wl_left="$(SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C \
-    -h -1 -W -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE host_name = N'hc-workload'" \
-    2>/dev/null | tr -d '[:space:]')"
+wl_end=$((SECONDS + WL_WAIT))
+while :; do
+  wl_left="$(SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 2 5 $DOCKER exec -e SQLCMDPASSWORD "$CID" \
+    $SQLCMD -S localhost -U sa -C -b -h -1 -W \
+    -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE host_name = N'hc-workload'" \
+    2>/dev/null)" || wl_left=""
+  wl_left="$(printf '%s' "$wl_left" | tr -d '[:space:]')"
+  case "$wl_left" in ''|*[!0-9]*) wl_left="";; esac
   [ "$wl_left" = 0 ] && break
+  [ "$SECONDS" -ge "$wl_end" ] && break
   sleep 1
 done
 note "background workload stopped: ${wl_ok:-0} ok, ${wl_fail:-0} failed passes, ${wl_left:-unknown} sessions left"
