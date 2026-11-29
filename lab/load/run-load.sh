@@ -93,13 +93,15 @@ stop_workload() {  # end the loop AND its running docker exec client (the loop's
   kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; WL_PID=""
 }
 
-kill_jobs() {  # every child still in this shell's job table: TERM, up to 5 s, then KILL; reap
+kill_jobs() {  # every child still in this shell's job table: TERM, up to 10 s, then KILL; reap
   # A job is in the table from the moment it is forked, so this also catches a child
-  # launched just before a signal, whose pid never reached WL_PID/COL_PID. TERM first
-  # (the workload loop's own TERM trap needs up to ~3 s to kill and reap its client).
+  # launched just before a signal, whose pid never reached WL_PID/COL_PID. TERM first,
+  # and wait longer than any inner escalation (timeout -k 5 KILLs its own child 5 s after
+  # TERM; the workload loop's trap waits 8 s), so KILL never hits a timeout monitor
+  # before it has killed its child: a KILLed monitor would orphan that child.
   local j k
   j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
-  for k in $(seq 1 50); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
+  for k in $(seq 1 100); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
   j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
   wait 2>/dev/null
 }
@@ -209,15 +211,17 @@ as_sa "$HERE/xe-start.sql"
 WLOG="$OUT/workload.log"
 # The TERM trap kills every job in the loop's job table, not only "$c": a job is in the
 # table from the moment it is forked, so a TERM between the fork and c=$! still kills it.
-# TERM first (sudo relays TERM to docker; it cannot relay KILL), then KILL after 3 s for
-# anything left, so the trap's final wait cannot hang. The in-container session is
-# checked separately below.
+# TERM first (sudo relays TERM to docker; it cannot relay KILL), then KILL after 8 s for
+# anything left, so the trap's final wait cannot hang. 8 s > the 5 s kill-after of the
+# client's timeout: on TERM, timeout KILLs a client that ignores TERM after 5 s, so it
+# must not itself be KILLed first (that would orphan the client). The in-container
+# session is checked separately below.
 ( trap - EXIT INT
   c=""
   wl_term() {
     local j k
     j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
-    for k in $(seq 1 30); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
+    for k in $(seq 1 80); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
     j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
     wait; exit 0
   }

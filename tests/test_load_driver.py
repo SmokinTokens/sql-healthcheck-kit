@@ -83,6 +83,9 @@ if cmd == "exec":
             with open(passes, "a") as f:
                 f.write("x")
             if os.environ.get("FAKE_WL_BLOCK") and os.path.getsize(passes) >= 2:
+                if os.environ.get("FAKE_WL_IGNORE_TERM"):
+                    import signal
+                    signal.signal(signal.SIGTERM, signal.SIG_IGN)
                 with open(os.environ["FAKE_MARK"] + ".wlpid", "w") as f:
                     f.write(str(os.getpid()))
                 time.sleep(120)
@@ -260,6 +263,54 @@ class RunLoadDriverTests(unittest.TestCase):
         c = self.calls()
         self.assert_stop_after_start_then_rm(c, rm=False)
         self.assertEqual(c[-1], "stop", c)
+
+    def test_term_ignoring_workload_client_is_not_orphaned(self):
+        # 11-29 review: the loop KILLed the client's timeout monitor (3 s) before its own
+        # 5 s kill-after, orphaning a client that ignores TERM. Normal exit and TERM+KEEP.
+        for label in ("normal", "term-keep"):
+            with self.subTest(label=label):
+                import shutil
+                for path in (self.out, self.log, os.path.join(self.d, "mark.wl"),
+                             os.path.join(self.d, "mark.wlpid"), os.path.join(self.d, "mark")):
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                kw = dict(FAKE_WL_BLOCK="1", FAKE_WL_IGNORE_TERM="1", PAUSE="1")
+                if label == "normal":
+                    r = subprocess.run(["bash", SCRIPT, "test-x", self.out], env=self.env(**kw),
+                                       capture_output=True, text=True, timeout=90)
+                    self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+                else:
+                    p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out],
+                                         env=self.env(FAKE_COLLECTOR="hang", KEEP="1", **kw),
+                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                    wlpid = os.path.join(self.d, "mark.wlpid")
+                    deadline = time.time() + 30
+                    while not (os.path.exists(wlpid) and os.path.exists(os.path.join(self.d, "mark"))) \
+                            and time.time() < deadline and p.poll() is None:
+                        time.sleep(0.05)
+                    p.send_signal(signal.SIGTERM)
+                    p.communicate(timeout=60)
+                    self.assertEqual(p.returncode, 143)
+                with open(os.path.join(self.d, "mark.wlpid")) as f:
+                    pid = int(f.read())
+                time.sleep(0.3)
+                alive = self.pid_alive(pid)
+                if alive:
+                    os.kill(pid, signal.SIGKILL)
+                self.assertFalse(alive, f"TERM-ignoring workload client orphaned ({label})")
+
+    def test_outer_kill_waits_outlast_inner_kill_after(self):
+        import re
+        with open(SCRIPT) as f:
+            code = f.read()
+        inner = max(int(k) for k in re.findall(r"timeout -k (\d+) ", code))
+        wl = re.search(r"wl_term\(\) \{.*?seq 1 (\d+)\); do .*?sleep 0\.1", code, re.S)
+        kj = re.search(r"kill_jobs\(\) \{.*?seq 1 (\d+)\); do .*?sleep 0\.1", code, re.S)
+        assert wl is not None and kj is not None, "kill loops not found"
+        self.assertGreater(int(wl.group(1)) / 10, inner)
+        self.assertGreater(int(kj.group(1)) / 10, int(wl.group(1)) / 10)
 
     def test_workload_sessions_left_open_make_result_incomplete(self):
         r = self.run_script(FAKE_SESSIONS_LEFT="2", WL_WAIT="2")
