@@ -3,13 +3,15 @@
 Inputs: calls-N.json (measure_collector.py), xe-raw.txt (xe-export.sql output) and
 optionally tempdb.json (a list of {"check", "db", "tempdb_kb"} readings). Outputs:
 per-call CSV and a one-page Markdown summary. Join rule: each XE row matches the next
-unused call with the same text hash and exact database name (case kept), in time
-order, and only if the event time falls inside that call's client window
+unused call with the same text hash, exact database name (case kept) and run token
+(host_token: the sqlcmd -H value of that run, read back per event as client_hostname),
+in time order, and only if the event time falls inside that call's client window
 [start_epoch, start_epoch + client wall] +/- --window-tolerance-s. Unmatched rows on
 either side are counted and printed in the summary, never dropped silently. A line
 that starts with the XE tag but cannot be parsed is counted as malformed; with
 --strict any malformed line, incomplete calls file, NULL metric, XE result other than
-OK, invalid call start_epoch, XE row outside its call window, or an export trailer
+OK, invalid call start_epoch, XE row outside its call window, missing/shared run token,
+XE row whose token is not one of these runs', or an export trailer
 (XEF) that is missing, reports more than one .xel file or a different event count
 makes the result incomplete (exit 4).
 
@@ -30,7 +32,10 @@ from collections import defaultdict, deque
 
 SEP = "\x1f"
 XE_COLS = ("tag", "ts", "session_id", "database", "duration_us", "cpu_us", "logical_reads",
-           "physical_reads", "writes", "row_count", "result", "text_sha256_utf16")
+           "physical_reads", "writes", "row_count", "result", "text_sha256_utf16", "host_token")
+# Per-run token measure_collector.py sends as the sqlcmd workstation name (-H) and records
+# on every call; the capture reads it back with the sqlserver.client_hostname action.
+TOKEN_RE = re.compile(r"^hcload-[0-9a-f]{16}$")
 CSV_COLS = ("run", "seq", "check", "db", "client_wall_ms", "server_ms", "cpu_ms", "logical_reads",
             "physical_reads", "writes", "row_count", "result", "tempdb_kb", "matched")
 
@@ -89,6 +94,10 @@ def parse_xe(text, malformed=None, trailer=None):
             if len(r["text_sha256_utf16"]) != 64 or not set(r["text_sha256_utf16"]) <= HEX:
                 raise ValueError("hash")
             r["t"] = parse_ts(r["ts"])
+            # Missing token (NULL / empty) is kept as None: it never matches a call and
+            # --strict counts it with the other rows that belong to no run of this capture.
+            if r["host_token"] in ("", "NULL"):
+                r["host_token"] = None
         except ValueError:
             if malformed is not None:
                 malformed.append(n)
@@ -165,11 +174,16 @@ def join(call_docs, xe_rows, tempdb=None, tol_s=DEFAULT_WINDOW_TOL_S, out_of_win
     calls.sort(key=lambda c: (_start_key(c), _id_key(c.get("run")), _id_key(c.get("seq"))))
     pending = defaultdict(deque)
     for c in calls:
-        pending[(c["text_sha256_utf16"], c["db"])].append(c)
+        tok = c.get("host_token")
+        if not _token(tok):
+            continue  # no valid run token: the call cannot be tied to any event (--strict reports it)
+        pending[(c["text_sha256_utf16"], c["db"], tok)].append(c)
     unmatched_xe = []
     matched = {}
     for x in xe_rows:
-        q = pending.get((x["text_sha256_utf16"], x["database"] or ""))
+        # The run token must match too: an event inside the window but from another run or
+        # capture (different -H token) never stands in for this call.
+        q = pending.get((x["text_sha256_utf16"], x["database"] or "", x.get("host_token")))
         if q and in_window(x, q[0], tol_s):
             matched[id(q.popleft())] = x
         else:
@@ -288,7 +302,8 @@ def _sum(vals):
 
 
 def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, harness_failures=(),
-                 malformed_xe=(), null_xe=0, bad_result_xe=0, out_of_window=0, xe_files=None, xe_lines=None):
+                 malformed_xe=(), null_xe=0, bad_result_xe=0, out_of_window=0, xe_files=None, xe_lines=None,
+                 no_token_xe=0):
     """Return the reasons this measurement is not complete evidence (empty list = complete).
     xe_files: list of (files, events) trailer tuples from parse_xe. Anything other than
     exactly one trailer reporting exactly one .xel file means rollover (events may be
@@ -328,6 +343,22 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
             why.append(f"run {d['run']}: call seq is not 1..{len(cs)}")
     if len(runs) != len(set(runs)):
         why.append(f"duplicate run ids in calls files: {runs}")
+    # Run tokens: each calls file has one valid token, every call carries it, and no two
+    # files share one (a copied or replayed file would otherwise claim the same events).
+    toks = []
+    for d in call_docs:
+        tok = d.get("host_token")
+        if not _token(tok):
+            why.append(f"run {d['run']}: calls file has no valid host_token")
+            continue
+        toks.append(tok)
+        off = sum(1 for c in d.get("calls") or [] if c.get("host_token") != tok)
+        if off:
+            why.append(f"run {d['run']}: {off} calls do not carry the file's host_token")
+    if len(toks) != len(set(toks)):
+        why.append("two or more calls files share a host_token")
+    if no_token_xe:
+        why.append(f"{no_token_xe} Extended Events rows carry no run token of these calls files")
     bad_wall = sum(1 for d in call_docs for c in d.get("calls", []) if not _reading(c.get("client_wall_ms")))
     if bad_wall:
         why.append(f"{bad_wall} calls have no valid client wall time (need a number >= 0)")
@@ -382,6 +413,11 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
 # Upper bound for any reading (tempdb KB, client wall ms, start epoch seconds). Far above any
 # real value (1e15 ms is ~31,000 years), low enough that sums, medians and /1000 stay finite.
 MAX_READING = 10 ** 15
+
+
+def _token(v):
+    """A run token is exactly hcload-<16 lowercase hex> (what measure_collector.new_run_token makes)."""
+    return isinstance(v, str) and TOKEN_RE.fullmatch(v) is not None  # fullmatch: '$' alone allows a final \n
 
 
 def _reading(v):
@@ -500,8 +536,10 @@ def main(argv=None):
     setup, unmatched = split_setup(xe, unmatched, call_hashes, len(rows))
     null_xe = sum(1 for x in xe if any(x[k] is None for k in METRICS))  # all rows, setup ones included
     bad_result = sum(1 for x in xe if x["result"] != "OK")  # all rows, setup ones included
+    run_tokens = {d.get("host_token") for d in docs if _token(d.get("host_token"))}
+    no_token = sum(1 for x in xe if x.get("host_token") not in run_tokens)  # setup rows included
     why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe,
-                        bad_result, len(oow), trailer, xe_lines) if a.strict else [])
+                        bad_result, len(oow), trailer, xe_lines, no_token) if a.strict else [])
     with open(a.csv, "x", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS)
         w.writeheader()
@@ -511,6 +549,7 @@ def main(argv=None):
     print(json.dumps({"rows": len(rows), "matched": sum(1 for r in rows if r["matched"] == "yes"),
                       "unmatched_xe": len(unmatched), "malformed_xe": len(malformed),
                       "setup_xe": sum(s["count"] for s in setup), "out_of_window_xe": len(oow),
+                      "foreign_token_xe": no_token,
                       "strict": a.strict,
                       "complete": bool(a.strict) and not why, "incomplete_reasons": why}))
     return 4 if why else 0

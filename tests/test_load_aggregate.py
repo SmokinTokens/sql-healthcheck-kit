@@ -31,9 +31,14 @@ def sql_hash(text):
     return hashlib.sha256(t.encode("utf-16-le")).hexdigest().upper()
 
 
-def xe_line(ts, db, cpu_us, reads, text, writes=0, session="55"):
+def tok(run):
+    """Fixture run token, as measure_collector.new_run_token makes (one per calls file)."""
+    return f"hcload-{run:016x}"
+
+
+def xe_line(ts, db, cpu_us, reads, text, writes=0, session="55", run=1, token=None):
     return SEP.join(["XE", ts, session, db, str(cpu_us * 2), str(cpu_us), str(reads), "0", str(writes), "1", "OK",
-                     sql_hash(text)])
+                     sql_hash(text), tok(run) if token is None else token])
 
 
 def xef(lines, files=1):
@@ -41,9 +46,9 @@ def xef(lines, files=1):
     return SEP.join(["XEF", str(files), str(sum(1 for ln in lines if ln.split(SEP)[0] == "XE"))])
 
 
-def raw_line(ts, metrics, h, db="master"):
+def raw_line(ts, metrics, h, db="master", run=1):
     """metrics = (duration, cpu, logical, physical, writes, rows) as strings."""
-    return SEP.join(["XE", ts, "55", db, *metrics, "OK", h])
+    return SEP.join(["XE", ts, "55", db, *metrics, "OK", h, tok(run)])
 
 
 class AggregateTests(unittest.TestCase):
@@ -54,16 +59,18 @@ class AggregateTests(unittest.TestCase):
         calls = []
         for i, (chk, db) in enumerate(((self.s1, "master"), (self.d1, "DemoShop"))):
             calls.append({"run": run, "seq": i + 1, "check": chk["id"], "db": db, "start_epoch": E0 + t0 + i,
-                          "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(chk["sql"])})
-        return {"run": run, "complete": True, "incomplete_reasons": [], "calls": calls, "check_errors": []}
+                          "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(chk["sql"]),
+                          "host_token": tok(run)})
+        return {"run": run, "host_token": tok(run), "complete": True, "incomplete_reasons": [], "calls": calls,
+                "check_errors": []}
 
     def test_join_in_time_order_across_runs(self):
         docs = [self.doc(1, 1), self.doc(2, 61)]
         xe = aggregate.parse_xe("\n".join([
             xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"] + "\n"),
             xe_line("2026-01-01T00:00:02", "DemoShop", 3000, 30, self.d1["sql"] + "\n"),
-            xe_line("2026-01-01T00:01:01", "master", 2000, 20, self.s1["sql"] + "\n"),
-            xe_line("2026-01-01T00:01:02", "DemoShop", 4000, 40, self.d1["sql"] + "\n"),
+            xe_line("2026-01-01T00:01:01", "master", 2000, 20, self.s1["sql"] + "\n", run=2),
+            xe_line("2026-01-01T00:01:02", "DemoShop", 4000, 40, self.d1["sql"] + "\n", run=2),
             "garbage line",
         ]))
         rows, unmatched = aggregate.join(docs, xe, [{"check": self.d1["id"], "db": "DemoShop", "tempdb_kb": 16}])
@@ -168,10 +175,12 @@ class StrictTests(unittest.TestCase):
         self.s1 = SERVER_CHECKS[0]
 
     def doc(self, run, errors=()):
-        return {"run": run, "complete": not errors, "incomplete_reasons": ["check_errors"] if errors else [],
+        return {"run": run, "host_token": tok(run), "complete": not errors,
+                "incomplete_reasons": ["check_errors"] if errors else [],
                 "check_errors": list(errors), "skipped_dbs": [], "calls": [
                     {"run": run, "seq": 1, "check": self.s1["id"], "db": "master", "start_epoch": E0 + run,
-                     "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(self.s1["sql"])}]}
+                     "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(self.s1["sql"]),
+                     "host_token": tok(run)}]}
 
     def run_main(self, d, docs, xe_lines, tempdb, extra=(), trailer=True):
         paths = []
@@ -195,7 +204,7 @@ class StrictTests(unittest.TestCase):
 
     def full(self, runs=3):
         docs = [self.doc(n) for n in range(1, runs + 1)]
-        xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000, 10, self.s1["sql"]) for n in range(1, runs + 1)]
+        xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000, 10, self.s1["sql"], run=n) for n in range(1, runs + 1)]
         tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0}]
         return docs, xe, tdb
 
@@ -263,7 +272,7 @@ class StrictTests(unittest.TestCase):
 
     def test_null_row_count_on_matched_call_is_incomplete(self):
         docs, xe, tdb = self.full()
-        xe[1] = raw_line("2026-01-01T00:00:02", ("2000", "1000", "10", "0", "0", "NULL"), sql_hash(self.s1["sql"]))
+        xe[1] = raw_line("2026-01-01T00:00:02", ("2000", "1000", "10", "0", "0", "NULL"), sql_hash(self.s1["sql"]), run=2)
         self.assert_incomplete(docs, xe, tdb, "1 matched calls have a NULL server metric")
 
     def test_tempdb_entry_without_a_number_is_not_a_reading(self):
@@ -315,6 +324,72 @@ class StrictTests(unittest.TestCase):
         xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000, 10, self.s1["sql"]) for n in (1, 2, 3)]
         md = self.assert_incomplete(docs, xe, tdb, "3 Extended Events rows fall outside their call's time window")
         self.assertIn("3 of 3 calls have no Extended Events row", md)
+
+    # --- run membership: per-run host token (sqlcmd -H) carried by calls and events ---
+
+    def test_wrong_run_event_inside_window_never_matches(self):
+        # Pre-publish MED: an earlier capture's event with the same hash, database and a time
+        # inside the call window (and its tolerance) must not pass --strict as this run's cost.
+        docs, xe, tdb = self.full()
+        stale = xe_line("2026-01-01T00:00:01.010", "master", 9000, 99, self.s1["sql"], token=tok(0xBAD))
+        rows, un = aggregate.join(docs, aggregate.parse_xe("\n".join([stale] + xe[1:])))
+        self.assertEqual(rows[0]["matched"], "no")  # run 1 did not take the stale event
+        self.assertEqual(len(un), 1)
+        md = self.assert_incomplete(docs, [stale] + xe[1:], tdb,
+                                    "1 Extended Events rows carry no run token of these calls files")
+        self.assertIn("1 of 3 calls have no Extended Events row", md)
+        self.assertIn("1 Extended Events rows match no call", md)
+        # Same stale row present next to the real one: the real one still matches, strict still fails.
+        rows, un = aggregate.join(docs, aggregate.parse_xe("\n".join([stale] + xe)))
+        self.assertEqual([r["cpu_ms"] for r in rows], [1.0, 1.0, 1.0])
+        self.assertEqual(len(un), 1)
+        self.assert_incomplete(docs, [stale] + xe, tdb, "1 Extended Events rows carry no run token")
+
+    def test_event_with_another_runs_token_does_not_match_this_run(self):
+        # run 1's only event carries run 3's token: run 1 stays unmatched (never borrows it).
+        docs, xe, tdb = self.full()
+        xe[0] = xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"], run=3)
+        rows, _ = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)), tol_s=0)
+        self.assertEqual([r["matched"] for r in rows], ["no", "yes", "yes"])
+
+    def test_event_without_token_is_not_matched(self):
+        docs, xe, tdb = self.full()
+        for missing in ("", "NULL"):
+            lines = list(xe)
+            lines[0] = xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"], token=missing)
+            md = self.assert_incomplete(docs, lines, tdb, "1 Extended Events rows carry no run token")
+            self.assertIn("1 of 3 calls have no Extended Events row", md)
+
+    def test_calls_without_valid_token_are_incomplete_and_unmatched(self):
+        for bad in (None, "", "hcload-XYZ", "hcload-0000000000000001\n", 7):
+            docs, xe, tdb = self.full()
+            docs[0]["host_token"] = bad
+            for c in docs[0]["calls"]:
+                c["host_token"] = bad
+            md = self.assert_incomplete(docs, xe, tdb, "run 1: calls file has no valid host_token")
+            self.assertIn("1 of 3 calls have no Extended Events row", md)
+        docs, xe, tdb = self.full()
+        del docs[1]["host_token"]
+        self.assert_incomplete(docs, xe, tdb, "run 2: calls file has no valid host_token")
+
+    def test_call_token_must_equal_its_files_token(self):
+        docs, xe, tdb = self.full()
+        docs[1]["calls"][0]["host_token"] = tok(1)  # a call copied from run 1
+        self.assert_incomplete(docs, xe, tdb, "run 2: 1 calls do not carry the file's host_token")
+
+    def test_calls_files_sharing_a_token_are_incomplete(self):
+        docs, xe, tdb = self.full()
+        for c in docs[2]["calls"]:
+            c["host_token"] = tok(2)
+        docs[2]["host_token"] = tok(2)
+        xe[2] = xe_line("2026-01-01T00:00:03", "master", 1000, 10, self.s1["sql"], run=2)
+        self.assert_incomplete(docs, xe, tdb, "two or more calls files share a host_token")
+
+    def test_setup_rows_with_foreign_token_keep_strict_failing(self):
+        docs, xe, tdb = self.full()
+        for n in range(1, 4):
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON", token=tok(0xBAD)))
+        self.assert_incomplete(docs, xe, tdb, "3 Extended Events rows carry no run token")
 
     def test_window_bounds_and_tolerance(self):
         c = {"start_epoch": E0 + 10, "client_wall_ms": 500.0}  # window 00:00:10.0 .. 00:00:10.5
@@ -369,8 +444,8 @@ class StrictTests(unittest.TestCase):
         docs[1]["calls"][0]["db"] = "Sales"
         docs[2]["calls"][0]["db"] = "sales"
         xe = [xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"]),
-              xe_line("2026-01-01T00:00:02", "Sales", 2000, 10, self.s1["sql"]),
-              xe_line("2026-01-01T00:00:03", "sales", 3000, 10, self.s1["sql"])]
+              xe_line("2026-01-01T00:00:02", "Sales", 2000, 10, self.s1["sql"], run=2),
+              xe_line("2026-01-01T00:00:03", "sales", 3000, 10, self.s1["sql"], run=3)]
         tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0},
                {"check": self.s1["id"], "db": "Sales", "tempdb_kb": 8},
                {"check": self.s1["id"], "db": "sales", "tempdb_kb": 64}]
@@ -384,7 +459,7 @@ class StrictTests(unittest.TestCase):
         # only one of the two readings given: the other database has none (no case-folded borrow)
         md = self.assert_incomplete(docs, xe, tdb[:2], "1 check/db pairs have no tempdb reading")
         # XE row for a case-different name does not match the call
-        xe[2] = xe_line("2026-01-01T00:00:03", "SALES", 3000, 10, self.s1["sql"])
+        xe[2] = xe_line("2026-01-01T00:00:03", "SALES", 3000, 10, self.s1["sql"], run=3)
         self.assert_incomplete(docs, xe, tdb, "1 of 3 calls have no Extended Events row")
 
     def test_call_run_ids_must_match_their_file(self):
@@ -493,7 +568,7 @@ class StrictTests(unittest.TestCase):
         # run 3 claims to start before run 1 (negative / -Infinity): it must not take run 1's XE row
         for bad in (-1, float("-inf")):
             docs, xe, tdb = self.full()
-            xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000 * n, 10, self.s1["sql"]) for n in (1, 2, 3)]
+            xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000 * n, 10, self.s1["sql"], run=n) for n in (1, 2, 3)]
             docs[2]["calls"][0]["start_epoch"] = bad
             rows, _ = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)))
             self.assertEqual([(r["run"], r["cpu_ms"]) for r in rows], [(1, 1.0), (2, 2.0), (3, "")])
@@ -502,14 +577,14 @@ class StrictTests(unittest.TestCase):
         for bad in ("Error", "Abort", "NULL", ""):
             docs, xe, tdb = self.full()
             xe[1] = SEP.join(["XE", "2026-01-01T00:00:02", "55", "master", "2000", "1000", "10", "0", "0", "1", bad,
-                              sql_hash(self.s1["sql"])])
+                              sql_hash(self.s1["sql"]), tok(2)])
             self.assert_incomplete(docs, xe, tdb, "1 Extended Events rows have a result other than OK")
 
     def test_setup_shaped_rows_with_bad_result_are_not_setup(self):
         h = sql_hash("SET X ON")
         for bad in ("Error", "NULL"):
             extra = [SEP.join(["XE", f"2026-01-01T00:00:0{n - 1}.5", "55", "master", "100", "0", "0", "0", "0", "0",
-                               bad, h]) for n in (1, 2, 3)]
+                               bad, h, tok(n)]) for n in (1, 2, 3)]
             docs, xe, tdb = self.full()
             md = self.assert_incomplete(docs, xe + extra, tdb, "3 Extended Events rows have a result other than OK")
             self.assertIn("3 Extended Events rows match no call", md)
@@ -608,12 +683,12 @@ class EndToEndTests(unittest.TestCase):
         conn = mc.TimedConn(FakeInner(), run=1, wall=lambda: E0 + next(ticks))
         runner.collect(conn)
         doc = {"run": 1, "complete": True, "incomplete_reasons": [], "check_errors": [], "skipped_dbs": [],
-               "calls": conn.calls}
+               "calls": conn.calls, "host_token": conn.host_token}
         xe, tdb = [], []
         for i, c in enumerate(conn.calls):
             # sqlcmd sends CRLF line ends plus a trailing newline before GO; the export normalises both.
             sent = c["sql"].replace("\n", "\r\n") + "\r\n"
-            xe.append(xe_line(f"2026-01-01T00:00:{i:02d}.000", c["db"], 100 + i, i, sent))
+            xe.append(xe_line(f"2026-01-01T00:00:{i:02d}.000", c["db"], 100 + i, i, sent, token=conn.host_token))
             tdb.append({"check": c["check"], "db": c["db"], "tempdb_kb": 0})
         with tempfile.TemporaryDirectory() as d:
             cp, xp, tp = (os.path.join(d, n) for n in ("calls-1.json", "xe.txt", "t.json"))
@@ -647,7 +722,7 @@ class XeSqlTests(unittest.TestCase):
         # columns = 'XE' tag + 10 e.value() fields + hash; the hash itself reads batch_text with one more
         # e.value(), so the count of e.value( is len(XE_COLS) - 1.
         self.assertEqual(body.count("e.value("), len(aggregate.XE_COLS) - 1)
-        self.assertEqual(len(aggregate.XE_COLS), 12)
+        self.assertEqual(len(aggregate.XE_COLS), 13)
 
     def test_export_hash_normalisation_matches_collector(self):
         s = self.read("xe-export.sql")
@@ -681,6 +756,23 @@ class XeSqlTests(unittest.TestCase):
         rows, bad, tr = [], [], []
         rows = aggregate.parse_xe(SEP.join(["XEF", "1", "0"]), bad, tr)
         self.assertEqual((rows, bad, tr), ([], [], [(1, 0)]))
+
+    def test_capture_and_export_carry_the_run_token(self):
+        start = self.read("xe-start.sql")
+        self.assertIn("sqlserver.client_hostname", start)
+        exp = self.read("xe-export.sql")
+        body = exp[exp.index("SELECT\n"):exp.index("FROM x")]
+        self.assertTrue(body.rstrip().endswith(
+            "e.value('(event/action[@name=\"client_hostname\"]/value)[1]', 'nvarchar(128)')"))
+        self.assertEqual(aggregate.XE_COLS[-1], "host_token")
+        self.assertEqual(aggregate.TOKEN_RE.pattern, r"^hcload-[0-9a-f]{16}$")
+        self.assertTrue(aggregate._token(mc.new_run_token()))
+
+    def test_stop_comment_does_not_claim_a_driver_that_does_not_exist(self):
+        for name in ("xe-start.sql", "xe-stop.sql"):
+            s = self.read(name)
+            self.assertNotIn("the driver runs", s)
+            self.assertIn("No driver ships in lab/load yet", s)
 
     def test_stop_is_idempotent(self):
         s = self.read("xe-stop.sql")

@@ -24,7 +24,9 @@ SELECT
   CONVERT(varchar(64), HASHBYTES('SHA2_256',
     LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(
       e.value('(event/data[@name="batch_text"]/value)[1]', 'nvarchar(max)'),
-      NCHAR(13), N''), NCHAR(10), N' '), NCHAR(9), N' ')))), 2)
+      NCHAR(13), N''), NCHAR(10), N' '), NCHAR(9), N' ')))), 2),
+  -- per-run token (sqlcmd -H from measure_collector.py): proves which run sent the batch
+  e.value('(event/action[@name="client_hostname"]/value)[1]', 'nvarchar(128)')
 FROM x
 ORDER BY 2;
 -- One trailer row: how many .xel files and events were read. More than one file means
