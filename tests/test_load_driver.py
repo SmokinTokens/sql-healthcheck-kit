@@ -37,23 +37,39 @@ if cmd == "run":
     if rc == 0:
         print("cid123")
     sys.exit(rc)
-if cmd == "rm":
-    out("rm " + " ".join(a[1:]))
+if cmd in ("rm", "stop"):
+    out(cmd + " " + " ".join(a[1:]))
     sys.exit(0)
 if cmd == "exec":
     if "-Q" in a:
-        kind = "query"
+        q = a[a.index("-Q") + 1]
+        if "dm_exec_sessions" in q:
+            kind = "sessions"
+            print(os.environ.get("FAKE_SESSIONS_LEFT", "0"))
+        else:
+            kind = "query"
     else:
         sql = sys.stdin.read() if "-i" in a else ""
         if "STATE = START" in sql:
             kind = "xe-start"
         elif "STATE = STOP" in sql:
             kind = "xe-stop"
+            delay = float(os.environ.get("FAKE_STOP_DELAY", "0"))
+            if delay:
+                open(os.environ["FAKE_MARK"] + ".stop", "w").close()
+                time.sleep(delay)
         elif "fn_xe_file_target_read_file" in sql:
             kind = "xe-export"
             print("XEF\x1f1\x1f0")
         elif "WHILE @i < 200" in sql:
             kind = "workload"
+            passes = os.environ["FAKE_MARK"] + ".wl"
+            with open(passes, "a") as f:
+                f.write("x")
+            if os.environ.get("FAKE_WL_BLOCK") and os.path.getsize(passes) >= 2:
+                with open(os.environ["FAKE_MARK"] + ".wlpid", "w") as f:
+                    f.write(str(os.getpid()))
+                time.sleep(120)
             time.sleep(0.1)
         elif "DemoShop" in sql and "CREATE DATABASE" in sql:
             kind = "seed"
@@ -175,11 +191,85 @@ class RunLoadDriverTests(unittest.TestCase):
         with open(os.path.join(self.out, "SUMMARY.md")) as f:
             self.assertIn("xe-stop.sql failed", f.read())
 
-    def test_keep_still_stops_capture_but_keeps_container(self):
+    def test_keep_still_stops_capture_and_container_but_keeps_it(self):
         r = self.run_script(KEEP="1", FAKE_FAIL="xe-start")
         c = self.calls()
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assert_stop_after_start_then_rm(c, rm=False)
+        self.assertEqual(c[-1], "stop", c)  # docker stop ends any SQL still running in it
+        self.assertIn("container stopped and kept", self.meta())
+
+    def pid_alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        try:  # a zombie is dead for our purpose
+            with open(f"/proc/{pid}/stat") as f:
+                return f.read().split(")")[-1].split()[0] != "Z"
+        except OSError:
+            return True
+
+    def test_blocked_workload_pass_client_is_killed_on_normal_exit(self):
+        # One pass succeeds, the next blocks: the driver must kill that docker exec client too.
+        r = self.run_script(FAKE_WL_BLOCK="1", PAUSE="1")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        with open(os.path.join(self.d, "mark.wlpid")) as f:
+            pid = int(f.read())
+        time.sleep(0.2)
+        self.assertFalse(self.pid_alive(pid), "blocked workload client still running after driver exit")
+        self.assertIn("1 ok, 0 failed passes, 0 sessions left", self.meta())
+
+    def test_blocked_workload_pass_client_is_killed_on_interrupt_with_keep(self):
+        p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out],
+                             env=self.env(FAKE_WL_BLOCK="1", FAKE_COLLECTOR="hang", KEEP="1"),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        wlpid = os.path.join(self.d, "mark.wlpid")
+        deadline = time.time() + 30
+        while not (os.path.exists(wlpid) and os.path.exists(os.path.join(self.d, "mark"))) \
+                and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(wlpid), "workload never blocked")
+        with open(wlpid) as f:
+            pid = int(f.read())
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 143)
+        time.sleep(0.2)
+        self.assertFalse(self.pid_alive(pid), "blocked workload client still running after TERM")
+        c = self.calls()
+        self.assert_stop_after_start_then_rm(c, rm=False)
+        self.assertEqual(c[-1], "stop", c)
+
+    def test_workload_sessions_left_open_make_result_incomplete(self):
+        r = self.run_script(FAKE_SESSIONS_LEFT="2", WL_WAIT="2")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(self.calls().count("exec sessions"), 2)
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertIn("background workload sessions still open after 2 s: 2", f.read())
+
+    def test_second_signal_during_exit_stop_does_not_cut_it_short(self):
+        # TERM during the collector enters cleanup; while xe-stop is running (delayed),
+        # TERM again to the whole process group. The stop must still finish and be logged.
+        p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out],
+                             env=self.env(FAKE_COLLECTOR="hang", FAKE_STOP_DELAY="1.5"),
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        mark = os.path.join(self.d, "mark")
+        deadline = time.time() + 30
+        while not os.path.exists(mark) and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(mark), "collector never started")
+        p.send_signal(signal.SIGTERM)
+        deadline = time.time() + 30
+        while not os.path.exists(mark + ".stop") and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(mark + ".stop"), "exit stop never started")
+        os.killpg(p.pid, signal.SIGTERM)
+        os.killpg(p.pid, signal.SIGINT)
+        p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 143)
+        self.assertIn("capture stopped on exit", self.meta())
+        self.assertEqual(self.calls()[-1], "rm")
 
     def test_interrupt_during_collector_stops_capture_and_removes(self):
         p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out], env=self.env(FAKE_COLLECTOR="hang"),

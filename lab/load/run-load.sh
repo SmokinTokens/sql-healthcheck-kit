@@ -10,6 +10,9 @@
 # The capture is stopped (lab/load/xe-stop.sql) on EVERY exit path: success, any
 # failure after the start was attempted, and interrupt (INT/TERM), from the EXIT trap,
 # before the container is removed. So no capture keeps writing, even with KEEP=1.
+# During that cleanup further INT/TERM are ignored, so a second signal cannot cut the
+# stop short; the stop is bounded at 60 s instead. KEEP=1 stops the container (so no
+# SQL keeps running in it) but does not remove it.
 #
 # Passwords: random, in this process's environment only, never on argv.
 # Usage: DOCKER="sudo -n --preserve-env=MSSQL_SA_PASSWORD,SQLCMDPASSWORD,HC_PW docker" \
@@ -38,6 +41,8 @@ PY="${PY:-python3}"
 SEPC=$'\x1f'
 case "$RUNS" in ''|*[!0-9]*|0) echo "refusing: RUNS must be a positive whole number"; exit 2;; esac
 case "$PAUSE" in ''|*[!0-9]*) echo "refusing: PAUSE must be a whole number of seconds"; exit 2;; esac
+WL_WAIT="${WL_WAIT:-30}"   # seconds to wait for workload sessions to end after the loop stops
+case "$WL_WAIT" in ''|*[!0-9]*|0) echo "refusing: WL_WAIT must be a positive whole number"; exit 2;; esac
 [ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
 mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
 OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
@@ -59,16 +64,25 @@ CID=""          # set only after our own docker run succeeds
 XE_ON=0         # 1 from the moment xe-start.sql is attempted until xe-stop.sql succeeds
 FAIL=()
 
-xe_stop() {  # stop the capture; returns nonzero if the stop script failed
-  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+xe_stop() {  # stop the capture; returns nonzero if the stop script failed or took over 60 s
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 60 $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
     $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$HERE/xe-stop.sql" >/dev/null 2>&1
+}
+
+stop_workload() {  # end the loop AND its running docker exec client (the loop's TERM trap kills it)
+  [ -n "$WL_PID" ] || return 0
+  kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; WL_PID=""
 }
 
 cleanup() {
   local rc=$?
-  trap - EXIT INT TERM
+  # Ignore (not reset) INT/TERM: a second signal must not cut the capture stop short.
+  # Children started from here inherit the ignore, so a process-group signal cannot kill
+  # the stop client either; xe_stop is bounded by timeout instead.
+  trap - EXIT
+  trap '' INT TERM
   [ -n "$COL_PID" ] && kill "$COL_PID" 2>/dev/null
-  [ -n "$WL_PID" ] && { kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; }
+  stop_workload
   if [ -n "$CID" ] && [ "$XE_ON" = 1 ]; then
     if xe_stop; then
       XE_ON=0; note "capture stopped on exit (xe-stop.sql)"
@@ -77,8 +91,16 @@ cleanup() {
       [ "$rc" = 0 ] && rc=4
     fi
   fi
-  if [ -n "$CID" ] && [ "${KEEP:-0}" != 1 ]; then
-    $DOCKER rm -f "$CID" >/dev/null 2>&1 && note "container removed: $NAME (${CID:0:12})"
+  if [ -n "$CID" ]; then
+    # Removing (or, with KEEP=1, stopping) the container ends every process in it: any
+    # workload or collector SQL still running there after its host-side client was killed.
+    if [ "${KEEP:-0}" = 1 ]; then
+      $DOCKER stop "$CID" >/dev/null 2>&1 && note "container stopped and kept (KEEP=1): $NAME (${CID:0:12})" \
+        || { note "WARNING: docker stop failed for $NAME (${CID:0:12})"; [ "$rc" = 0 ] && rc=4; }
+    else
+      $DOCKER rm -f "$CID" >/dev/null 2>&1 && note "container removed: $NAME (${CID:0:12})" \
+        || { note "WARNING: docker rm failed for $NAME (${CID:0:12})"; [ "$rc" = 0 ] && rc=4; }
+    fi
   fi
   exit "$rc"
 }
@@ -127,15 +149,23 @@ as_sa "$HERE/xe-start.sql"
 
 # Background workload as sa (not captured: the XE filter is login hc_reader).
 # Each pass appends ok/fail to workload.log; any failure invalidates the measurement.
+# Each pass runs as a child the loop waits for, so the loop's TERM trap can kill and reap
+# the running docker exec client at once. Its sessions carry the workstation name
+# hc-workload, so the driver can check in sys.dm_exec_sessions that none is left.
 WLOG="$OUT/workload.log"
-( trap - EXIT INT TERM
+( trap - EXIT INT
+  c=""
+  trap '[ -n "$c" ] && { kill "$c" 2>/dev/null; wait "$c" 2>/dev/null; }; exit 0' TERM
   while true; do
-    if SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
-         $SQLCMD -S localhost -U sa -C -b -i /dev/stdin < "$HERE/workload-loop.sql" >/dev/null 2>&1; then
+    SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+      $SQLCMD -S localhost -U sa -C -b -H hc-workload -i /dev/stdin < "$HERE/workload-loop.sql" >/dev/null 2>&1 &
+    c=$!
+    if wait "$c"; then
       echo ok >> "$WLOG"
     else
       echo fail >> "$WLOG"; sleep 1
     fi
+    c=""
   done ) &
 WL_PID=$!
 note "background workload: lab/load/workload-loop.sql in a loop (pid $WL_PID)"
@@ -155,11 +185,22 @@ for n in $(seq 1 "$RUNS"); do
   sleep "$PAUSE"
 done
 unset SQLCMDPASSWORD
-kill "$WL_PID" 2>/dev/null; wait "$WL_PID" 2>/dev/null; WL_PID=""
+stop_workload
 wl_ok=$(grep -c '^ok$' "$WLOG" 2>/dev/null); wl_fail=$(grep -c '^fail$' "$WLOG" 2>/dev/null)
-note "background workload stopped: ${wl_ok:-0} ok, ${wl_fail:-0} failed passes"
+# Killing the host-side client does not by itself end the SQL in the container: wait
+# (bounded) until no hc-workload session is left, and count it a failure otherwise.
+wl_left=""
+for _ in $(seq 1 "$WL_WAIT"); do
+  wl_left="$(SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -e SQLCMDPASSWORD "$CID" $SQLCMD -S localhost -U sa -C \
+    -h -1 -W -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM sys.dm_exec_sessions WHERE host_name = N'hc-workload'" \
+    2>/dev/null | tr -d '[:space:]')"
+  [ "$wl_left" = 0 ] && break
+  sleep 1
+done
+note "background workload stopped: ${wl_ok:-0} ok, ${wl_fail:-0} failed passes, ${wl_left:-unknown} sessions left"
 [ "${wl_ok:-0}" -gt 0 ] || FAIL+=("background workload never completed a pass")
 [ "${wl_fail:-0}" = 0 ] || FAIL+=("background workload failed ${wl_fail} passes")
+[ "$wl_left" = 0 ] || FAIL+=("background workload sessions still open after ${WL_WAIT} s: ${wl_left:-unknown}")
 
 sleep "$PAUSE"   # let the last events dispatch (MAX_DISPATCH_LATENCY = 1 s)
 if xe_stop; then XE_ON=0; echo "ok: xe-stop.sql" >> "$META"; else FAIL+=("xe-stop.sql failed"); fi
