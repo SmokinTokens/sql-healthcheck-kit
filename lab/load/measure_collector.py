@@ -10,7 +10,10 @@ the client side, not the server-side CPU of the query. Server CPU, reads and tem
 need a separate server capture; the hash is there so that capture can be joined to
 these calls. Each run also makes a random host token (hcload-<16 hex>) and sends it
 as the sqlcmd workstation name (-H) on every login, and records it on every call:
-the capture reads it back per event, so an event proves which run it belongs to.
+the capture reads it back per event, so events of one run can be told apart from
+events of another run or an earlier capture. The token is client-supplied correlation,
+not provenance or authentication: it separates runs only when every client on the lab
+server is isolated and trusted. It does not defend against a client that copies a token.
 
 Usage (from the kit root, password in SQLCMDPASSWORD as for sqlhc):
   python3 lab/load/measure_collector.py --run 1 --out calls-1.json \\
@@ -81,7 +84,9 @@ def tag_host(inner, token):
     The server records it per session (sys.dm_exec_sessions.host_name) and the Extended
     Events capture reads it with the sqlserver.client_hostname action. aggregate.py then
     joins an event to a call only if both carry the same token, so an event from another
-    run or an earlier capture cannot stand in for this run's call. The batch text sent to
+    run or an earlier capture of these isolated, trusted lab clients does not stand in for
+    this run's call. Any client can send any workstation name, so this is correlation, not
+    proof of who sent the event. The batch text sent to
     the server is unchanged (the kit's guard refuses comments, so no token goes in there)."""
     if not (isinstance(token, str) and re.fullmatch(TOKEN_PREFIX + "[0-9a-f]{16}", token)):
         raise ValueError("bad run token")

@@ -15,6 +15,10 @@ XE row whose token is not one of these runs', or an export trailer
 (XEF) that is missing, reports more than one .xel file or a different event count
 makes the result incomplete (exit 4).
 
+The run token is client-supplied correlation (the sqlcmd workstation name), not
+provenance or authentication. It separates runs only when every client on the lab
+server is isolated and trusted; it does not defend against a client that copies a token.
+
   python3 lab/load/aggregate.py --calls calls-1.json calls-2.json calls-3.json \
       --xe xe-raw.txt --tempdb tempdb.json --csv per-check.csv --summary SUMMARY.md --meta meta.txt
 """
@@ -267,7 +271,7 @@ def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
     An unmatched hash H is set aside only if ALL of these hold (otherwise every row of H
     stays unmatched and --strict keeps failing):
       1. H is not the hash of any recorded check call (duplicate check rows never qualify);
-      2. there are >= 2 calls, and on each session the rows are split into segments that
+      2. there are >= 2 calls, and on each (run token, session) the rows are split into segments that
          end at a matched check row: every segment holds exactly one H row, no H row
          comes after the last matched row of its session, and the H row count == n_calls;
       3. every H row is measured and near-free: logical reads, physical reads and writes
@@ -284,9 +288,12 @@ def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
             if h not in call_hashes and n_calls >= 2 and len(xs) == n_calls
             and all(_near_free(x) for x in xs)}
     if cand:
+        # Group by (run token, session): SQL Server reuses session ids, so two runs can share
+        # one. A setup row only pairs with matched check rows of its OWN run token (matched
+        # rows already carry their call's token), never with another run's checks.
         sessions = defaultdict(list)
         for x in xe_rows:  # already sorted by ts
-            sessions[x["session_id"]].append(x)
+            sessions[(x.get("host_token"), x["session_id"])].append(x)
         for rs in sessions.values():
             m_ts = [x["t"] for x in rs if id(x) not in unmatched_ids]  # matched check rows
             for c in list(cand):

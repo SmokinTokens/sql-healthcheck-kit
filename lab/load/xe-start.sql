@@ -8,7 +8,8 @@
 -- Any driver that runs this must also run xe-stop.sql on every exit path, failures
 -- included (for example from a shell EXIT trap). No driver ships in lab/load yet.
 -- client_hostname carries the per-run token measure_collector.py sends with sqlcmd -H,
--- so each event can be tied to the run that sent it (aggregate.py joins on it).
+-- so aggregate.py can join each event to its run. That is client-supplied correlation for
+-- isolated, trusted lab clients only, not proof of who sent the event.
 SET NOCOUNT ON;
 IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = N'hc_load')
   DROP EVENT SESSION hc_load ON SERVER;

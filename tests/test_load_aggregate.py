@@ -636,9 +636,9 @@ class StrictTests(unittest.TestCase):
 
     def test_per_connection_setup_batches_excluded_and_listed(self):
         docs, xe, tdb = self.full()
-        for n in range(1, 4):  # two setup batches before every check row (check at :0n)
-            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON"))
-            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.6", "master", 1, 0, "SET TEXTSIZE 4096"))
+        for n in range(1, 4):  # two setup batches before every check row (check at :0n), same run token
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON", run=n))
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.6", "master", 1, 0, "SET TEXTSIZE 4096", run=n))
         with tempfile.TemporaryDirectory() as d:
             rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
         self.assertEqual(rc, 0)
@@ -646,6 +646,27 @@ class StrictTests(unittest.TestCase):
         self.assertIn("## Likely per-connection setup batches", md)
         self.assertIn(sql_hash("SET TEXTSIZE 4096")[:16], md)
         self.assertIn("unmatched XE rows: 0", md)
+
+    def test_setup_rows_pair_only_with_checks_of_their_own_run_token(self):
+        # Three runs reuse session 55. Each setup row sits right before a check of ANOTHER
+        # known run (tokens swapped): grouped by session id alone it would pass strict.
+        docs, xe, tdb = self.full()
+        for n in range(1, 4):
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON",
+                              run=n % 3 + 1))
+        md = self.assert_incomplete(docs, xe, tdb, "3 Extended Events rows match no call")
+        self.assertNotIn("setup batches", md)
+
+    def test_setup_rows_of_two_runs_on_a_reused_session_id(self):
+        # Two runs, one reused SPID. Same-token setup rows pass; swapped tokens fail (exit 4).
+        docs, xe, tdb = self.full(2)
+        ok = xe + [xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET X ON", run=n) for n in (1, 2)]
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, ok, tdb, ["--expect-runs", "2"])
+        self.assertEqual(rc, 0, md)
+        swapped = xe + [xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET X ON", run=3 - n)
+                        for n in (1, 2)]
+        self.assert_incomplete(docs, swapped, tdb, "2 Extended Events rows match no call", ("--expect-runs", "2"))
 
     def assert_not_setup(self, xe_extra, n_unmatched):
         docs, xe, tdb = self.full()

@@ -25,7 +25,8 @@ SELECT
     LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(
       e.value('(event/data[@name="batch_text"]/value)[1]', 'nvarchar(max)'),
       NCHAR(13), N''), NCHAR(10), N' '), NCHAR(9), N' ')))), 2),
-  -- per-run token (sqlcmd -H from measure_collector.py): proves which run sent the batch.
+  -- per-run token (sqlcmd -H from measure_collector.py): client-supplied correlation that
+  -- separates runs of isolated, trusted lab clients; not proof of who sent the batch.
   -- Printed as hex of the UTF-16LE bytes (no 0x), so no space, line break or separator in a
   -- hostname can be trimmed or split by sqlcmd; aggregate.py decodes it exactly.
   CONVERT(varchar(512), CAST(
