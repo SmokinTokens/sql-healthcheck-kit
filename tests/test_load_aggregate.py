@@ -324,6 +324,32 @@ class StrictTests(unittest.TestCase):
         ]))
         self.assertEqual([r["text_sha256_utf16"] for r in rows], [sql_hash("z"), sql_hash("a"), sql_hash("b")])
 
+    def test_setup_shaped_rows_with_null_row_count_are_not_setup(self):
+        h = sql_hash("SET X ON")
+        extra = [raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("100", "0", "0", "0", "0", "NULL"), h) for n in (1, 2, 3)]
+        docs, xe, tdb = self.full()
+        md = self.assert_incomplete(docs, xe + extra, tdb, "3 Extended Events rows have a NULL metric")
+        self.assertIn("3 Extended Events rows match no call", md)
+        self.assertNotIn("setup batches", md)
+
+    def test_invalid_client_wall_time_is_incomplete(self):
+        for bad in (None, "40", True, -1.0, float("nan"), float("inf")):
+            docs, xe, tdb = self.full()
+            docs[1]["calls"][0]["client_wall_ms"] = bad
+            self.assert_incomplete(docs, xe, tdb, "1 calls have no valid client wall time")
+        docs, xe, tdb = self.full()
+        del docs[0]["calls"][0]["client_wall_ms"]
+        self.assert_incomplete(docs, xe, tdb, "1 calls have no valid client wall time")
+
+    def test_seven_digit_fractions_keep_their_order(self):
+        rows = aggregate.parse_xe("\n".join([
+            raw_line("2026-01-01T00:00:01.0080002Z", ("1", "1", "0", "0", "0", "1"), sql_hash("late")),
+            raw_line("2026-01-01T00:00:01.0080001Z", ("1", "1", "0", "0", "0", "1"), sql_hash("early")),
+            raw_line("2026-01-01T00:00:01.008Z", ("1", "1", "0", "0", "0", "1"), sql_hash("first")),
+        ]))
+        self.assertEqual([r["text_sha256_utf16"] for r in rows],
+                         [sql_hash("first"), sql_hash("early"), sql_hash("late")])
+
     def test_unmatched_xe_row_is_incomplete(self):
         docs, xe, tdb = self.full(1)
         xe.append(xe_line("2026-01-01T00:00:09", "master", 5, 5, "SELECT 1"))

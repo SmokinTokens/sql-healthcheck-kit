@@ -75,13 +75,13 @@ TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,7}))?Z?$")
 
 
 def parse_ts(ts):
-    """XE event timestamp (ISO 8601, UTC, e.g. 2026-11-23T15:06:26.008Z) -> datetime.
+    """XE event timestamp (ISO 8601, UTC, e.g. 2026-11-23T15:06:26.008Z) -> sortable key.
     Anything else raises ValueError, so a corrupted timestamp cannot reorder the join."""
     m = TS_RE.match(ts)
     if not m:
         raise ValueError("timestamp")
-    frac = (m.group(2) or "")[:6].ljust(6, "0")
-    return datetime.datetime.fromisoformat(f"{m.group(1)}.{frac}")
+    # (whole second, fraction in 100 ns ticks): keeps all 7 accepted fraction digits for ordering.
+    return (datetime.datetime.fromisoformat(m.group(1)), int((m.group(2) or "").ljust(7, "0")))
 
 
 def _ms(us):
@@ -113,7 +113,8 @@ def join(call_docs, xe_rows, tempdb=None):
     for c in calls:
         x = matched.get(id(c))
         row = {"run": c["run"], "seq": c["seq"], "check": c["check"], "db": c["db"],
-               "client_wall_ms": c["client_wall_ms"], "tempdb_kb": tdb.get((c["check"], c["db"].lower()), ""),
+               "client_wall_ms": c["client_wall_ms"] if _reading(c.get("client_wall_ms")) else "",
+               "tempdb_kb": tdb.get((c["check"], c["db"].lower()), ""),
                "matched": "yes" if x else "no"}
         if x:
             row.update(server_ms=_ms(x["duration_us"]), cpu_ms=_ms(x["cpu_us"]),
@@ -156,7 +157,7 @@ SETUP_MAX_DURATION_US = 2000
 
 def _near_free(x):
     io = (x["logical_reads"], x["physical_reads"], x["writes"])
-    if any(v is None for v in io) or x["cpu_us"] is None or x["duration_us"] is None:
+    if any(x[k] is None for k in METRICS):
         return False
     return (all(v == 0 for v in io) and 0 <= x["cpu_us"] <= SETUP_MAX_CPU_US
             and 0 <= x["duration_us"] <= SETUP_MAX_DURATION_US)
@@ -217,7 +218,7 @@ def _sum(vals):
 
 
 def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, harness_failures=(),
-                 malformed_xe=()):
+                 malformed_xe=(), null_xe=0):
     """Return the reasons this measurement is not complete evidence (empty list = complete)."""
     why = list(harness_failures)
     runs = sorted(d["run"] for d in call_docs)
@@ -242,6 +243,11 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
             why.append(f"run {d['run']}: call seq is not 1..{len(cs)}")
     if len(runs) != len(set(runs)):
         why.append(f"duplicate run ids in calls files: {runs}")
+    bad_wall = sum(1 for d in call_docs for c in d.get("calls", []) if not _reading(c.get("client_wall_ms")))
+    if bad_wall:
+        why.append(f"{bad_wall} calls have no valid client wall time (need a number >= 0)")
+    if null_xe:
+        why.append(f"{null_xe} Extended Events rows have a NULL metric")
     bad_rc = sum(1 for d in call_docs for c in d.get("calls", []) if c.get("rc") != 0)
     if bad_rc:
         why.append(f"{bad_rc} calls returned nonzero or no rc")
@@ -384,7 +390,8 @@ def main(argv=None):
     rows, unmatched = join(docs, xe, tdb)
     call_hashes = {c["text_sha256_utf16"].upper() for d in docs for c in d.get("calls", [])}
     setup, unmatched = split_setup(xe, unmatched, call_hashes, len(rows))
-    why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed)
+    null_xe = sum(1 for x in xe if any(x[k] is None for k in METRICS))  # all rows, setup ones included
+    why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe)
            if a.strict else [])
     with open(a.csv, "x", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS)
