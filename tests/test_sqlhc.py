@@ -324,6 +324,25 @@ class ReportTests(unittest.TestCase):
         data["results"]["db"]["Shop2"] = db2
         self.assertEqual([x[1:] for x in partial_reads(data)], [("<b>x</b>", "3"), ("Shop2", "5")])
 
+    def test_html_names_unreadable_stats_and_is_not_clean(self):
+        from sqlhc.html_report import render_html
+        data = self._with_db("<b>x</b>")
+        for cid in ("S04", "S10"):
+            data["results"]["server"][cid] = {"rows": []}
+        data["results"]["db"]["<b>x</b>"]["D01"] = {"rows": []}
+        data["results"]["db"]["<b>x</b>"]["D12"] = {"rows": [
+            ["statistics not readable by this login", "", "", "", "8", ""]]}
+        page, _, _ = render_html(data)
+        head = page.split("<h2>Executive summary</h2>", 1)[1].split("<h2>Summary</h2>", 1)[0]
+        self.assertIn("could not read some statistics, so those were skipped, not checked", head)
+        self.assertIn("D12 &lt;b&gt;x&lt;/b&gt;: 8 skipped", head)
+        self.assertIn("Coverage of those checks is partial.", head)
+        self.assertNotIn("<b>x</b>", page)
+        self.assertNotIn("Nothing in this run needs action", page)
+        clean = self._clean()
+        self.assertNotIn("could not read some statistics", render_html(clean)[0])
+        self.assertIn("Nothing in this run needs action", render_html(clean)[0])
+
     def test_clean_run_has_no_partial_note(self):
         md, _, _ = render_markdown(self._clean())
         self.assertNotIn("could not read some statistics", md)
