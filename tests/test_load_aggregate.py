@@ -341,6 +341,41 @@ class StrictTests(unittest.TestCase):
         del docs[0]["calls"][0]["client_wall_ms"]
         self.assert_incomplete(docs, xe, tdb, "1 calls have no valid client wall time")
 
+    def test_invalid_start_epoch_is_incomplete(self):
+        for bad in (None, "101", True, -1, float("nan"), float("inf"), float("-inf")):
+            docs, xe, tdb = self.full()
+            docs[1]["calls"][0]["start_epoch"] = bad
+            self.assert_incomplete(docs, xe, tdb, "1 calls have no valid start_epoch")
+        docs, xe, tdb = self.full()
+        del docs[0]["calls"][0]["start_epoch"]
+        self.assert_incomplete(docs, xe, tdb, "1 calls have no valid start_epoch")
+
+    def test_invalid_start_epoch_cannot_reorder_join(self):
+        # run 3 claims to start before run 1 (negative / -Infinity): it must not take run 1's XE row
+        for bad in (-1, float("-inf")):
+            docs, xe, tdb = self.full()
+            xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000 * n, 10, self.s1["sql"]) for n in (1, 2, 3)]
+            docs[2]["calls"][0]["start_epoch"] = bad
+            rows, _ = aggregate.join(docs, aggregate.parse_xe("\n".join(xe)))
+            self.assertEqual([(r["run"], r["cpu_ms"]) for r in rows], [(1, 1.0), (2, 2.0), (3, 3.0)])
+
+    def test_xe_result_other_than_ok_is_incomplete(self):
+        for bad in ("Error", "Abort", "NULL", ""):
+            docs, xe, tdb = self.full()
+            xe[1] = SEP.join(["XE", "2026-01-01T00:00:02", "55", "master", "2000", "1000", "10", "0", "0", "1", bad,
+                              sql_hash(self.s1["sql"])])
+            self.assert_incomplete(docs, xe, tdb, "1 Extended Events rows have a result other than OK")
+
+    def test_setup_shaped_rows_with_bad_result_are_not_setup(self):
+        h = sql_hash("SET X ON")
+        for bad in ("Error", "NULL"):
+            extra = [SEP.join(["XE", f"2026-01-01T00:00:0{n - 1}.5", "55", "master", "100", "0", "0", "0", "0", "0",
+                               bad, h]) for n in (1, 2, 3)]
+            docs, xe, tdb = self.full()
+            md = self.assert_incomplete(docs, xe + extra, tdb, "3 Extended Events rows have a result other than OK")
+            self.assertIn("3 Extended Events rows match no call", md)
+            self.assertNotIn("setup batches", md)
+
     def test_seven_digit_fractions_keep_their_order(self):
         rows = aggregate.parse_xe("\n".join([
             raw_line("2026-01-01T00:00:01.0080002Z", ("1", "1", "0", "0", "0", "1"), sql_hash("late")),

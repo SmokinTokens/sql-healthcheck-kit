@@ -6,8 +6,8 @@ per-call CSV and a one-page Markdown summary. Join rule: each XE row matches the
 unused call with the same text hash and database, in time order. Unmatched rows on
 either side are counted and printed in the summary, never dropped silently. A line
 that starts with the XE tag but cannot be parsed is counted as malformed; with
---strict any malformed line, incomplete calls file or NULL metric makes the result
-incomplete (exit 4).
+--strict any malformed line, incomplete calls file, NULL metric, XE result other than
+OK or invalid call start_epoch makes the result incomplete (exit 4).
 
   python3 lab/load/aggregate.py --calls calls-1.json calls-2.json calls-3.json \
       --xe xe-raw.txt --tempdb tempdb.json --csv per-check.csv --summary SUMMARY.md --meta meta.txt
@@ -92,9 +92,21 @@ def _v(x):
     return "" if x is None else x
 
 
+def _start_key(c):
+    """Sort key for a call's start time. A start_epoch that is not a finite number >= 0
+    sorts after all valid ones (it cannot reorder the join) and --strict reports it."""
+    v = c.get("start_epoch")
+    return (0, v) if _reading(v) else (1, 0)
+
+
+def _id_key(v):
+    """Tie-break on run/seq: ints in numeric order; anything else after them, never a TypeError."""
+    return (0, v, "") if isinstance(v, int) and not isinstance(v, bool) else (1, 0, str(v))
+
+
 def join(call_docs, xe_rows, tempdb=None):
-    calls = [c for d in call_docs for c in sorted(d["calls"], key=lambda c: c["start_epoch"])]
-    calls.sort(key=lambda c: (c["start_epoch"], c["run"], c["seq"]))
+    calls = [c for d in call_docs for c in d["calls"]]
+    calls.sort(key=lambda c: (_start_key(c), _id_key(c.get("run")), _id_key(c.get("seq"))))
     pending = defaultdict(deque)
     for c in calls:
         pending[(c["text_sha256_utf16"], c["db"].lower())].append(c)
@@ -157,7 +169,7 @@ SETUP_MAX_DURATION_US = 2000
 
 def _near_free(x):
     io = (x["logical_reads"], x["physical_reads"], x["writes"])
-    if any(x[k] is None for k in METRICS):
+    if any(x[k] is None for k in METRICS) or x.get("result") != "OK":
         return False
     return (all(v == 0 for v in io) and 0 <= x["cpu_us"] <= SETUP_MAX_CPU_US
             and 0 <= x["duration_us"] <= SETUP_MAX_DURATION_US)
@@ -175,7 +187,7 @@ def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
          comes after the last matched row of its session, and the H row count == n_calls;
       3. every H row is measured and near-free: logical reads, physical reads and writes
          all present and 0, CPU present and <= SETUP_MAX_CPU_US, duration present and
-         <= SETUP_MAX_DURATION_US (a NULL metric never counts as zero).
+         <= SETUP_MAX_DURATION_US (a NULL metric never counts as zero), and result is OK.
     This is a structural test, not proof of which client sent H; the summary says so.
     Returns (setup, rest): setup = [{hash, count, cpu_us, duration_us, ...}], rest = rows.
     """
@@ -218,7 +230,7 @@ def _sum(vals):
 
 
 def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, harness_failures=(),
-                 malformed_xe=(), null_xe=0):
+                 malformed_xe=(), null_xe=0, bad_result_xe=0):
     """Return the reasons this measurement is not complete evidence (empty list = complete)."""
     why = list(harness_failures)
     runs = sorted(d["run"] for d in call_docs)
@@ -246,8 +258,13 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
     bad_wall = sum(1 for d in call_docs for c in d.get("calls", []) if not _reading(c.get("client_wall_ms")))
     if bad_wall:
         why.append(f"{bad_wall} calls have no valid client wall time (need a number >= 0)")
+    bad_start = sum(1 for d in call_docs for c in d.get("calls", []) if not _reading(c.get("start_epoch")))
+    if bad_start:
+        why.append(f"{bad_start} calls have no valid start_epoch (need a number >= 0)")
     if null_xe:
         why.append(f"{null_xe} Extended Events rows have a NULL metric")
+    if bad_result_xe:
+        why.append(f"{bad_result_xe} Extended Events rows have a result other than OK")
     bad_rc = sum(1 for d in call_docs for c in d.get("calls", []) if c.get("rc") != 0)
     if bad_rc:
         why.append(f"{bad_rc} calls returned nonzero or no rc")
@@ -391,8 +408,9 @@ def main(argv=None):
     call_hashes = {c["text_sha256_utf16"].upper() for d in docs for c in d.get("calls", [])}
     setup, unmatched = split_setup(xe, unmatched, call_hashes, len(rows))
     null_xe = sum(1 for x in xe if any(x[k] is None for k in METRICS))  # all rows, setup ones included
-    why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe)
-           if a.strict else [])
+    bad_result = sum(1 for x in xe if x["result"] != "OK")  # all rows, setup ones included
+    why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe,
+                        bad_result) if a.strict else [])
     with open(a.csv, "x", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS)
         w.writeheader()
