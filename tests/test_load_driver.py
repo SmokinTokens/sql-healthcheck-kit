@@ -27,6 +27,8 @@ def out(line):
 cmd = a[0] if a else ""
 if cmd == "inspect" and "--type" in a:
     out("inspect-name " + a[-1])
+    if os.environ.get("FAKE_INSPECT_HANG"):
+        time.sleep(120)
     sys.exit(int(os.environ.get("FAKE_INSPECT_RC", "1")))
 if cmd == "inspect":
     print(os.environ.get("FAKE_IMAGE_ID", "sha256:abc123"))
@@ -34,8 +36,10 @@ if cmd == "inspect":
 if cmd == "create":
     out("create " + " ".join(a[1:]))
     rc = int(os.environ.get("FAKE_RUN_RC", "0"))
-    if rc == 0:
-        print("cid123")
+    if rc == 0 or os.environ.get("FAKE_CREATE_PRINTS"):
+        print(os.environ.get("FAKE_CREATE_PRINTS", "cid123"), flush=True)
+    if os.environ.get("FAKE_CREATE_HANG"):
+        time.sleep(120)
     sys.exit(rc)
 if cmd == "start":
     out("start " + " ".join(a[1:]))
@@ -410,7 +414,7 @@ class RunLoadDriverTests(unittest.TestCase):
                     self.assertNotIn("start", c)
                     self.assertNotIn("exec seed", c)
                 self.assertEqual(c[-1], "rm", c)
-        for bad in ("a*", "ABC", "ab c", "../x", "[a]"):
+        for bad in ("a*", "ABC", "ab c", "../x", "[a]", "sha256:", "sha256:sha256:"):
             with self.subTest(bad=bad):
                 if os.path.exists(self.out):
                     shutil.rmtree(self.out)
@@ -420,6 +424,51 @@ class RunLoadDriverTests(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertIn("EXPECT_IMAGE_ID must be", r.stdout)
                 self.assertEqual(self.calls(), [])
+
+    def test_create_that_printed_an_id_then_failed_or_hung_is_removed_by_that_id(self):
+        import shutil
+        for label, kw in (("fails", {"FAKE_RUN_RC": "1", "FAKE_CREATE_PRINTS": "cid999"}),
+                          ("hangs", {"FAKE_CREATE_HANG": "1", "FAKE_CREATE_PRINTS": "cid999",
+                                     "STEP_TIMEOUT": "1"})):
+            with self.subTest(label=label):
+                if os.path.exists(self.out):
+                    shutil.rmtree(self.out)
+                if os.path.exists(self.log):
+                    os.remove(self.log)
+                t0 = time.time()
+                r = self.run_script(**kw)
+                self.assertLess(time.time() - t0, 30)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                with open(self.log) as f:
+                    raw = f.read().splitlines()
+                self.assertEqual(raw[-1], "rm -f cid999", raw)
+                self.assertFalse(any(ln.startswith(("start", "exec")) for ln in raw), raw)
+        # a create that printed junk (not one plain token) never feeds rm
+        if os.path.exists(self.out):
+            shutil.rmtree(self.out)
+        os.remove(self.log)
+        r = self.run_script(FAKE_RUN_RC="1", FAKE_CREATE_PRINTS="x y;z")
+        self.assertEqual(r.returncode, 2)
+        with open(self.log) as f:
+            self.assertFalse(any(ln.startswith("rm") for ln in f.read().splitlines()))
+
+    def test_hung_name_inspect_is_bounded_and_refused(self):
+        t0 = time.time()
+        r = self.run_script(FAKE_INSPECT_HANG="1", CLEAN_TIMEOUT="1")
+        self.assertLess(time.time() - t0, 20, "hung name inspect was not bounded")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("docker inspect timed out", r.stdout)
+        self.assertEqual(self.calls(), ["inspect-name"])
+
+    def test_every_docker_call_is_bounded_by_timeout(self):
+        # Each line that runs $DOCKER must run it under timeout (a bash trap waits for a
+        # foreground command, so one unbounded call can hold INT/TERM and the capture stop).
+        with open(SCRIPT) as f:
+            lines = [ln.split("#")[0] for ln in f.read().splitlines()]
+        uses = [ln for ln in lines if "$DOCKER " in ln and not ln.lstrip().startswith("DOCKER=")]
+        self.assertGreaterEqual(len(uses), 12, uses)
+        for ln in uses:
+            self.assertRegex(ln, r"timeout -k \d+ (\d+|\"\$[A-Z_]+\") \$DOCKER ", ln)
 
     def wait_for(self, path, p, secs=30):
         deadline = time.time() + secs

@@ -55,17 +55,22 @@ case "$CLEAN_TIMEOUT" in ''|*[!0-9]*|0*) echo "refusing: CLEAN_TIMEOUT must be a
 STEP_TIMEOUT="${STEP_TIMEOUT:-600}"   # seconds each setup SQL script (seed, grants, capture start) may take
 case "$STEP_TIMEOUT" in ''|*[!0-9]*|0*) echo "refusing: STEP_TIMEOUT must be a positive whole number"; exit 2;; esac
 # Expected image: a hex prefix of the image id, with or without "sha256:".
-EXPECT_IMAGE_ID="${EXPECT_IMAGE_ID#sha256:}"
-case "$EXPECT_IMAGE_ID" in *[!0-9a-f]*) echo "refusing: EXPECT_IMAGE_ID must be a lowercase hex id prefix"; exit 2;; esac
+# Unset or empty = no check; anything else must leave a hex prefix ("sha256:" alone is refused).
+if [ -n "$EXPECT_IMAGE_ID" ]; then
+  EXPECT_IMAGE_ID="${EXPECT_IMAGE_ID#sha256:}"
+  case "$EXPECT_IMAGE_ID" in ''|*[!0-9a-f]*) echo "refusing: EXPECT_IMAGE_ID must be a lowercase hex id prefix"; exit 2;; esac
+fi
 [ -e "$OUT" ] && { echo "refusing: $OUT exists"; exit 2; }
 mkdir -p "$OUT" || { echo "refusing: cannot create $OUT"; exit 2; }
 OUT="$(cd "$OUT" && pwd)"   # absolute: the collector and aggregate steps run from the kit root
 META="$OUT/meta.txt"
 note() { echo "$*" | tee -a "$META"; }
 
-if $DOCKER inspect --type container "$NAME" >/dev/null 2>&1; then
+timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER inspect --type container "$NAME" >/dev/null 2>&1; irc=$?
+if [ "$irc" = 0 ]; then
   note "RESULT: refusing: container $NAME already exists (not ours, not touched)"; exit 2
 fi
+case "$irc" in 124|137) note "RESULT: refusing: docker inspect timed out after ${CLEAN_TIMEOUT} s"; exit 2;; esac
 
 randpw() { "$PY" -I -c 'import secrets; print("Lab-" + secrets.token_urlsafe(18) + "9a!")'; }
 export MSSQL_SA_PASSWORD="$(randpw)"
@@ -137,8 +142,13 @@ trap 'note "RESULT: interrupted (TERM)"; exit 143' TERM
 
 # create, then start: CID is known as soon as the container exists, so a container that
 # was created but failed to start is still removed by cleanup (by id, never by name).
+# If create printed an id but then failed or timed out, keep that id: the container may
+# exist, so cleanup removes it (by that id). Anything that is not one plain token is dropped.
+crc=0
 CID="$(timeout -k 5 "$STEP_TIMEOUT" $DOCKER create --pull=never --name "$NAME" --cpus 4 --memory 4g -e MSSQL_MEMORY_LIMIT_MB=3200 \
-  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$IMAGE")" || { CID=""; note "RESULT: docker create failed (image must be local)"; exit 2; }
+  -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD "$IMAGE")" || crc=$?
+case "$CID" in ''|*[!0-9A-Za-z]*) CID="";; esac
+[ "$crc" = 0 ] || { note "RESULT: docker create failed (exit $crc; image must be local)${CID:+; removing printed id ${CID:0:12}}"; exit 2; }
 [ -n "$CID" ] || { note "RESULT: docker create printed no container id"; exit 2; }
 IMG_ID="$(timeout -k 5 "$CLEAN_TIMEOUT" $DOCKER inspect -f '{{.Image}}' "$CID" 2>/dev/null)"
 note "image: $IMAGE (${IMG_ID:0:19})"
@@ -213,7 +223,7 @@ WLOG="$OUT/workload.log"
   }
   trap wl_term TERM
   while true; do
-    SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
+    SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" timeout -k 5 "$STEP_TIMEOUT" $DOCKER exec -i -e SQLCMDPASSWORD "$CID" \
       $SQLCMD -S localhost -U sa -C -b -H hc-workload -i /dev/stdin < "$HERE/workload-loop.sql" >/dev/null 2>&1 &
     c=$!
     if wait "$c"; then
