@@ -44,6 +44,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$(dirname "$HERE")")"
 PY="${PY:-python3}"
 SEPC=$'\x1f'
+# The collector runs in its own process group (setsid), so cleanup can end its sqlcmd /
+# docker exec children too; without setsid that cannot be done, so refuse.
+command -v setsid >/dev/null 2>&1 || { echo "refusing: setsid (util-linux) not found"; exit 2; }
 # Positive whole numbers only, no leading zero: timeout treats 0 (and 00) as "no limit",
 # and $(( )) reads 08/09 as bad octal.
 case "$RUNS" in ''|*[!0-9]*|0*) echo "refusing: RUNS must be a positive whole number"; exit 2;; esac
@@ -99,11 +102,31 @@ kill_jobs() {  # every child still in this shell's job table: TERM, up to 10 s, 
   # and wait longer than any inner escalation (timeout -k 5 KILLs its own child 5 s after
   # TERM; the workload loop's trap waits 8 s), so KILL never hits a timeout monitor
   # before it has killed its child: a KILLed monitor would orphan that child.
-  local j k
-  j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
-  for k in $(seq 1 100); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
+  # A job may lead its own process group (the collector, started with setsid): its whole
+  # group is signalled and waited for too, so the collector's docker exec / sqlcmd child
+  # (which loses its own timeout when the Python collector dies) cannot outlive the driver.
+  # "kill -- -PID" for a job that leads no group finds nothing and does no harm.
+  local j k g grps live
+  j="$(jobs -pr)"; grps="$j${COL_PID:+ $COL_PID}"
+  [ -n "$j" ] && kill -TERM $j 2>/dev/null
+  for g in $grps; do kill -TERM -- "-$g" 2>/dev/null; done
+  for k in $(seq 1 100); do
+    live="$(jobs -pr)"
+    for g in $grps; do kill -0 -- "-$g" 2>/dev/null && live=1; done
+    [ -z "$live" ] && break; sleep 0.1
+  done
   j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
+  for g in $grps; do kill -KILL -- "-$g" 2>/dev/null; done
   wait 2>/dev/null
+}
+
+stop_group() {  # $1 = process group id: TERM, up to 10 s, then KILL anything left in it
+  local g="$1" k
+  kill -0 -- "-$g" 2>/dev/null || return 0
+  kill -TERM -- "-$g" 2>/dev/null
+  for k in $(seq 1 100); do kill -0 -- "-$g" 2>/dev/null || return 0; sleep 0.1; done
+  kill -KILL -- "-$g" 2>/dev/null
+  return 0
 }
 
 cleanup() {
@@ -113,7 +136,7 @@ cleanup() {
   # the stop client either; xe_stop is bounded by timeout instead.
   trap - EXIT
   trap '' INT TERM
-  [ -n "$COL_PID" ] && kill "$COL_PID" 2>/dev/null
+  [ -n "$COL_PID" ] && kill -TERM -- "-$COL_PID" "$COL_PID" 2>/dev/null   # whole collector group
   stop_workload
   kill_jobs
   if [ -n "$CID" ] && [ "$XE_ON" = 1 ]; then
@@ -244,11 +267,16 @@ sleep "$PAUSE"
 export SQLCMDPASSWORD="$HC_PW"
 for n in $(seq 1 "$RUNS"); do
   # Background + wait, so INT/TERM reach the trap at once instead of after the run.
-  ( cd "$ROOT" && exec "$PY" lab/load/measure_collector.py --run "$n" --out "$OUT/calls-$n.json" \
+  # setsid: the collector leads its own process group, so cleanup can TERM/KILL the whole
+  # group, its docker exec / sqlcmd child included. A background job of this
+  # non-interactive shell never leads a group, so setsid does not fork: the collector's
+  # pid ($!) is its group id.
+  ( cd "$ROOT" && exec setsid "$PY" lab/load/measure_collector.py --run "$n" --out "$OUT/calls-$n.json" \
       --server localhost --user hc_reader --trust-cert --sqlcmd "$SQLCMD" --docker "$CID" \
       --docker-cmd "$DOCKER" ) > "$OUT/run-$n.out" 2>"$OUT/run-$n.err" &
   COL_PID=$!
   wait "$COL_PID"; rc=$?
+  stop_group "$COL_PID"   # a child the collector left behind (it exited or crashed) ends too
   COL_PID=""
   cat "$OUT/run-$n.out" >> "$OUT/runs.log"
   [ "$rc" = 0 ] || FAIL+=("collector run $n exit $rc")

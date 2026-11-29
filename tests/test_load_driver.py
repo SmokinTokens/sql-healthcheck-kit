@@ -63,7 +63,10 @@ if cmd == "exec":
             kind = "query"
     else:
         sql = sys.stdin.read() if "-i" in a else ""
-        if "STATE = START" in sql:
+        if any(x.startswith("hcload-") for x in a):  # the real collector's -H run token
+            kind = "collector"
+            print("1")
+        elif "STATE = START" in sql:
             kind = "xe-start"
         elif "STATE = STOP" in sql:
             kind = "xe-stop"
@@ -97,6 +100,9 @@ if cmd == "exec":
     if kind != "workload":
         out("exec " + kind)
     if kind == os.environ.get("FAKE_HANG_KIND"):
+        if os.environ.get("FAKE_HANG_IGNORE_TERM"):
+            import signal
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         with open(os.environ["FAKE_MARK"] + ".hang", "w") as f:
             f.write(str(os.getpid()))
         time.sleep(120)
@@ -112,6 +118,13 @@ if a and a[0] == "lab/load/measure_collector.py":
     mode = os.environ.get("FAKE_COLLECTOR", "ok")
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write("collector " + a[a.index("--run") + 1] + "\n")
+    if mode == "real":  # the REAL collector (lab/load/measure_collector.py), via the fake docker
+        os.execv({py!r}, [{py!r}] + a)
+    if mode == "orphan":  # exits at once, leaving a child in its process group behind
+        import subprocess
+        c = subprocess.Popen(["sleep", "120"])
+        with open(os.environ["FAKE_MARK"] + ".orphan", "w") as f:
+            f.write(str(c.pid))
     if mode == "hang":
         open(os.environ["FAKE_MARK"], "w").close()
         time.sleep(60)
@@ -406,6 +419,64 @@ class RunLoadDriverTests(unittest.TestCase):
         self.assertNotIn("exec xe-export", c)
         self.assertIn("interrupted (TERM)", self.meta())
         self.assertIn("capture stopped on exit", self.meta())
+
+    def wait_for_pid(self, path, p, secs=30):
+        deadline = time.time() + secs
+        while not os.path.exists(path) and time.time() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(path), f"{os.path.basename(path)} never appeared")
+        time.sleep(0.1)  # the pid is written before the file is closed
+        with open(path) as f:
+            return int(f.read())
+
+    def test_term_kills_hung_docker_client_of_the_real_collector(self):
+        # 11-29 pre-publish review: cleanup killed the Python collector but not its docker
+        # exec child (sqlhc/runner.py subprocess.run); with Python dead, that child's 120 s
+        # timeout is gone too. The REAL collector runs here; its first docker exec hangs.
+        for ignore in ("", "1"):
+            with self.subTest(client_ignores_term=bool(ignore)):
+                import shutil
+                for path in (self.out, self.log, os.path.join(self.d, "mark.hang")):
+                    if os.path.isdir(path):
+                        shutil.rmtree(path)
+                    elif os.path.exists(path):
+                        os.remove(path)
+                p = subprocess.Popen(["bash", SCRIPT, "test-x", self.out],
+                                     env=self.env(FAKE_COLLECTOR="real", FAKE_HANG_KIND="collector",
+                                                  FAKE_HANG_IGNORE_TERM=ignore),
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                pid = self.wait_for_pid(os.path.join(self.d, "mark.hang"), p)
+                self.assertTrue(self.pid_alive(pid))
+                p.send_signal(signal.SIGTERM)
+                p.communicate(timeout=60)
+                self.assertEqual(p.returncode, 143)
+                time.sleep(0.3)
+                alive = self.pid_alive(pid)
+                if alive:
+                    os.kill(pid, signal.SIGKILL)
+                self.assertFalse(alive, "real collector's hung docker client survived the driver")
+                c = self.calls()
+                self.assertIn("exec collector", c)
+                self.assert_stop_after_start_then_rm(c)
+
+    def test_child_left_by_an_exited_collector_is_ended(self):
+        # The collector exits normally but leaves a child in its process group behind.
+        r = self.run_script(FAKE_COLLECTOR="orphan", RUNS="1")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        with open(os.path.join(self.d, "mark.orphan")) as f:
+            pid = int(f.read())
+        time.sleep(0.2)
+        alive = self.pid_alive(pid)
+        if alive:
+            os.kill(pid, signal.SIGKILL)
+        self.assertFalse(alive, "child left by the collector survived the driver")
+
+    def test_collector_starts_in_its_own_process_group(self):
+        with open(SCRIPT) as f:
+            code = f.read()
+        self.assertRegex(code, r"exec setsid \"\$PY\" lab/load/measure_collector\.py")
+        self.assertIn('kill -TERM -- "-$g"', code)
+        self.assertIn('kill -KILL -- "-$g"', code)
 
     def test_existing_container_is_refused_and_not_touched(self):
         r = self.run_script(FAKE_INSPECT_RC="0")
