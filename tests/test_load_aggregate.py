@@ -1,0 +1,406 @@
+"""Offline tests for lab/load/aggregate.py and the lab/load/xe-*.sql capture. No SQL Server needed."""
+import hashlib
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "lab", "load"))
+
+import aggregate  # noqa: E402
+import measure_collector as mc  # noqa: E402
+from sqlhc import runner  # noqa: E402
+from sqlhc.checks import DB_CHECKS, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
+
+SEP = "\x1f"
+LOAD = os.path.join(ROOT, "lab", "load")
+
+
+def sql_hash(text):
+    """What xe-export.sql computes, done independently: T-SQL REPLACE chain + LTRIM/RTRIM."""
+    t = text.replace("\r", "").replace("\n", " ").replace("\t", " ").strip(" ")
+    return hashlib.sha256(t.encode("utf-16-le")).hexdigest().upper()
+
+
+def xe_line(ts, db, cpu_us, reads, text, writes=0, session="55"):
+    return SEP.join(["XE", ts, session, db, str(cpu_us * 2), str(cpu_us), str(reads), "0", str(writes), "1", "OK",
+                     sql_hash(text)])
+
+
+def raw_line(ts, metrics, h, db="master"):
+    """metrics = (duration, cpu, logical, physical, writes, rows) as strings."""
+    return SEP.join(["XE", ts, "55", db, *metrics, "OK", h])
+
+
+class AggregateTests(unittest.TestCase):
+    def setUp(self):
+        self.s1, self.d1 = SERVER_CHECKS[0], DB_CHECKS[0]
+
+    def doc(self, run, t0):
+        calls = []
+        for i, (chk, db) in enumerate(((self.s1, "master"), (self.d1, "DemoShop"))):
+            calls.append({"run": run, "seq": i + 1, "check": chk["id"], "db": db, "start_epoch": t0 + i,
+                          "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(chk["sql"])})
+        return {"run": run, "complete": True, "incomplete_reasons": [], "calls": calls, "check_errors": []}
+
+    def test_join_in_time_order_across_runs(self):
+        docs = [self.doc(1, 100), self.doc(2, 200)]
+        xe = aggregate.parse_xe("\n".join([
+            xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"] + "\n"),
+            xe_line("2026-01-01T00:00:02", "DemoShop", 3000, 30, self.d1["sql"] + "\n"),
+            xe_line("2026-01-01T00:01:01", "master", 2000, 20, self.s1["sql"] + "\n"),
+            xe_line("2026-01-01T00:01:02", "demoshop", 4000, 40, self.d1["sql"] + "\n"),
+            "garbage line",
+        ]))
+        rows, unmatched = aggregate.join(docs, xe, [{"check": self.d1["id"], "db": "DemoShop", "tempdb_kb": 16}])
+        self.assertEqual(unmatched, [])
+        self.assertEqual([r["cpu_ms"] for r in rows], [1.0, 3.0, 2.0, 4.0])
+        self.assertEqual([r["run"] for r in rows], [1, 1, 2, 2])
+        self.assertEqual(rows[1]["tempdb_kb"], 16)
+        self.assertTrue(all(r["matched"] == "yes" for r in rows))
+        md = aggregate.summary(rows, unmatched, docs, ["image: test"])
+        self.assertIn(f"| {self.d1['id']} | DemoShop |", md)
+        self.assertIn("matched to Extended Events: 4", md)
+        self.assertIn("- image: test", md)
+
+    def test_unmatched_reported_not_dropped(self):
+        docs = [self.doc(1, 100)]
+        xe = aggregate.parse_xe(xe_line("2026-01-01T00:00:01", "tempdb", 9, 9, "SELECT 1"))
+        rows, unmatched = aggregate.join(docs, xe)
+        self.assertEqual(len(unmatched), 1)
+        self.assertEqual([r["matched"] for r in rows], ["no", "no"])
+        md = aggregate.summary(rows, unmatched, docs)
+        self.assertIn("unmatched XE rows: 1", md)
+        self.assertIn("## Unmatched XE rows", md)
+
+    def test_same_hash_other_database_does_not_match(self):
+        docs = [self.doc(1, 100)]
+        xe = aggregate.parse_xe(xe_line("2026-01-01T00:00:01", "tempdb", 9, 9, self.d1["sql"]))
+        rows, unmatched = aggregate.join(docs, xe)
+        self.assertEqual(len(unmatched), 1)
+        self.assertEqual(rows[1]["matched"], "no")
+
+    def test_main_writes_csv_and_summary_without_overwrite(self):
+        with tempfile.TemporaryDirectory() as d:
+            cp, xp = os.path.join(d, "calls-1.json"), os.path.join(d, "xe.txt")
+            with open(cp, "w") as f:
+                json.dump(self.doc(1, 100), f)
+            with open(xp, "w") as f:
+                f.write(xe_line("2026-01-01T00:00:01", "master", 1000, 10, self.s1["sql"]) + "\n")
+            args = ["--calls", cp, "--xe", xp, "--csv", os.path.join(d, "o.csv"), "--summary", os.path.join(d, "s.md")]
+            self.assertEqual(aggregate.main(args), 0)
+            with open(os.path.join(d, "o.csv")) as f:
+                lines = f.read().splitlines()
+            self.assertEqual(lines[0].split(","), list(aggregate.CSV_COLS))
+            self.assertEqual(len(lines), 3)
+            with self.assertRaises(FileExistsError):
+                aggregate.main(args)
+
+    def test_non_strict_output_never_claims_complete(self):
+        with tempfile.TemporaryDirectory() as d:
+            cp, xp = os.path.join(d, "calls-1.json"), os.path.join(d, "xe.txt")
+            with open(cp, "w") as f:
+                json.dump(self.doc(1, 100), f)
+            with open(xp, "w") as f:
+                f.write("")
+            import contextlib
+            import io
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = aggregate.main(["--calls", cp, "--xe", xp, "--csv", os.path.join(d, "o.csv"),
+                                     "--summary", os.path.join(d, "s.md")])
+            self.assertEqual(rc, 0)
+            res = json.loads(buf.getvalue())
+            self.assertFalse(res["strict"])
+            self.assertFalse(res["complete"])
+
+
+class ParseTests(unittest.TestCase):
+    H = sql_hash("SELECT 1")
+
+    def test_noise_lines_ignored_not_malformed(self):
+        bad = []
+        rows = aggregate.parse_xe("Changed database context\n\n(3 rows affected)\nXEN" + SEP + "x", bad)
+        self.assertEqual((rows, bad), ([], []))
+
+    def test_malformed_xe_lines_are_counted(self):
+        cases = [
+            SEP.join(["XE", "2026-01-01T00:00:01", "55", "master", "1", "2"]),            # short
+            raw_line("2026-01-01T00:00:01", ("1", "2", "x", "0", "0", "1"), self.H),     # non-numeric
+            raw_line("2026-01-01T00:00:01", ("1", "-2", "0", "0", "0", "1"), self.H),    # negative
+            raw_line("2026-01-01T00:00:01", ("1", "\u00b2", "0", "0", "0", "1"), self.H),  # superscript digit
+            raw_line("2026-01-01T00:00:01", ("9" * 40, "1", "0", "0", "0", "1"), self.H),  # huge
+            raw_line("2026-01-01T00:00:01", ("1", "1", "0", "0", "0", "1"), "ABC"),       # short hash
+            raw_line("2026-01-01T00:00:01", ("1", "1", "0", "0", "0", "1"), "G" * 64),    # non-hex hash
+            raw_line("", ("1", "1", "0", "0", "0", "1"), self.H),                          # no timestamp
+        ]
+        bad = []
+        rows = aggregate.parse_xe("\n".join(cases), bad)
+        self.assertEqual(rows, [])
+        self.assertEqual(bad, list(range(1, len(cases) + 1)))
+
+    def test_null_metric_is_none_not_zero(self):
+        rows = aggregate.parse_xe(raw_line("2026-01-01T00:00:01", ("1", "1", "NULL", "", "0", "1"), self.H.lower()))
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["logical_reads"])
+        self.assertIsNone(rows[0]["physical_reads"])
+        self.assertEqual(rows[0]["text_sha256_utf16"], self.H)
+
+
+class StrictTests(unittest.TestCase):
+    """--strict: partial or failed measurements must never look like a normal summary."""
+
+    def setUp(self):
+        self.s1 = SERVER_CHECKS[0]
+
+    def doc(self, run, errors=()):
+        return {"run": run, "complete": not errors, "incomplete_reasons": ["check_errors"] if errors else [],
+                "check_errors": list(errors), "skipped_dbs": [], "calls": [
+                    {"run": run, "seq": 1, "check": self.s1["id"], "db": "master", "start_epoch": 100 + run,
+                     "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(self.s1["sql"])}]}
+
+    def run_main(self, d, docs, xe_lines, tempdb, extra=()):
+        paths = []
+        for doc in docs:
+            p = os.path.join(d, f"calls-{doc['run']}.json")
+            with open(p, "w") as f:
+                json.dump(doc, f)
+            paths.append(p)
+        xp, tp = os.path.join(d, "xe.txt"), os.path.join(d, "t.json")
+        with open(xp, "w") as f:
+            f.write("\n".join(xe_lines) + "\n")
+        args = ["--strict", "--calls", *paths, "--xe", xp, "--csv", os.path.join(d, "o.csv"),
+                "--summary", os.path.join(d, "s.md"), *extra]
+        if tempdb is not None:
+            with open(tp, "w") as f:
+                json.dump(tempdb, f)
+            args += ["--tempdb", tp]
+        rc = aggregate.main(args)
+        with open(os.path.join(d, "s.md")) as f:
+            return rc, f.read()
+
+    def full(self, runs=3):
+        docs = [self.doc(n) for n in range(1, runs + 1)]
+        xe = [xe_line(f"2026-01-01T00:00:0{n}", "master", 1000, 10, self.s1["sql"]) for n in range(1, runs + 1)]
+        tdb = [{"check": self.s1["id"], "db": "master", "tempdb_kb": 0}]
+        return docs, xe, tdb
+
+    def assert_incomplete(self, docs, xe, tdb, want, extra=("--expect-runs", "3")):
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, list(extra))
+        self.assertEqual(rc, 4)
+        self.assertIn("INCOMPLETE - NOT USABLE AS EVIDENCE", md)
+        self.assertIn(want, md)
+        return md
+
+    def test_complete_three_runs_pass(self):
+        docs, xe, tdb = self.full()
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("INCOMPLETE", md)
+
+    def test_no_xe_events_is_incomplete_not_zero_cost(self):
+        docs, _, tdb = self.full()
+        self.assert_incomplete(docs, [], tdb, "3 of 3 calls have no Extended Events row")
+
+    def test_missing_run_check_errors_tempdb_and_harness_failure(self):
+        docs, xe, _ = self.full(2)
+        docs[1] = self.doc(2, ["S01: boom"])
+        md = self.assert_incomplete(docs, xe, None, "expected runs 1..3, got [1, 2]",
+                                    ("--expect-runs", "3", "--harness-failure", "background workload failed 2 passes"))
+        for want in ("run 2: 1 check errors", "tempdb pass missing or empty", "background workload failed 2 passes",
+                     "run 2: calls file not complete (check_errors)"):
+            self.assertIn(want, md)
+
+    def test_calls_file_marked_incomplete_is_incomplete(self):
+        # e.g. measure_collector's artifact after a timeout: complete false, reason "exception"
+        docs, xe, tdb = self.full()
+        docs[0]["complete"] = False
+        docs[0]["incomplete_reasons"] = ["exception"]
+        self.assert_incomplete(docs, xe, tdb, "run 1: calls file not complete (exception)")
+
+    def test_calls_file_without_complete_flag_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        del docs[2]["complete"]
+        self.assert_incomplete(docs, xe, tdb, "run 3: calls file not complete (no complete flag)")
+
+    def test_skipped_dbs_is_incomplete_even_if_flag_says_complete(self):
+        docs, xe, tdb = self.full()
+        docs[1]["skipped_dbs"] = ["Odd/Name"]
+        self.assert_incomplete(docs, xe, tdb, "run 2: 1 databases skipped")
+
+    def test_call_without_rc_is_incomplete(self):
+        # an exception row from measure_collector has rc None: never counted as a clean call
+        docs, xe, tdb = self.full()
+        docs[0]["calls"][0]["rc"] = None
+        self.assert_incomplete(docs, xe, tdb, "1 calls returned nonzero or no rc")
+
+    def test_malformed_xe_line_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        xe.append(raw_line("2026-01-01T00:00:09", ("1", "oops", "0", "0", "0", "1"), sql_hash("SELECT 1")))
+        self.assert_incomplete(docs, xe, tdb, "1 malformed Extended Events lines")
+
+    def test_null_metric_on_matched_call_is_incomplete(self):
+        docs, xe, tdb = self.full()
+        xe[0] = raw_line("2026-01-01T00:00:01", ("2000", "1000", "NULL", "0", "0", "1"), sql_hash(self.s1["sql"]))
+        md = self.assert_incomplete(docs, xe, tdb, "1 matched calls have a NULL server metric")
+        self.assertNotIn("None", md)
+
+    def test_unmatched_xe_row_is_incomplete(self):
+        docs, xe, tdb = self.full(1)
+        xe.append(xe_line("2026-01-01T00:00:09", "master", 5, 5, "SELECT 1"))
+        self.assert_incomplete(docs, xe, tdb, "1 Extended Events rows match no call", ("--expect-runs", "1"))
+
+    def test_per_connection_setup_batches_excluded_and_listed(self):
+        docs, xe, tdb = self.full()
+        for n in range(1, 4):  # two setup batches before every check row (check at :0n)
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON"))
+            xe.append(xe_line(f"2026-01-01T00:00:0{n - 1}.6", "master", 1, 0, "SET TEXTSIZE 4096"))
+        with tempfile.TemporaryDirectory() as d:
+            rc, md = self.run_main(d, docs, xe, tdb, ["--expect-runs", "3"])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("INCOMPLETE", md)
+        self.assertIn("## Likely per-connection setup batches", md)
+        self.assertIn(sql_hash("SET TEXTSIZE 4096")[:16], md)
+        self.assertIn("unmatched XE rows: 0", md)
+
+    def assert_not_setup(self, xe_extra, n_unmatched):
+        docs, xe, tdb = self.full()
+        xe += xe_extra
+        md = self.assert_incomplete(docs, xe, tdb, f"{n_unmatched} Extended Events rows match no call")
+        self.assertNotIn("setup batches", md)
+
+    def test_setup_split_needs_exactly_one_per_call(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON")
+                               for n in (1, 2)], 2)
+
+    def test_duplicate_check_rows_never_count_as_setup(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000, 10, self.s1["sql"])
+                               for n in (1, 2, 3)], 3)
+
+    def test_duplicate_check_rows_zero_io_never_count_as_setup(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, self.s1["sql"])
+                               for n in (1, 2, 3)], 3)
+
+    def test_zero_io_but_high_cpu_or_long_wait_is_not_setup(self):
+        h = sql_hash("SET X ON")
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("5000000", "5000000", "0", "0", "0", "0"), h)
+                               for n in (1, 2, 3)], 3)
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("10000000", "0", "0", "0", "0", "0"), h)
+                               for n in (1, 2, 3)], 3)
+
+    def test_null_metrics_are_not_zero_for_setup(self):
+        h = sql_hash("SET X ON")
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("100", "0", "NULL", "NULL", "NULL", "0"), h)
+                               for n in (1, 2, 3)], 3)
+
+    def test_costly_unknown_batch_never_counts_as_setup(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000000, 100000, "SELECT big")
+                               for n in (1, 2, 3)], 3)
+
+    def test_unknown_batch_bunched_on_one_segment_is_not_setup(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:00.{k}", "master", 0, 0, "SET X ON")
+                               for k in (1, 2, 3)], 3)
+
+    def test_unknown_batch_after_last_check_is_not_setup(self):
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET X ON")
+                               for n in (1, 2)] + [xe_line("2026-01-01T00:00:09", "master", 0, 0, "SET X ON")], 3)
+
+
+class FakeInner:
+    """Answers the probes as a least-privilege login with one user database."""
+
+    def query(self, sql, db="master"):
+        runner.guard(sql)
+        if sql == PRIV_PROBE["sql"]:
+            n = len(PRIV_PROBE["cols"])
+            return 0, SEP.join(["0"] * (n - 2) + ["1", "1"]) + "\n(1 row affected)\n", ""
+        if sql.startswith(mc.DBLIST_PREFIX):
+            return 0, "DemoShop\n(1 row affected)\n", ""
+        if "IS_ROLEMEMBER('db_owner')" in sql:
+            return 0, SEP.join(["0"] * 16) + "\n(1 row affected)\n", ""
+        return 0, "(0 rows affected)\n", ""
+
+
+class EndToEndTests(unittest.TestCase):
+    """measure_collector calls JSON -> server-side hash of the SAME text -> strict aggregate passes."""
+
+    def test_real_collector_calls_join_completely(self):
+        conn = mc.TimedConn(FakeInner(), run=1)
+        runner.collect(conn)
+        doc = {"run": 1, "complete": True, "incomplete_reasons": [], "check_errors": [], "skipped_dbs": [],
+               "calls": conn.calls}
+        xe, tdb = [], []
+        for i, c in enumerate(conn.calls):
+            # sqlcmd sends CRLF line ends plus a trailing newline before GO; the export normalises both.
+            sent = c["sql"].replace("\n", "\r\n") + "\r\n"
+            xe.append(xe_line(f"2026-01-01T00:00:{i:02d}.000", c["db"], 100 + i, i, sent))
+            tdb.append({"check": c["check"], "db": c["db"], "tempdb_kb": 0})
+        with tempfile.TemporaryDirectory() as d:
+            cp, xp, tp = (os.path.join(d, n) for n in ("calls-1.json", "xe.txt", "t.json"))
+            with open(cp, "w") as f:
+                json.dump(doc, f)
+            with open(xp, "w") as f:
+                f.write("\n".join(xe) + "\n")
+            with open(tp, "w") as f:
+                json.dump(tdb, f)
+            rc = aggregate.main(["--strict", "--expect-runs", "1", "--calls", cp, "--xe", xp, "--tempdb", tp,
+                                 "--csv", os.path.join(d, "o.csv"), "--summary", os.path.join(d, "s.md")])
+            with open(os.path.join(d, "s.md")) as f:
+                md = f.read()
+        self.assertEqual(rc, 0, md)
+        self.assertIn(f"matched to Extended Events: {len(conn.calls)}", md)
+
+
+class XeSqlTests(unittest.TestCase):
+    def read(self, name):
+        with open(os.path.join(LOAD, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_export_sets_quoted_identifier_before_xml_methods(self):
+        s = self.read("xe-export.sql")
+        self.assertRegex(s, r"(?m)^SET QUOTED_IDENTIFIER ON;")
+        self.assertLess(s.index("SET QUOTED_IDENTIFIER ON"), s.index(".value("))
+
+    def test_export_columns_match_parser(self):
+        s = self.read("xe-export.sql")
+        body = s[s.index("SELECT\n"):s.index("FROM x")]
+        # columns = 'XE' tag + 10 e.value() fields + hash; the hash itself reads batch_text with one more
+        # e.value(), so the count of e.value( is len(XE_COLS) - 1.
+        self.assertEqual(body.count("e.value("), len(aggregate.XE_COLS) - 1)
+        self.assertEqual(len(aggregate.XE_COLS), 12)
+
+    def test_export_hash_normalisation_matches_collector(self):
+        s = self.read("xe-export.sql")
+        self.assertIn("HASHBYTES('SHA2_256'", s)
+        self.assertIn("NCHAR(13), N''", s)
+        self.assertIn("NCHAR(10), N' '", s)
+        self.assertIn("NCHAR(9), N' '", s)
+        self.assertIn("LTRIM(RTRIM(", s)
+        self.assertIn("'nvarchar(max)'", s)  # UTF-16 input, as mc.text_hash
+        for t in ("a\r\nb\tc  ", "  x\ny "):
+            self.assertEqual(mc.text_hash(t), sql_hash(t))
+
+    def test_capture_is_scoped_to_reader_login_and_lossless(self):
+        s = self.read("xe-start.sql")
+        self.assertIn("sqlserver.sql_batch_completed", s)
+        self.assertIn("WHERE sqlserver.server_principal_name = N'hc_reader'", s)
+        self.assertIn("EVENT_RETENTION_MODE = NO_EVENT_LOSS", s)
+        self.assertIn("ACTION (sqlserver.session_id, sqlserver.database_name", s)
+
+    def test_lab_sql_has_no_writes_outside_the_event_session(self):
+        for name in ("xe-start.sql", "xe-stop.sql", "xe-export.sql"):
+            s = re.sub(r"--[^\n]*", "", self.read(name)).upper()
+            for word in ("INSERT ", "UPDATE ", "DELETE ", "TRUNCATE ", "EXEC ", "XP_", "SP_CONFIGURE", "SHUTDOWN"):
+                self.assertNotIn(word, s, f"{name}: {word}")
+            self.assertNotIn("DROP DATABASE", s)
+            self.assertNotIn("DROP TABLE", s)
+
+
+if __name__ == "__main__":
+    unittest.main()

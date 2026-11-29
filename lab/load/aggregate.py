@@ -1,0 +1,356 @@
+"""LAB ONLY: join collector calls, Extended Events rows and tempdb deltas.
+
+Inputs: calls-N.json (measure_collector.py), xe-raw.txt (xe-export.sql output) and
+optionally tempdb.json (a list of {"check", "db", "tempdb_kb"} readings). Outputs:
+per-call CSV and a one-page Markdown summary. Join rule: each XE row matches the next
+unused call with the same text hash and database, in time order. Unmatched rows on
+either side are counted and printed in the summary, never dropped silently. A line
+that starts with the XE tag but cannot be parsed is counted as malformed; with
+--strict any malformed line, incomplete calls file or NULL metric makes the result
+incomplete (exit 4).
+
+  python3 lab/load/aggregate.py --calls calls-1.json calls-2.json calls-3.json \
+      --xe xe-raw.txt --tempdb tempdb.json --csv per-check.csv --summary SUMMARY.md --meta meta.txt
+"""
+import argparse
+import csv
+import json
+import statistics
+import sys
+from collections import defaultdict, deque
+
+SEP = "\x1f"
+XE_COLS = ("tag", "ts", "session_id", "database", "duration_us", "cpu_us", "logical_reads",
+           "physical_reads", "writes", "row_count", "result", "text_sha256_utf16")
+CSV_COLS = ("run", "seq", "check", "db", "client_wall_ms", "server_ms", "cpu_ms", "logical_reads",
+            "physical_reads", "writes", "row_count", "result", "tempdb_kb", "matched")
+
+
+METRICS = ("duration_us", "cpu_us", "logical_reads", "physical_reads", "writes", "row_count")
+HEX = set("0123456789ABCDEF")
+
+
+def _metric(v):
+    """'' / NULL -> None; 1-18 ASCII digits -> int; anything else raises ValueError."""
+    if v in ("", "NULL"):
+        return None
+    if not (1 <= len(v) <= 18) or any(ch not in "0123456789" for ch in v):
+        raise ValueError("bad metric")
+    return int(v)
+
+
+def parse_xe(text, malformed=None):
+    """Parse xe-export.sql lines. Lines whose first field is the XE tag but which have
+    the wrong column count, a non-numeric metric or a bad hash are appended (as line
+    numbers) to `malformed` instead of being dropped silently. Other lines (sqlcmd
+    noise) are ignored."""
+    rows = []
+    for n, ln in enumerate(text.splitlines(), 1):
+        p = [x.strip() for x in ln.split(SEP)]
+        if p[0] != "XE":
+            continue
+        try:
+            if len(p) != len(XE_COLS):
+                raise ValueError("columns")
+            r = dict(zip(XE_COLS, p))
+            for k in METRICS:
+                r[k] = _metric(r[k])
+            r["text_sha256_utf16"] = r["text_sha256_utf16"].upper()
+            if len(r["text_sha256_utf16"]) != 64 or not set(r["text_sha256_utf16"]) <= HEX or not r["ts"]:
+                raise ValueError("hash or timestamp")
+        except ValueError:
+            if malformed is not None:
+                malformed.append(n)
+            continue
+        rows.append(r)
+    rows.sort(key=lambda r: r["ts"])
+    return rows
+
+
+def _ms(us):
+    return "" if us is None else round(us / 1000.0, 3)
+
+
+def _v(x):
+    return "" if x is None else x
+
+
+def join(call_docs, xe_rows, tempdb=None):
+    calls = [c for d in call_docs for c in sorted(d["calls"], key=lambda c: c["start_epoch"])]
+    calls.sort(key=lambda c: (c["start_epoch"], c["run"], c["seq"]))
+    pending = defaultdict(deque)
+    for c in calls:
+        pending[(c["text_sha256_utf16"], c["db"].lower())].append(c)
+    unmatched_xe = []
+    matched = {}
+    for x in xe_rows:
+        q = pending.get((x["text_sha256_utf16"], (x["database"] or "").lower()))
+        if q:
+            matched[id(q.popleft())] = x
+        else:
+            unmatched_xe.append(x)
+    tdb = {(t["check"], t["db"].lower()): t["tempdb_kb"] for t in (tempdb or [])}
+    out = []
+    for c in calls:
+        x = matched.get(id(c))
+        row = {"run": c["run"], "seq": c["seq"], "check": c["check"], "db": c["db"],
+               "client_wall_ms": c["client_wall_ms"], "tempdb_kb": tdb.get((c["check"], c["db"].lower()), ""),
+               "matched": "yes" if x else "no"}
+        if x:
+            row.update(server_ms=_ms(x["duration_us"]), cpu_ms=_ms(x["cpu_us"]),
+                       logical_reads=_v(x["logical_reads"]), physical_reads=_v(x["physical_reads"]),
+                       writes=_v(x["writes"]), row_count=_v(x["row_count"]), result=x["result"])
+        else:
+            row.update(server_ms="", cpu_ms="", logical_reads="", physical_reads="", writes="",
+                       row_count="", result="")
+        out.append(row)
+    return out, unmatched_xe
+
+
+def _one_per_slot(h_ts, m_ts):
+    """True if the H rows of one session pair 1:1 with its matched check rows (m_ts, sorted),
+    each H row inside its check's slot: slot i = [m_ts[i-1], m_ts[i]] (slot 0 = up to m_ts[0]).
+
+    XE timestamps have millisecond precision, so a setup row can tie with the check before
+    or after it; closed slot ends allow that. Greedy earliest-slot assignment over sorted
+    H rows is exact for these ordered intervals. Fails on two H rows that must share a slot,
+    an empty slot, or an H row after the last check.
+    """
+    if len(h_ts) != len(m_ts):
+        return False
+    j = 0
+    for t in sorted(h_ts):
+        while j < len(m_ts) and m_ts[j] < t:
+            j += 1  # slot j closed before t
+        if j >= len(m_ts) or (j > 0 and m_ts[j - 1] > t):
+            return False  # after the last check, or earlier than slot j opens (slot already used)
+        j += 1
+    return True
+
+
+# Per-row ceilings for a row to count as connection setup. SQL Server reports cpu_time in
+# whole-ms ticks (1000 us), so 1 tick is allowed; live run 3 maxima were 1000 us CPU and
+# 150 us duration. Anything above stays unmatched and keeps --strict failing.
+SETUP_MAX_CPU_US = 1000
+SETUP_MAX_DURATION_US = 2000
+
+
+def _near_free(x):
+    io = (x["logical_reads"], x["physical_reads"], x["writes"])
+    if any(v is None for v in io) or x["cpu_us"] is None or x["duration_us"] is None:
+        return False
+    return (all(v == 0 for v in io) and 0 <= x["cpu_us"] <= SETUP_MAX_CPU_US
+            and 0 <= x["duration_us"] <= SETUP_MAX_DURATION_US)
+
+
+def split_setup(xe_rows, unmatched_xe, call_hashes, n_calls):
+    """Set aside unmatched XE rows that have the structure of per-connection setup batches.
+
+    Each check runs on a fresh login; the client may send its own setup batches first.
+    An unmatched hash H is set aside only if ALL of these hold (otherwise every row of H
+    stays unmatched and --strict keeps failing):
+      1. H is not the hash of any recorded check call (duplicate check rows never qualify);
+      2. there are >= 2 calls, and on each session the rows are split into segments that
+         end at a matched check row: every segment holds exactly one H row, no H row
+         comes after the last matched row of its session, and the H row count == n_calls;
+      3. every H row is measured and near-free: logical reads, physical reads and writes
+         all present and 0, CPU present and <= SETUP_MAX_CPU_US, duration present and
+         <= SETUP_MAX_DURATION_US (a NULL metric never counts as zero).
+    This is a structural test, not proof of which client sent H; the summary says so.
+    Returns (setup, rest): setup = [{hash, count, cpu_us, duration_us, ...}], rest = rows.
+    """
+    unmatched_ids = {id(x) for x in unmatched_xe}
+    by_hash = defaultdict(list)
+    for x in unmatched_xe:
+        by_hash[x["text_sha256_utf16"]].append(x)
+    cand = {h for h, xs in by_hash.items()
+            if h not in call_hashes and n_calls >= 2 and len(xs) == n_calls
+            and all(_near_free(x) for x in xs)}
+    if cand:
+        sessions = defaultdict(list)
+        for x in xe_rows:  # already sorted by ts
+            sessions[x["session_id"]].append(x)
+        for rs in sessions.values():
+            m_ts = [x["ts"] for x in rs if id(x) not in unmatched_ids]  # matched check rows
+            for c in list(cand):
+                if not _one_per_slot([x["ts"] for x in rs if x["text_sha256_utf16"] == c], m_ts):
+                    cand.discard(c)
+    setup, rest = [], []
+    for h, xs in by_hash.items():
+        if h in cand:
+            agg = {"hash": h, "count": len(xs)}
+            for k in ("cpu_us", "duration_us", "logical_reads", "physical_reads", "writes"):
+                agg[k] = sum(x[k] or 0 for x in xs)
+            setup.append(agg)
+        else:
+            rest.extend(xs)
+    rest.sort(key=lambda r: r["ts"])
+    setup.sort(key=lambda s: s["hash"])
+    return setup, rest
+
+
+def _num(rows, k):
+    return [r[k] for r in rows if r[k] != "" and r[k] is not None]
+
+
+def _sum(vals):
+    return round(sum(vals), 1) if vals else 0
+
+
+def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, harness_failures=(),
+                 malformed_xe=()):
+    """Return the reasons this measurement is not complete evidence (empty list = complete)."""
+    why = list(harness_failures)
+    runs = sorted(d["run"] for d in call_docs)
+    if expect_runs is not None and (len(runs) != expect_runs or runs != list(range(1, expect_runs + 1))):
+        why.append(f"expected runs 1..{expect_runs}, got {runs}")
+    for d in call_docs:
+        if d.get("complete") is not True:
+            reasons = ", ".join(str(r) for r in d.get("incomplete_reasons") or []) or "no complete flag"
+            why.append(f"run {d['run']}: calls file not complete ({reasons})")
+        if d.get("check_errors"):
+            why.append(f"run {d['run']}: {len(d['check_errors'])} check errors")
+        if d.get("skipped_dbs"):
+            why.append(f"run {d['run']}: {len(d['skipped_dbs'])} databases skipped")
+        if not d.get("calls"):
+            why.append(f"run {d['run']}: no calls recorded")
+    bad_rc = sum(1 for d in call_docs for c in d.get("calls", []) if c.get("rc") != 0)
+    if bad_rc:
+        why.append(f"{bad_rc} calls returned nonzero or no rc")
+    if malformed_xe:
+        why.append(f"{len(malformed_xe)} malformed Extended Events lines")
+    null_metric = sum(1 for r in rows if r["matched"] == "yes"
+                      and any(r[k] == "" for k in ("server_ms", "cpu_ms", "logical_reads", "physical_reads", "writes")))
+    if null_metric:
+        why.append(f"{null_metric} matched calls have a NULL server metric")
+    if not rows:
+        why.append("no calls")
+    unmatched = sum(1 for r in rows if r["matched"] != "yes")
+    if unmatched:
+        why.append(f"{unmatched} of {len(rows)} calls have no Extended Events row")
+    if unmatched_xe:
+        why.append(f"{len(unmatched_xe)} Extended Events rows match no call")
+    if not tempdb:
+        why.append("tempdb pass missing or empty")
+    else:
+        have = {(t["check"], t["db"].lower()) for t in tempdb}
+        miss = sorted({(r["check"], r["db"]) for r in rows if r["check"] not in ("DBLIST", "OTHER")
+                       and (r["check"], r["db"].lower()) not in have})
+        if miss:
+            why.append(f"{len(miss)} check/db pairs have no tempdb reading")
+    return why
+
+
+def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=()):
+    runs = sorted({r["run"] for r in rows})
+    L = ["# Collector load per check (lab only)", ""]
+    if incomplete:
+        L += ["**INCOMPLETE - NOT USABLE AS EVIDENCE.** Reasons:", ""]
+        L += [f"- {w}" for w in incomplete] + [""]
+    L += [f"- {m}" for m in meta_lines]
+    L.append(f"- Runs: {len(runs)}; calls: {len(rows)}; matched to Extended Events: "
+             f"{sum(1 for r in rows if r['matched'] == 'yes')}; unmatched XE rows: {len(unmatched_xe)}.")
+    L.append("- Server numbers: sqlserver.sql_batch_completed for login hc_reader (duration, cpu_time, "
+             "logical/physical reads, writes). Client wall time includes docker exec, sqlcmd start and login.")
+    L.append("- tempdb: per-check readings from --tempdb when given (KB); '-' means no reading.")
+    L += ["", "## Per run", "", "| run | calls | client wall s | server ms | CPU ms | logical reads | "
+          "physical reads | writes | check errors |", "|---|---|---|---|---|---|---|---|---|"]
+    errs = {d["run"]: len(d.get("check_errors", [])) for d in call_docs}
+    for n in runs:
+        rr = [r for r in rows if r["run"] == n]
+        L.append(f"| {n} | {len(rr)} | {_sum(_num(rr, 'client_wall_ms')) / 1000:.1f} | "
+                 f"{_sum(_num(rr, 'server_ms'))} | {_sum(_num(rr, 'cpu_ms'))} | {_sum(_num(rr, 'logical_reads')):.0f} | "
+                 f"{_sum(_num(rr, 'physical_reads')):.0f} | {_sum(_num(rr, 'writes')):.0f} | {errs.get(n, '?')} |")
+    groups = defaultdict(list)
+    for r in rows:
+        groups[(r["check"], r["db"])].append(r)
+
+    def med(rr, k):
+        v = _num(rr, k)
+        return statistics.median(v) if v else None
+
+    def fmt(v, nd=1):
+        return "-" if v is None or v == "" else (f"{v:.{nd}f}" if isinstance(v, float) else str(v))
+
+    keyed = sorted(groups.items(), key=lambda kv: -(med(kv[1], "cpu_ms") or 0))
+    L += ["", "## Per check (median of runs; sorted by CPU)", "",
+          "| check | db | client ms | server ms | CPU ms | max CPU ms | logical reads | tempdb KB |",
+          "|---|---|---|---|---|---|---|---|"]
+    for (chk, db), rr in keyed:
+        cpu = _num(rr, "cpu_ms")
+        L.append(f"| {chk} | {db} | {fmt(med(rr, 'client_wall_ms'))} | {fmt(med(rr, 'server_ms'), 2)} | "
+                 f"{fmt(med(rr, 'cpu_ms'), 2)} | {fmt(max(cpu) if cpu else None, 2)} | "
+                 f"{fmt(med(rr, 'logical_reads'), 0)} | {fmt(rr[0]['tempdb_kb'])} |")
+    w = sum(_num(rows, "writes"))
+    L += ["", "## Reading this", "",
+          f"- Writes reported by the server across all runs: {w:.0f}. (Catalog and DMV reads can still "
+          "show internal worktable pages; tempdb column shows the size.)",
+          "- One lab container, tiny database, light background workload: numbers show the order of cost, "
+          "not a guarantee for a large production server. Catalog checks grow with object count; "
+          "S13/S14/S21 grow with plan cache and file count."]
+    if setup:
+        L += ["", "## Likely per-connection setup batches (excluded from per-check numbers)", "",
+              "Structural match, not proof of the sender: hash belongs to no check; on its session it "
+              "appears exactly once before each matched check row and never after the last; every row has "
+              f"measured 0 reads and 0 writes, CPU <= {SETUP_MAX_CPU_US / 1000:g} ms and duration <= "
+              f"{SETUP_MAX_DURATION_US / 1000:g} ms. Most likely the client's login setup. Totals over all calls:", "",
+              "| hash | rows | server ms | CPU ms | logical reads | physical reads | writes |",
+              "|---|---|---|---|---|---|---|"]
+        L += [f"| {s['hash'][:16]} | {s['count']} | {s['duration_us'] / 1000:.1f} | {s['cpu_us'] / 1000:.1f} | "
+              f"{s['logical_reads']} | {s['physical_reads']} | {s['writes']} |" for s in setup]
+    if unmatched_xe:
+        L += ["", "## Unmatched XE rows", ""]
+        L += [f"- {x['ts']} db={x['database']} cpu_us={x['cpu_us']} hash={x['text_sha256_utf16'][:12]}"
+              for x in unmatched_xe[:20]]
+    return "\n".join(L) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--calls", nargs="+", required=True)
+    p.add_argument("--xe", required=True)
+    p.add_argument("--tempdb")
+    p.add_argument("--csv", required=True)
+    p.add_argument("--summary", required=True)
+    p.add_argument("--meta", help="text file; each line becomes a header bullet")
+    p.add_argument("--strict", action="store_true",
+                   help="exit 4 (summary marked INCOMPLETE) unless every run, call, XE row and tempdb reading is complete")
+    p.add_argument("--expect-runs", type=int)
+    p.add_argument("--harness-failure", action="append", default=[],
+                   help="failure seen by the driver script; always makes the result incomplete")
+    a = p.parse_args(argv)
+    docs = []
+    for path in a.calls:
+        with open(path, encoding="utf-8") as f:
+            docs.append(json.load(f))
+    malformed = []
+    with open(a.xe, encoding="utf-8", errors="replace") as f:
+        xe = parse_xe(f.read(), malformed)
+    tdb = None
+    if a.tempdb:
+        with open(a.tempdb, encoding="utf-8") as f:
+            tdb = json.load(f)
+    meta = []
+    if a.meta:
+        with open(a.meta, encoding="utf-8", errors="replace") as f:
+            meta = [ln.strip() for ln in f if ln.strip() and not ln.startswith("ok:")]
+    rows, unmatched = join(docs, xe, tdb)
+    call_hashes = {c["text_sha256_utf16"].upper() for d in docs for c in d.get("calls", [])}
+    setup, unmatched = split_setup(xe, unmatched, call_hashes, len(rows))
+    why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed)
+           if a.strict else [])
+    with open(a.csv, "x", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=CSV_COLS)
+        w.writeheader()
+        w.writerows(rows)
+    with open(a.summary, "x", encoding="utf-8") as f:
+        f.write(summary(rows, unmatched, docs, meta, why, setup))
+    print(json.dumps({"rows": len(rows), "matched": sum(1 for r in rows if r["matched"] == "yes"),
+                      "unmatched_xe": len(unmatched), "malformed_xe": len(malformed),
+                      "setup_xe": sum(s["count"] for s in setup), "strict": a.strict,
+                      "complete": bool(a.strict) and not why, "incomplete_reasons": why}))
+    return 4 if why else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
