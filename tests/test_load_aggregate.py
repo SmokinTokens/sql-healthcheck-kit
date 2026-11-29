@@ -674,41 +674,44 @@ class StrictTests(unittest.TestCase):
         md = self.assert_incomplete(docs, xe, tdb, f"{n_unmatched} Extended Events rows match no call")
         self.assertNotIn("setup batches", md)
 
+    # Each fixture row carries its own run's token (run=n), so only the property under
+    # test (count, hash, cost, NULL, timing) can make it fail the setup split.
     def test_setup_split_needs_exactly_one_per_call(self):
-        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON")
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET ANSI_NULLS ON", run=n)
                                for n in (1, 2)], 2)
 
     def test_duplicate_check_rows_never_count_as_setup(self):
-        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000, 10, self.s1["sql"])
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000, 10, self.s1["sql"], run=n)
                                for n in (1, 2, 3)], 3)
 
     def test_duplicate_check_rows_zero_io_never_count_as_setup(self):
-        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, self.s1["sql"])
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, self.s1["sql"], run=n)
                                for n in (1, 2, 3)], 3)
 
     def test_zero_io_but_high_cpu_or_long_wait_is_not_setup(self):
         h = sql_hash("SET X ON")
-        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("5000000", "5000000", "0", "0", "0", "0"), h)
-                               for n in (1, 2, 3)], 3)
-        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("10000000", "0", "0", "0", "0", "0"), h)
-                               for n in (1, 2, 3)], 3)
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("5000000", "5000000", "0", "0", "0", "0"), h,
+                                        run=n) for n in (1, 2, 3)], 3)
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("10000000", "0", "0", "0", "0", "0"), h,
+                                        run=n) for n in (1, 2, 3)], 3)
 
     def test_null_metrics_are_not_zero_for_setup(self):
         h = sql_hash("SET X ON")
-        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("100", "0", "NULL", "NULL", "NULL", "0"), h)
-                               for n in (1, 2, 3)], 3)
+        self.assert_not_setup([raw_line(f"2026-01-01T00:00:0{n - 1}.5", ("100", "0", "NULL", "NULL", "NULL", "0"), h,
+                                        run=n) for n in (1, 2, 3)], 3)
 
     def test_costly_unknown_batch_never_counts_as_setup(self):
-        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000000, 100000, "SELECT big")
-                               for n in (1, 2, 3)], 3)
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 1000000, 100000, "SELECT big",
+                                       run=n) for n in (1, 2, 3)], 3)
 
     def test_unknown_batch_bunched_on_one_segment_is_not_setup(self):
         self.assert_not_setup([xe_line(f"2026-01-01T00:00:00.{k}", "master", 0, 0, "SET X ON")
                                for k in (1, 2, 3)], 3)
 
     def test_unknown_batch_after_last_check_is_not_setup(self):
-        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET X ON")
-                               for n in (1, 2)] + [xe_line("2026-01-01T00:00:09", "master", 0, 0, "SET X ON")], 3)
+        self.assert_not_setup([xe_line(f"2026-01-01T00:00:0{n - 1}.5", "master", 0, 0, "SET X ON", run=n)
+                               for n in (1, 2)] + [xe_line("2026-01-01T00:00:09", "master", 0, 0, "SET X ON", run=3)],
+                              3)
 
 
 class FakeInner:
@@ -820,11 +823,16 @@ class XeSqlTests(unittest.TestCase):
         self.assertEqual(aggregate.TOKEN_RE.pattern, r"^hcload-[0-9a-f]{16}$")
         self.assertTrue(aggregate._token(mc.new_run_token()))
 
-    def test_stop_comment_does_not_claim_a_driver_that_does_not_exist(self):
+    def test_stop_comment_names_the_driver_that_really_does_it(self):
+        # The comments claim run-load.sh stops the capture from its EXIT trap; keep that true.
         for name in ("xe-start.sql", "xe-stop.sql"):
             s = self.read(name)
-            self.assertNotIn("the driver runs", s)
-            self.assertIn("No driver ships in lab/load yet", s)
+            self.assertNotIn("No driver ships in lab/load yet", s)
+            self.assertIn("lab/load/run-load.sh", s)
+        with open(os.path.join(ROOT, "lab", "load", "run-load.sh"), encoding="utf-8") as f:
+            sh = f.read()
+        self.assertIn("trap cleanup EXIT", sh)
+        self.assertIn("xe-stop.sql", sh[sh.index("xe_stop() {"):sh.index("trap cleanup EXIT")])
 
     def test_stop_is_idempotent(self):
         s = self.read("xe-stop.sql")
