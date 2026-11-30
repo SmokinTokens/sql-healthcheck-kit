@@ -60,6 +60,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S24 | SQL Agent jobs with a failed run in the last 7 days (top 20) | medium |
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
+| S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -92,6 +93,24 @@ so this is what a finding looks like (illustrative values, not lab output):
 | database | file | type | reads | avg_read_ms | writes | avg_write_ms |
 |---|---|---|---|---|---|---|
 | Sales | Sales_log | LOG | 12 | 0.4 | 48210 | 27.3 |
+
+S34 reads `sys.configurations` (public role; on SQL Server 2022 and later it needs
+`VIEW SERVER PERFORMANCE STATE`, which `VIEW SERVER STATE` in `sql/grant-reader.sql` covers) and lists surface-area features that
+are on, or configured on and waiting for `RECONFIGURE`:
+[xp_cmdshell](https://learn.microsoft.com/sql/database-engine/configure-windows/xp-cmdshell-server-configuration-option),
+[Ole Automation Procedures](https://learn.microsoft.com/sql/database-engine/configure-windows/ole-automation-procedures-server-configuration-option),
+[Ad Hoc Distributed Queries](https://learn.microsoft.com/sql/database-engine/configure-windows/ad-hoc-distributed-queries-server-configuration-option),
+[clr enabled](https://learn.microsoft.com/sql/database-engine/configure-windows/clr-enabled-server-configuration-option)
+when [clr strict security](https://learn.microsoft.com/sql/database-engine/configure-windows/clr-strict-security)
+is off (or does not exist, before SQL Server 2017), and
+[remote admin connections](https://learn.microsoft.com/sql/database-engine/configure-windows/remote-admin-connections-server-configuration-option),
+which is often on by design (the DAC is for sysadmins only). A `state` column says whether
+each row is on now or only after `RECONFIGURE`; the `clr enabled` note also shows
+`clr strict security` value_in_use and configured, and says when they differ. It shows settings only, not whether anything
+uses them or who may call them (`xp_cmdshell` runs as the service account for sysadmins and
+through the proxy credential for others), so
+find the callers and ask their owners before turning a feature off. S34 has offline tests
+only so far; the sample report shows it as not run until the lab sample is regenerated.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -367,7 +386,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 33 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 35 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

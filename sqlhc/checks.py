@@ -450,6 +450,73 @@ ORDER BY j.name""",
                "longer used, disable it. A schedule that is enabled but already ended (one-time or past "
                "its end date) is not detected here.",
     },
+    {
+        # Surface-area settings in sys.configurations (public role; VIEW SERVER PERFORMANCE
+        # STATE on SQL Server 2022+, which the kit's reader holds via VIEW SERVER STATE). Each listed
+        # feature widens what SQL code can reach: the OS (xp_cmdshell), OLE/COM objects in
+        # the engine process (Ole Automation Procedures), any OLE DB provider for every login
+        # (Ad Hoc Distributed Queries), or .NET code without the SQL Server 2017+ guard
+        # (clr enabled with clr strict security off or not present). remote admin
+        # connections is often set on purpose (DAC from another machine), so it is listed
+        # with that note. A row shows when the risk holds for the values in use or for the
+        # configured values (pending RECONFIGURE); for CLR both clr enabled and clr strict
+        # security are judged on the same side (in use with in use, configured with
+        # configured), so a pending change to either one is seen. Names are matched in their documented exact case, so a
+        # case-sensitive master collation still matches. S07 covers memory/MAXDOP defaults.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/xp-cmdshell-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/ole-automation-procedures-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/ad-hoc-distributed-queries-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/clr-enabled-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/clr-strict-security
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/remote-admin-connections-server-configuration-option
+        "id": "S34", "title": "Surface-area features on or configured on (xp_cmdshell, OLE Automation, CLR, ad hoc queries, remote DAC)",
+        "area": "Security",
+        "sql": """SELECT x.name, x.in_use, x.configured,
+ CASE WHEN x.risk_now = 1 AND x.risk_cfg = 1 THEN 'on'
+      WHEN x.risk_now = 1 THEN 'on until RECONFIGURE (configured off)'
+      ELSE 'off until RECONFIGURE (configured on)' END,
+ CASE x.name
+  WHEN 'xp_cmdshell' THEN 'setting allows xp_cmdshell operating-system commands for callers with permission (sysadmin as the service account, others only through the xp_cmdshell proxy credential)'
+  WHEN 'Ole Automation Procedures' THEN 'setting allows callers with permission to create OLE/COM objects (sp_OACreate) inside the SQL Server process'
+  WHEN 'Ad Hoc Distributed Queries' THEN 'setting allows ad hoc OPENROWSET/OPENDATASOURCE names, so any authenticated login can use providers that permit ad hoc access'
+  WHEN 'clr enabled' THEN CASE WHEN x.strict_in_use IS NULL
+   THEN 'setting allows user CLR assemblies; clr strict security does not exist on this version (before SQL Server 2017)'
+   ELSE CONCAT('setting allows user CLR assemblies when clr strict security is off; state covers both settings; ',
+    'clr strict security value_in_use ', x.strict_in_use, ', configured ', x.strict_cfg,
+    CASE WHEN x.strict_in_use <> x.strict_cfg THEN ' (differs: clr strict security waits for RECONFIGURE)' ELSE '' END) END
+  WHEN 'remote admin connections' THEN 'setting allows the dedicated admin connection (DAC, sysadmin only) from other machines; often set on purpose; Express also needs trace flag 7806 for the DAC'
+ END
+FROM (
+ SELECT c.name, CAST(c.value_in_use AS varchar(20)) AS in_use, CAST(c.value AS varchar(20)) AS configured,
+  CAST(s.value_in_use AS varchar(20)) AS strict_in_use, CAST(s.value AS varchar(20)) AS strict_cfg,
+  CASE WHEN CAST(c.value_in_use AS int) = 1 AND (c.name <> 'clr enabled' OR s.name IS NULL
+       OR CAST(s.value_in_use AS int) = 0) THEN 1 ELSE 0 END AS risk_now,
+  CASE WHEN CAST(c.value AS int) = 1 AND (c.name <> 'clr enabled' OR s.name IS NULL
+       OR CAST(s.value AS int) = 0) THEN 1 ELSE 0 END AS risk_cfg
+ FROM sys.configurations c
+ LEFT JOIN sys.configurations s ON s.name = 'clr strict security'
+ WHERE c.name IN ('xp_cmdshell', 'Ole Automation Procedures', 'Ad Hoc Distributed Queries',
+                  'remote admin connections', 'clr enabled')
+) x
+WHERE x.risk_now = 1 OR x.risk_cfg = 1
+ORDER BY x.name""",
+        "cols": ["setting", "value_in_use", "configured", "state", "note"], "severity": "medium",
+        "fix": "Do not turn a feature off before you know who uses it: Agent jobs, procedures and "
+               "applications may call xp_cmdshell, sp_OA procedures or OPENROWSET and will fail once it "
+               "is off. Search for those calls and ask the owners, then change the setting with "
+               "sp_configure and RECONFIGURE in an approved, tested change. Microsoft advises leaving "
+               "xp_cmdshell off and, if a legacy task needs it, turning it on only for that task. For "
+               "CLR, list the user assemblies in each database (sys.assemblies) first: turning clr "
+               "enabled off unloads every user assembly at once, and turning clr strict security on "
+               "stops assemblies that are not signed or trusted from loading. Before that change, sign "
+               "each one with a certificate or asymmetric key that has a matching login granted UNSAFE "
+               "ASSEMBLY in master, or (SQL Server 2017 and later) add the approved assembly's SHA2-512 "
+               "hash with sys.sp_add_trusted_assembly, then test the workload. remote admin connections is often on "
+               "by design so a DBA can reach a hung server; if so, keep it and limit who can reach "
+               "the DAC port with a firewall. A configured value that differs from the value in use "
+               "is waiting for RECONFIGURE. This check reads settings only; it does not show whether "
+               "a feature is in use.",
+    },
 ]
 
 DB_CHECKS = [
