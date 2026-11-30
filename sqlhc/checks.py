@@ -701,6 +701,9 @@ FROM (
 ) x
 ORDER BY x.ord, x.sort_mods DESC, x.table_name, x.stats_name""",
         "cols": ["issue", "table", "statistic", "last_updated", "rows_at_update", "modifications"],
+        # The report names each database where this row appears and how many statistics
+        # were skipped (column 4 holds the count), so partial coverage is never read as full.
+        "partial_marker": "statistics not readable by this login", "partial_count_col": 4,
         "severity": "low",
         "fix": ("Agree any change with the database owner first. AUTO_UPDATE_STATISTICS OFF: ask why; some "
                 "vendor applications or maintenance jobs manage statistics themselves. If nothing updates them on "

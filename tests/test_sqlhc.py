@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlhc.checks import DB_CHECKS, DB_PRIV_PROBE, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
 from sqlhc.redact import redact  # noqa: E402
 from sqlhc.summary import AREA_RANK, IMPACT, top_findings  # noqa: E402
-from sqlhc.runner import GuardError, collect, esc, findings_of, guard, md_table, render_markdown, rows_of  # noqa: E402
+from sqlhc.runner import GuardError, collect, esc, findings_of, guard, md_table, partial_reads, render_markdown, rows_of  # noqa: E402
 
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
           encoding="utf-8") as _f:
@@ -271,6 +271,87 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("Nothing in this run needs action", md)
         self.assertIn("assessment is INCOMPLETE", md)
         self.assertIn("1 database(s) were skipped and not checked", md)
+
+    def _clean(self):
+        data = self.fake()
+        for cid in ("S04", "S10"):
+            data["results"]["server"][cid] = {"rows": []}
+        data["results"]["db"]["Shop"]["D01"] = {"rows": []}
+        return data
+
+    def test_exec_summary_unreadable_stats_named_as_skipped(self):
+        data = self._clean()
+        data["results"]["db"]["Shop"]["D12"] = {"rows": [
+            ["statistics not readable by this login", "", "", "", "8", ""]]}
+        md, _, errors = render_markdown(data)
+        self.assertEqual(errors, [])
+        head = md.split("## Executive summary", 1)[1].split("## Summary", 1)[0]
+        self.assertIn("could not read some statistics, so those were skipped, not checked", head)
+        self.assertIn("D12 Shop: 8 skipped", head)
+        self.assertIn("Coverage of those checks is partial.", head)
+        self.assertNotIn("Nothing in this run needs action", md)
+
+    def test_exec_summary_unreadable_stats_only_is_incomplete(self):
+        # D12 is low severity; even if it were not a finding, the gap must block 'clean'.
+        data = self._clean()
+        data["results"]["db"]["Shop"]["D12"] = {"rows": [
+            ["statistics not readable by this login", "", "", "", "1", ""]]}
+        self.assertEqual(partial_reads(data), [("D12", "Shop", "1")])
+        md, _, _ = render_markdown(data)
+        self.assertNotIn("No findings. Nothing", md)
+
+    def test_partial_reads_ignores_other_rows_and_bad_counts(self):
+        data = self._clean()
+        data["results"]["db"]["Shop"]["D12"] = {"rows": [
+            ["AUTO_UPDATE_STATISTICS OFF", "", "", "", "", ""],
+            ["statistics not readable by this login", "", "", "", "\u00b9", ""],
+            ["stale", "dbo.T", "s1", "2026-01-01 00:00:00", "1000", "900"]]}
+        self.assertEqual(partial_reads(data), [("D12", "Shop", "?")])
+        md, _, _ = render_markdown(data)
+        self.assertIn("D12 Shop: ? skipped", md)
+
+    def test_partial_reads_escapes_db_name_and_lists_each_db(self):
+        data = self._with_db("<b>x</b>")
+        data["results"]["db"]["<b>x</b>"]["D12"] = {"rows": [
+            ["statistics not readable by this login", "", "", "", "3", ""]]}
+        md, _, _ = render_markdown(data)
+        head = md.split("## Executive summary", 1)[1].split("## Summary", 1)[0]
+        self.assertNotIn("<b>", head)
+        self.assertIn("3 skipped", head)
+        data["dbs"].append("Shop2")
+        db2 = {c["id"]: {"rows": []} for c in DB_CHECKS}
+        db2["D12"] = {"rows": [["statistics not readable by this login", "", "", "", "5", ""]]}
+        data["results"]["db"]["Shop2"] = db2
+        self.assertEqual([x[1:] for x in partial_reads(data)], [("<b>x</b>", "3"), ("Shop2", "5")])
+
+    def test_html_names_unreadable_stats_and_is_not_clean(self):
+        from sqlhc.html_report import render_html
+        data = self._with_db("<b>x</b>")
+        for cid in ("S04", "S10"):
+            data["results"]["server"][cid] = {"rows": []}
+        data["results"]["db"]["<b>x</b>"]["D01"] = {"rows": []}
+        data["results"]["db"]["<b>x</b>"]["D12"] = {"rows": [
+            ["statistics not readable by this login", "", "", "", "8", ""]]}
+        page, _, _ = render_html(data)
+        head = page.split("<h2>Executive summary</h2>", 1)[1].split("<h2>Summary</h2>", 1)[0]
+        self.assertIn("could not read some statistics, so those were skipped, not checked", head)
+        self.assertIn("D12 &lt;b&gt;x&lt;/b&gt;: 8 skipped", head)
+        self.assertIn("Coverage of those checks is partial.", head)
+        self.assertNotIn("<b>x</b>", page)
+        self.assertNotIn("Nothing in this run needs action", page)
+        clean = self._clean()
+        self.assertNotIn("could not read some statistics", render_html(clean)[0])
+        self.assertIn("Nothing in this run needs action", render_html(clean)[0])
+
+    def test_clean_run_has_no_partial_note(self):
+        md, _, _ = render_markdown(self._clean())
+        self.assertNotIn("could not read some statistics", md)
+        self.assertEqual(partial_reads(self._clean()), [])
+
+    def test_every_partial_marker_matches_compare(self):
+        from sqlhc.compare import PARTIAL_READ
+        marked = {c["id"]: c["partial_marker"] for c in DB_CHECKS if c.get("partial_marker")}
+        self.assertEqual(marked, {k: v["marker"] for k, v in PARTIAL_READ.items()})
 
     def test_exec_summary_backup_texts_do_not_quantify_loss(self):
         for cid in ("S02", "S03"):

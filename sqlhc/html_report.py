@@ -9,7 +9,7 @@ import html
 import re
 
 from .checks import DB_CHECKS, SERVER_CHECKS
-from .runner import errors_of, findings_of
+from .runner import errors_of, findings_of, partial_reads
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -109,6 +109,7 @@ def render_html(data, title="SQL Server Health Check"):
 
     P.append("<h2>Executive summary</h2>")
     top = top_findings(findings)
+    partial = partial_reads(data)
     if top:
         P.append(f"<p>Top {len(top)} category-prioritized findings (data loss before security, "
                  "then configuration, then speed):</p><ol>")
@@ -118,7 +119,7 @@ def render_html(data, title="SQL Server Health Check"):
             P.append(f"<li><b>{h(chk['title'])}</b> ({h(chk['area'])}, {h(chk['severity'])}, "
                      f"{h(scope)}): {h(IMPACT[chk['id']])}</li>")
         P.append("</ol>")
-    elif errors or data["skipped_dbs"]:
+    elif errors or data["skipped_dbs"] or partial:
         P.append("<p>No findings from the checks that completed, but the assessment is INCOMPLETE: "
                  "do not treat this as a clean result.</p>")
     else:
@@ -129,6 +130,10 @@ def render_html(data, title="SQL Server Health Check"):
     if data["skipped_dbs"]:
         P.append(f"<p>Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                  "so this summary may miss risks in them.</p>")
+    if partial:
+        where = "; ".join(f"{h(cid)} {h(db)}: {h(n)} skipped" for cid, db, n in partial)
+        P.append(f'<p class="note">Note: this login could not read some statistics, so those were skipped, '
+                 f"not checked, and may be stale ({where}). Coverage of those checks is partial.</p>")
 
     P.append("<h2>Summary</h2><div class=\"tiles\">")
     for s in ("high", "medium", "low"):

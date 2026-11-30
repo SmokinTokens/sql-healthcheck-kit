@@ -255,6 +255,25 @@ def findings_of(data):
     return out
 
 
+def partial_reads(data):
+    """(check id, database, skipped count) for each per-database check whose run could see
+    only part of the items, marked by the check's 'partial_marker' row (D12: statistics
+    this login may not view). The count sits in column 'partial_count_col'; a missing or
+    non-digit value is kept as '?' so the gap is still reported, never dropped."""
+    out = []
+    for db in data["dbs"]:
+        for chk in DB_CHECKS:
+            marker = chk.get("partial_marker")
+            if not marker:
+                continue
+            for r in data["results"]["db"][db][chk["id"]].get("rows", []):
+                if r and r[0] == marker:
+                    i = chk["partial_count_col"]
+                    n = r[i] if len(r) > i and re.fullmatch(r"[0-9]{1,9}", str(r[i])) else "?"
+                    out.append((chk["id"], db, n))
+    return out
+
+
 def errors_of(data):
     res = data["results"]
     errs = [(cid, r["error"]) for cid, r in res["server"].items() if "error" in r]
@@ -292,7 +311,8 @@ def render_markdown(data, title="SQL Server Health Check"):
         L.append(f"- Skipped {len(data['skipped_dbs'])} database(s) with unusual names.")
     L += ["", "## Executive summary", ""]
     top = top_findings(findings)
-    incomplete = bool(errors or data["skipped_dbs"])
+    partial = partial_reads(data)
+    incomplete = bool(errors or data["skipped_dbs"] or partial)
     if not top and incomplete:
         L.append("No findings from the checks that completed, but the assessment is INCOMPLETE: "
                  "do not treat this as a clean result.")
@@ -312,6 +332,10 @@ def render_markdown(data, title="SQL Server Health Check"):
     if data["skipped_dbs"]:
         L += ["", f"Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                   "so this summary may miss risks in them."]
+    if partial:
+        where = "; ".join(f"{cid} {esc(db)}: {n} skipped" for cid, db, n in partial)
+        L += ["", f"Note: this login could not read some statistics, so those were skipped, not "
+                  f"checked, and may be stale ({where}). Coverage of those checks is partial."]
     L += ["", "## Summary", "", f"**{counts['high']} high, {counts['medium']} medium, {counts['low']} low** findings.", ""]
     for chk, where, rows in findings:
         L.append(f"- **{chk['severity'].upper()}** {chk['id']} {chk['title']} - {esc(where)}: {len(rows)} item(s)")
