@@ -61,11 +61,15 @@ class S33CheckTests(unittest.TestCase):
     def test_advice_conservative_and_ordered(self):
         fix = S33["fix"]
         self.assertTrue(fix.startswith("Change nothing until the database's owner agrees."))
-        steps = ["First record the current owner", "leave it", "ALTER AUTHORIZATION ON DATABASE::<database> TO <login>",
+        steps = ["First record the current owner SID", "approved rollback plan", "leave it",
+                 "through a group login", "Before changing ownership, review",
+                 "cross-database ownership chaining", "test these paths with the proposed owner",
+                 "ALTER AUTHORIZATION ON DATABASE::<database> TO <login>",
                  "loses the dbo mapping", "then test", "Msg 15110", "do not drop that user"]
         pos = [fix.index(s) for s in steps]
         self.assertEqual(pos, sorted(pos))
         self.assertIn("change window", fix)
+        self.assertNotIn("cannot be set back", fix)  # too absolute: a group-login Windows owner exists
         self.assertIn("Do not use the deprecated sp_changedbowner", fix)
         self.assertIn("TRUSTWORTHY ON (S04)", fix)
         for bad in ("DROP USER", "DROP LOGIN", "DROP DATABASE", "sp_dropuser", "ALTER AUTHORIZATION ON SCHEMA",

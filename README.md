@@ -211,7 +211,12 @@ login as a database owner on the
 [ALTER AUTHORIZATION](https://learn.microsoft.com/sql/t-sql/statements/alter-authorization-transact-sql)
 page. Database snapshots are skipped. A listed owner may be intended (a dedicated owner login),
 so the advice starts with the database owner's agreement and records the current `owner_sid`
-first. The fix is `ALTER AUTHORIZATION ON DATABASE::<database> TO <login>` in a change window;
+and a rollback plan first. A Windows owner may authenticate through a group login, so `no
+login` does not prove the owner account is gone. Changing the owner can change what
+`EXECUTE AS OWNER`/`dbo` code may do, and can enable or break cross-database ownership
+chaining, so review those together with
+[TRUSTWORTHY](https://learn.microsoft.com/sql/relational-databases/security/trustworthy-database-property)
+and test with the proposed owner before production. The fix is `ALTER AUTHORIZATION ON DATABASE::<database> TO <login>` in a change window;
 the old owner loses its `dbo` mapping, and if the new owner already has a user in the database
 the change fails with Msg 15110. The advice never drops that user to make the change work.
 `TRUSTWORTHY` is reported by S04.

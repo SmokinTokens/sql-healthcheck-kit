@@ -296,12 +296,17 @@ WHERE d.database_id > 4 AND d.source_database_id IS NULL
   AND (sp.sid IS NULL OR (sp.principal_id <> 1 AND sp.is_disabled = 0))
 ORDER BY d.name""",
         "cols": ["database", "owner", "owner_type", "issue"], "severity": "low",
-        "fix": "Change nothing until the database's owner agrees. First record the current owner "
-               "(sys.databases.owner_sid): an owner that has no login cannot be set back later. If a "
-               "listed login owns the database by design (for example a dedicated owner login), leave it. "
-               "'Owner has no login' often follows a restore or attach from another server, or a removed "
-               "account; code that runs as the owner (EXECUTE AS OWNER, or as dbo) can then fail. To change "
-               "the owner, pick the login your standard names (sa, or a dedicated login that is disabled), "
+        "fix": "Change nothing until the database's owner agrees. First record the current owner SID "
+               "(sys.databases.owner_sid) and an approved rollback plan: restoring the original owner may "
+               "require re-establishing its login. If a listed login owns the database by design (for "
+               "example a dedicated owner login), leave it. 'Owner has no login' often follows a restore or "
+               "attach from another server, or a removed account; a Windows owner may also authenticate "
+               "through a group login with no matching individual login. Code that runs as the owner "
+               "(EXECUTE AS OWNER, or as dbo) can fail in either case. Before changing ownership, review "
+               "EXECUTE AS OWNER/dbo modules, cross-database ownership chaining and TRUSTWORTHY together: "
+               "changing the owner can change impersonated privileges and enable or break cross-database "
+               "access, so test these paths with the proposed owner before production. To change the "
+               "owner, pick the login your standard names (sa, or a dedicated login that is disabled), "
                "then in a change window run ALTER AUTHORIZATION ON DATABASE::<database> TO <login>. The new "
                "owner becomes dbo with full control of the database, and the old owner loses the dbo "
                "mapping, so first check whether an application or job relied on it and give that login the "
