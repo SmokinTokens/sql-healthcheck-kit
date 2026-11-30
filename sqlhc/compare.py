@@ -63,6 +63,8 @@ KEY_COLS = {
     "S31": ["volume"],
     # S34: one row per setting name; values and the note are details.
     "S34": ["setting"],
+    # S33: one row per database; a new owner or issue is a changed detail.
+    "S33": ["database"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
