@@ -94,7 +94,8 @@ so this is what a finding looks like (illustrative values, not lab output):
 |---|---|---|---|---|---|---|
 | Sales | Sales_log | LOG | 12 | 0.4 | 48210 | 27.3 |
 
-S34 reads `sys.configurations` (any login can read it) and lists surface-area features that
+S34 reads `sys.configurations` (public role; on SQL Server 2022 and later it needs
+`VIEW SERVER PERFORMANCE STATE`, which `VIEW SERVER STATE` in `sql/grant-reader.sql` covers) and lists surface-area features that
 are on, or configured on and waiting for `RECONFIGURE`:
 [xp_cmdshell](https://learn.microsoft.com/sql/database-engine/configure-windows/xp-cmdshell-server-configuration-option),
 [Ole Automation Procedures](https://learn.microsoft.com/sql/database-engine/configure-windows/ole-automation-procedures-server-configuration-option),

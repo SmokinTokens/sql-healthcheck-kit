@@ -59,6 +59,10 @@ class S34CheckTests(unittest.TestCase):
     def test_reads_only_sys_configurations(self):
         sql = S34["sql"]
         self.assertEqual(set(re.findall(r"\bsys\.(\w+)", sql)), {"configurations"})
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = re.sub(r"\s+", " ", f.read())
+        self.assertIn("on SQL Server 2022 and later it needs `VIEW SERVER PERFORMANCE STATE`", readme)
+        self.assertNotIn("any login can read it", readme)
         self.assertNotRegex(sql, r"SELECT\s+\*")
         self.assertNotRegex(sql, r"\bmsdb\b|\bdm_")
 
@@ -100,7 +104,8 @@ class S34CheckTests(unittest.TestCase):
         self.assertEqual(run({"clr enabled": 1}), [])  # strict security on: not listed
         rows = run({"clr enabled": 1, "clr strict security": 0})
         self.assertEqual(rows, [["clr enabled", "1", "1", "on",
-                                 "setting allows user CLR assemblies with clr strict security off"]])
+                                 "setting allows user CLR assemblies with clr strict security off; "
+                                 "state covers both settings"]])
         rows = run({"clr enabled": 1}, drop=("clr strict security",))  # before SQL Server 2017
         self.assertEqual(len(rows), 1)
         self.assertIn("before SQL Server 2017", rows[0][4])
@@ -115,6 +120,31 @@ class S34CheckTests(unittest.TestCase):
             self.assertEqual(rows[0][:4], [name, "0", "1", "off until RECONFIGURE (configured on)"], name)
             rows = run(dict(base, **{name: 1}), pending={name: 0})  # turned off, not yet applied
             self.assertEqual(rows[0][:4], [name, "1", "0", "on until RECONFIGURE (configured off)"], name)
+
+    def test_clr_pending_strict_security_change_is_judged_per_side(self):
+        # CLR on now with strict security on now, but strict security configured off:
+        # RECONFIGURE would open the risk, so the row shows as pending.
+        rows = run({"clr enabled": 1}, pending={"clr strict security": 0})
+        self.assertEqual(rows[0][:4], ["clr enabled", "1", "1", "off until RECONFIGURE (configured on)"])
+        # CLR off now / configured on, strict security off now / configured on:
+        # RECONFIGURE turns both on, so no risk on either side and no row.
+        self.assertEqual(run({"clr strict security": 0},
+                             pending={"clr enabled": 1, "clr strict security": 1}), [])
+        # CLR on with strict security off now, strict security configured on: risk ends at RECONFIGURE.
+        rows = run({"clr enabled": 1, "clr strict security": 0}, pending={"clr strict security": 1})
+        self.assertEqual(rows[0][:4], ["clr enabled", "1", "1", "on until RECONFIGURE (configured off)"])
+        # Both risky on both sides.
+        rows = run({"clr enabled": 1, "clr strict security": 0})
+        self.assertEqual(rows[0][3], "on")
+        # Before SQL Server 2017 (no strict security row), CLR pending on is listed as pending.
+        rows = run(pending={"clr enabled": 1}, drop=("clr strict security",))
+        self.assertEqual(rows[0][:4], ["clr enabled", "0", "1", "off until RECONFIGURE (configured on)"])
+
+    def test_every_value_cast_from_sql_variant(self):
+        # sys.configurations value/value_in_use are sql_variant: every use must be CAST (Msg 257).
+        sql = S34["sql"]
+        bare = re.findall(r"(?<!CAST\()\b[cs]\.value(?:_in_use)?\b(?! AS)", sql)
+        self.assertEqual(bare, [])
 
     def test_unrelated_settings_and_case_ignored(self):
         self.assertEqual(run({"show advanced options": 1}), [])
