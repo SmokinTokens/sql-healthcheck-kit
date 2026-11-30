@@ -466,17 +466,20 @@ ORDER BY j.name""",
         # https://learn.microsoft.com/sql/database-engine/configure-windows/clr-enabled-server-configuration-option
         # https://learn.microsoft.com/sql/database-engine/configure-windows/clr-strict-security
         # https://learn.microsoft.com/sql/database-engine/configure-windows/remote-admin-connections-server-configuration-option
-        "id": "S34", "title": "Surface-area features turned on (xp_cmdshell, OLE Automation, CLR, ad hoc queries)",
+        "id": "S34", "title": "Surface-area features on or configured on (xp_cmdshell, OLE Automation, CLR, ad hoc queries, remote DAC)",
         "area": "Security",
         "sql": """SELECT c.name, CAST(c.value_in_use AS varchar(20)), CAST(c.value AS varchar(20)),
+ CASE WHEN CAST(c.value_in_use AS int) = 1 AND CAST(c.value AS int) = 1 THEN 'on'
+      WHEN CAST(c.value_in_use AS int) = 1 THEN 'on until RECONFIGURE (configured off)'
+      ELSE 'off until RECONFIGURE (configured on)' END,
  CASE c.name
-  WHEN 'xp_cmdshell' THEN 'runs operating-system commands as the SQL Server service account'
-  WHEN 'Ole Automation Procedures' THEN 'lets T-SQL create OLE/COM objects (sp_OACreate) inside the SQL Server process'
-  WHEN 'Ad Hoc Distributed Queries' THEN 'lets any login reach installed OLE DB providers through OPENROWSET/OPENDATASOURCE'
+  WHEN 'xp_cmdshell' THEN 'setting allows xp_cmdshell operating-system commands for callers with permission (sysadmin as the service account, others only through the xp_cmdshell proxy credential)'
+  WHEN 'Ole Automation Procedures' THEN 'setting allows callers with permission to create OLE/COM objects (sp_OACreate) inside the SQL Server process'
+  WHEN 'Ad Hoc Distributed Queries' THEN 'setting allows ad hoc OPENROWSET/OPENDATASOURCE names, so any authenticated login can use providers that permit ad hoc access'
   WHEN 'clr enabled' THEN CASE WHEN s.value_in_use IS NULL
-   THEN 'user CLR assemblies can run; clr strict security does not exist on this version (before SQL Server 2017)'
-   ELSE 'user CLR assemblies can run with clr strict security off' END
-  WHEN 'remote admin connections' THEN 'dedicated admin connection (DAC) accepts clients from other machines; often set on purpose'
+   THEN 'setting allows user CLR assemblies; clr strict security does not exist on this version (before SQL Server 2017)'
+   ELSE 'setting allows user CLR assemblies with clr strict security off' END
+  WHEN 'remote admin connections' THEN 'setting allows the dedicated admin connection (DAC, sysadmin only) from other machines; often set on purpose; Express also needs trace flag 7806 for the DAC'
  END
 FROM sys.configurations c
 LEFT JOIN sys.configurations s ON s.name = 'clr strict security'
@@ -484,16 +487,18 @@ WHERE (CAST(c.value_in_use AS int) = 1 OR CAST(c.value AS int) = 1)
   AND (c.name IN ('xp_cmdshell', 'Ole Automation Procedures', 'Ad Hoc Distributed Queries', 'remote admin connections')
        OR (c.name = 'clr enabled' AND (s.value_in_use IS NULL OR CAST(s.value_in_use AS int) = 0)))
 ORDER BY c.name""",
-        "cols": ["setting", "value_in_use", "configured", "note"], "severity": "medium",
+        "cols": ["setting", "value_in_use", "configured", "state", "note"], "severity": "medium",
         "fix": "Do not turn a feature off before you know who uses it: Agent jobs, procedures and "
                "applications may call xp_cmdshell, sp_OA procedures or OPENROWSET and will fail once it "
                "is off. Search for those calls and ask the owners, then change the setting with "
                "sp_configure and RECONFIGURE in an approved, tested change. Microsoft advises leaving "
                "xp_cmdshell off and, if a legacy task needs it, turning it on only for that task. For "
-               "CLR, list the assemblies (sys.assemblies) first: turning clr enabled off unloads every "
-               "user assembly at once, and turning clr strict security on can stop unsigned assemblies "
-               "from loading, so sign them with a certificate or asymmetric key (or add them with "
-               "sys.sp_add_trusted_assembly) before the change. remote admin connections is often on "
+               "CLR, list the user assemblies in each database (sys.assemblies) first: turning clr "
+               "enabled off unloads every user assembly at once, and turning clr strict security on "
+               "stops assemblies that are not signed or trusted from loading. Before that change, sign "
+               "each one with a certificate or asymmetric key that has a matching login granted UNSAFE "
+               "ASSEMBLY in master, or (SQL Server 2017 and later) add the approved assembly's SHA2-512 "
+               "hash with sys.sp_add_trusted_assembly, then test the workload. remote admin connections is often on "
                "by design so a DBA can reach a hung server; if so, keep it and limit who can reach "
                "the DAC port with a firewall. A configured value that differs from the value in use "
                "is waiting for RECONFIGURE. This check reads settings only; it does not show whether "

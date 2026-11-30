@@ -53,7 +53,7 @@ class S34CheckTests(unittest.TestCase):
         self.assertEqual(S34["severity"], "medium")
         self.assertEqual(S34["area"], "Security")
         self.assertIn(S34["area"], AREA_RANK)
-        self.assertEqual(S34["cols"], ["setting", "value_in_use", "configured", "note"])
+        self.assertEqual(S34["cols"], ["setting", "value_in_use", "configured", "state", "note"])
         self.assertNotIn("S34", [c["id"] for c in DB_CHECKS])
 
     def test_reads_only_sys_configurations(self):
@@ -79,25 +79,42 @@ class S34CheckTests(unittest.TestCase):
                              ("remote admin connections", "often set on purpose")):
             rows = run({name: 1})
             self.assertEqual(len(rows), 1, name)
-            self.assertEqual(rows[0][:3], [name, "1", "1"])
-            self.assertIn(phrase, rows[0][3])
+            self.assertEqual(rows[0][:4], [name, "1", "1", "on"])
+            self.assertIn(phrase, rows[0][4])
+            # Notes describe what the setting allows, never a capability already in use.
+            self.assertTrue(rows[0][4].startswith("setting allows "), name)
+
+    def test_notes_do_not_overclaim(self):
+        rows = run({"xp_cmdshell": 1, "remote admin connections": 1})
+        notes = {r[0]: r[4] for r in rows}
+        # xp_cmdshell identity depends on the caller: proxy credential for non-sysadmins.
+        self.assertIn("xp_cmdshell proxy credential", notes["xp_cmdshell"])
+        self.assertNotIn("runs operating-system commands as the SQL Server service account",
+                         notes["xp_cmdshell"])
+        # DAC: sysadmin only, and Express needs trace flag 7806; no listener claim.
+        self.assertIn("sysadmin only", notes["remote admin connections"])
+        self.assertIn("trace flag 7806", notes["remote admin connections"])
+        self.assertNotIn("accepts clients", notes["remote admin connections"])
 
     def test_clr_only_when_strict_security_off_or_absent(self):
         self.assertEqual(run({"clr enabled": 1}), [])  # strict security on: not listed
         rows = run({"clr enabled": 1, "clr strict security": 0})
-        self.assertEqual(rows, [["clr enabled", "1", "1",
-                                 "user CLR assemblies can run with clr strict security off"]])
+        self.assertEqual(rows, [["clr enabled", "1", "1", "on",
+                                 "setting allows user CLR assemblies with clr strict security off"]])
         rows = run({"clr enabled": 1}, drop=("clr strict security",))  # before SQL Server 2017
         self.assertEqual(len(rows), 1)
-        self.assertIn("before SQL Server 2017", rows[0][3])
+        self.assertIn("before SQL Server 2017", rows[0][4])
         # strict security off alone (CLR disabled) is no finding: nothing can load.
         self.assertEqual(run({"clr strict security": 0}), [])
 
-    def test_pending_reconfigure_is_listed(self):
-        rows = run(pending={"xp_cmdshell": 1})
-        self.assertEqual(rows[0][:3], ["xp_cmdshell", "0", "1"])
-        rows = run({"xp_cmdshell": 1}, pending={"xp_cmdshell": 0})  # turned off, not yet applied
-        self.assertEqual(rows[0][:3], ["xp_cmdshell", "1", "0"])
+    def test_pending_reconfigure_is_listed_for_every_feature(self):
+        for name in ("xp_cmdshell", "Ole Automation Procedures", "Ad Hoc Distributed Queries",
+                     "remote admin connections", "clr enabled"):
+            base = {"clr strict security": 0} if name == "clr enabled" else {}
+            rows = run(base, pending={name: 1})
+            self.assertEqual(rows[0][:4], [name, "0", "1", "off until RECONFIGURE (configured on)"], name)
+            rows = run(dict(base, **{name: 1}), pending={name: 0})  # turned off, not yet applied
+            self.assertEqual(rows[0][:4], [name, "1", "0", "on until RECONFIGURE (configured off)"], name)
 
     def test_unrelated_settings_and_case_ignored(self):
         self.assertEqual(run({"show advanced options": 1}), [])
@@ -115,13 +132,19 @@ class S34CheckTests(unittest.TestCase):
         first = fix.split(".")[0]
         self.assertIn("Do not turn a feature off before you know who uses it", first)
         for phrase in ("ask the owners", "approved, tested change", "turning it on only for that task",
-                       "list the assemblies (sys.assemblies) first", "unloads every user assembly",
-                       "sign them with a certificate or asymmetric key", "keep it and limit who can reach",
+                       "list the user assemblies in each database (sys.assemblies) first",
+                       "unloads every user assembly",
+                       "sign each one with a certificate or asymmetric key that has a matching login "
+                       "granted UNSAFE ASSEMBLY in master",
+                       "(SQL Server 2017 and later) add the approved assembly's SHA2-512 hash with "
+                       "sys.sp_add_trusted_assembly", "then test the workload",
+                       "keep it and limit who can reach",
                        "waiting for RECONFIGURE", "does not show whether a feature is in use"):
             self.assertIn(phrase, fix)
-        # Order: find callers before changing; inventory assemblies before CLR change.
+        # Order: find callers before changing; inventory assemblies before signing/trusting.
         self.assertLess(fix.index("ask the owners"), fix.index("sp_configure and RECONFIGURE"))
-        self.assertLess(fix.index("list the assemblies"), fix.index("before the change"))
+        self.assertLess(fix.index("list the user assemblies"), fix.index("Before that change"))
+        self.assertLess(fix.index("Before that change"), fix.index("UNSAFE ASSEMBLY"))
         for bad in ("DROP ASSEMBLY", "drop the assembly", "immediately disable", "restart"):
             self.assertNotIn(bad.lower(), fix.lower())
 
@@ -131,6 +154,11 @@ class S34CheckTests(unittest.TestCase):
         self.assertLessEqual(len(text), 220)
         self.assertIn("before changing anything", text)
         self.assertNotIn("compromised", text)
+        # True for any single-row result, DAC-only or pending-only included.
+        self.assertIn("allow, now or after RECONFIGURE,", text)
+        self.assertIn("remote admin connections", text)
+        for over in ("let SQL code reach", "misused login", "can run"):
+            self.assertNotIn(over, text)
 
     def test_compare_key_and_not_capped(self):
         self.assertEqual(KEY_COLS["S34"], ["setting"])
@@ -143,8 +171,8 @@ class S34CheckTests(unittest.TestCase):
                     "secs": 1, "dbs": [], "skipped_dbs": [], "results": {"server": server, "db": {}},
                     "full_query_text": False}
 
-        on = ["xp_cmdshell", "1", "1", "runs operating-system commands as the SQL Server service account"]
-        pend = ["xp_cmdshell", "1", "0", on[3]]
+        on = run({"xp_cmdshell": 1})[0]
+        pend = run({"xp_cmdshell": 1}, pending={"xp_cmdshell": 0})[0]
         items = [x for x in compare(res([on]), res([]))["items"] if x["check"] == "S34"]
         self.assertEqual([x["status"] for x in items], ["fixed"])  # a live setting, not history
         items = [x for x in compare(res([on]), res([pend]))["items"] if x["check"] == "S34"]

@@ -60,7 +60,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S24 | SQL Agent jobs with a failed run in the last 7 days (top 20) | medium |
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
-| S34 | Surface-area features on: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
+| S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -103,7 +103,10 @@ are on, or configured on and waiting for `RECONFIGURE`:
 when [clr strict security](https://learn.microsoft.com/sql/database-engine/configure-windows/clr-strict-security)
 is off (or does not exist, before SQL Server 2017), and
 [remote admin connections](https://learn.microsoft.com/sql/database-engine/configure-windows/remote-admin-connections-server-configuration-option),
-which is often on by design. It shows settings only, not whether anything uses them, so
+which is often on by design (the DAC is for sysadmins only). A `state` column says whether
+each row is on now or only after `RECONFIGURE`. It shows settings only, not whether anything
+uses them or who may call them (`xp_cmdshell` runs as the service account for sysadmins and
+through the proxy credential for others), so
 find the callers and ask their owners before turning a feature off. S34 has offline tests
 only so far; the sample report shows it as not run until the lab sample is regenerated.
 
