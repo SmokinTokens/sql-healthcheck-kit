@@ -105,7 +105,8 @@ when [clr strict security](https://learn.microsoft.com/sql/database-engine/confi
 is off (or does not exist, before SQL Server 2017), and
 [remote admin connections](https://learn.microsoft.com/sql/database-engine/configure-windows/remote-admin-connections-server-configuration-option),
 which is often on by design (the DAC is for sysadmins only). A `state` column says whether
-each row is on now or only after `RECONFIGURE`. It shows settings only, not whether anything
+each row is on now or only after `RECONFIGURE`; the `clr enabled` note also shows
+`clr strict security` value_in_use and configured, and says when they differ. It shows settings only, not whether anything
 uses them or who may call them (`xp_cmdshell` runs as the service account for sysadmins and
 through the proxy credential for others), so
 find the callers and ask their owners before turning a feature off. S34 has offline tests

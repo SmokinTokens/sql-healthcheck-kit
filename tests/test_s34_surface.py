@@ -104,8 +104,9 @@ class S34CheckTests(unittest.TestCase):
         self.assertEqual(run({"clr enabled": 1}), [])  # strict security on: not listed
         rows = run({"clr enabled": 1, "clr strict security": 0})
         self.assertEqual(rows, [["clr enabled", "1", "1", "on",
-                                 "setting allows user CLR assemblies with clr strict security off; "
-                                 "state covers both settings"]])
+                                 "setting allows user CLR assemblies when clr strict security is off; "
+                                 "state covers both settings; "
+                                 "clr strict security value_in_use 0, configured 0"]])
         rows = run({"clr enabled": 1}, drop=("clr strict security",))  # before SQL Server 2017
         self.assertEqual(len(rows), 1)
         self.assertIn("before SQL Server 2017", rows[0][4])
@@ -139,6 +140,30 @@ class S34CheckTests(unittest.TestCase):
         # Before SQL Server 2017 (no strict security row), CLR pending on is listed as pending.
         rows = run(pending={"clr enabled": 1}, drop=("clr strict security",))
         self.assertEqual(rows[0][:4], ["clr enabled", "0", "1", "off until RECONFIGURE (configured on)"])
+
+    def test_clr_row_shows_strict_security_values_and_flags_differ(self):
+        differ = " (differs: clr strict security waits for RECONFIGURE)"
+        # Only strict security pending (configured off, in use on): clr enabled values are
+        # 1/1, so the note must carry the strict-security pair that explains the state.
+        rows = run({"clr enabled": 1}, pending={"clr strict security": 0})
+        self.assertEqual(rows[0][:4], ["clr enabled", "1", "1", "off until RECONFIGURE (configured on)"])
+        self.assertTrue(rows[0][4].endswith("clr strict security value_in_use 1, configured 0" + differ))
+        # Other direction: strict security off in use, configured on.
+        rows = run({"clr enabled": 1, "clr strict security": 0}, pending={"clr strict security": 1})
+        self.assertEqual(rows[0][:4], ["clr enabled", "1", "1", "on until RECONFIGURE (configured off)"])
+        self.assertTrue(rows[0][4].endswith("clr strict security value_in_use 0, configured 1" + differ))
+        # Strict security same on both sides: values shown, no differ flag.
+        rows = run({"clr enabled": 1, "clr strict security": 0}, pending={"clr enabled": 0})
+        self.assertEqual(rows[0][:4], ["clr enabled", "1", "0", "on until RECONFIGURE (configured off)"])
+        self.assertTrue(rows[0][4].endswith("clr strict security value_in_use 0, configured 0"))
+        self.assertNotIn("differs", rows[0][4])
+        # Before SQL Server 2017 there is no strict-security pair to show.
+        rows = run({"clr enabled": 1}, drop=("clr strict security",))
+        self.assertNotIn("value_in_use", rows[0][4])
+        # Non-CLR rows never carry the strict-security pair.
+        rows = run({"xp_cmdshell": 1}, pending={"clr strict security": 0})
+        self.assertEqual([r[0] for r in rows], ["xp_cmdshell"])
+        self.assertNotIn("clr strict security", rows[0][4])
 
     def test_every_value_cast_from_sql_variant(self):
         # sys.configurations value/value_in_use are sql_variant: every use must be CAST (Msg 257).

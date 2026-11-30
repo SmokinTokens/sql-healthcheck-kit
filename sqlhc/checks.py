@@ -481,7 +481,9 @@ ORDER BY j.name""",
   WHEN 'Ad Hoc Distributed Queries' THEN 'setting allows ad hoc OPENROWSET/OPENDATASOURCE names, so any authenticated login can use providers that permit ad hoc access'
   WHEN 'clr enabled' THEN CASE WHEN x.strict_in_use IS NULL
    THEN 'setting allows user CLR assemblies; clr strict security does not exist on this version (before SQL Server 2017)'
-   ELSE 'setting allows user CLR assemblies with clr strict security off; state covers both settings' END
+   ELSE CONCAT('setting allows user CLR assemblies when clr strict security is off; state covers both settings; ',
+    'clr strict security value_in_use ', x.strict_in_use, ', configured ', x.strict_cfg,
+    CASE WHEN x.strict_in_use <> x.strict_cfg THEN ' (differs: clr strict security waits for RECONFIGURE)' ELSE '' END) END
   WHEN 'remote admin connections' THEN 'setting allows the dedicated admin connection (DAC, sysadmin only) from other machines; often set on purpose; Express also needs trace flag 7806 for the DAC'
  END
 FROM (
