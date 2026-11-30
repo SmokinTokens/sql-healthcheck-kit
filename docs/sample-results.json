@@ -354,6 +354,9 @@
    },
    "S25": {
     "rows": []
+   },
+   "S34": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

@@ -55,6 +55,8 @@ KEY_COLS = {
     "S26": ["database"], "S27": ["database"],
     # S29: one row per certificate name (unique in master); counts and dates are details.
     "S29": ["certificate"],
+    # S34: one row per setting name; values and the note are details.
+    "S34": ["setting"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
