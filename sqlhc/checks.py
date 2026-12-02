@@ -604,7 +604,11 @@ WHERE sp.sid IS NULL AND dp.authentication_type_desc = 'INSTANCE'
 ORDER BY dp.name""",
         "cols": ["user", "type"], "severity": "low",
         "fix": "For each user, map it to the right login with ALTER USER <user> WITH LOGIN = <login>. "
-               "If nobody needs it and it owns no schema, drop the user. If it owns a schema, leave it in "
+               "Check schemas and all other owned securables (including roles, certificates and keys), "
+               "permissions for which the user is the grantor, and EXECUTE AS use before considering a drop. "
+               "If any exist, or you cannot verify these dependencies and application use, leave the user unchanged. "
+               "Only if nobody needs it, it owns no schema or other securable, and none of those dependencies "
+               "exist may you drop the user as a separately approved, tested change. If it owns a schema, leave it in "
                "place: do not change the owner or drop anything as part of this cleanup. Changing a schema "
                "owner drops every permission on the schema itself and on objects in it that have no explicit "
                "owner (grants, denies and grant options), so treat it as a separate, tested change that "
@@ -650,7 +654,7 @@ HAVING COUNT(li.vlf_sequence_number) > 1000""",
                "a tiny or percent growth, so it does not come back. Check the VLF count again after.",
     },
     {
-        # sys.databases.log_reuse_wait_desc: why log space cannot be reused right now.
+        # sys.databases.log_reuse_wait_desc: reason recorded at the last checkpoint.
         # NOTHING and CHECKPOINT are routine; any other value (LOG_BACKUP, ACTIVE_TRANSACTION,
         # REPLICATION, AVAILABILITY_REPLICA, ...) can make the log grow until it is full
         # (error 9002). It is a point-in-time value: a short ACTIVE_TRANSACTION can be normal.

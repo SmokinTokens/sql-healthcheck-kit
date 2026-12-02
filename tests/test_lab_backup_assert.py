@@ -49,15 +49,15 @@ class AssertBackupQualityTests(unittest.TestCase):
         s26 = GOOD["S26"]["rows"]
         bad = [
             dict(GOOD, S26={"rows": [s26[1]]}),                                  # missed plain DemoShop
-            dict(GOOD, S26={"rows": [["DemoShop", "2026-11-25 01:50:00", "no CHECKSUM; copy-only fulls only; "], s26[1]]}),
+            dict(GOOD, S26={"rows": [["DemoShop", "2026-11-25 01:50:00", "no CHECKSUM; copy-only fulls only; "]] + s26[1:]}),
             dict(GOOD, S26={"rows": s26 + [["master", "2026-11-25 01:50:00", "no CHECKSUM; "]]}),  # CHECKSUM control
             dict(GOOD, S26={"rows": [s26[0]]}),                                  # missed copy-only msdb
-            dict(GOOD, S26={"rows": [s26[0], ["msdb", "2026-11-25 01:50:01", "no CHECKSUM; copy-only fulls only; "]]}),
+            dict(GOOD, S26={"rows": [s26[0], ["msdb", "2026-11-25 01:50:01", "no CHECKSUM; copy-only fulls only; "]] + s26[2:]}),
             dict(GOOD, S26={"rows": s26 + [["model", "2026-11-25 01:50:00", "no CHECKSUM; "]]}),
             dict(GOOD, S27={"rows": GOOD["S27"]["rows"][:2]}),
             dict(GOOD, S27={"rows": GOOD["S27"]["rows"] + [["model", "2026-11-25 01:50:00"]]}),
             # Review r1 false accepts:
-            dict(GOOD, S26={"rows": [s26[0], ["msdb", "2026-11-25 01:50:01", "DAMAGED (taken despite errors); copy-only fulls only; "]]}),
+            dict(GOOD, S26={"rows": [s26[0], ["msdb", "2026-11-25 01:50:01", "DAMAGED (taken despite errors); copy-only fulls only; "]] + s26[2:]}),
             dict(GOOD, S26={"rows": [["DemoShop", "2026-11-25 01:50:00", "no CHECKSUM; copy-only fulls only; "]] + s26}),
             dict(GOOD, S26={"rows": s26 + [["tempdb", "2026-11-25 01:50:00", "no CHECKSUM; "]]}),
             dict(GOOD, S27={"rows": GOOD["S27"]["rows"] + [GOOD["S27"]["rows"][0]]}),

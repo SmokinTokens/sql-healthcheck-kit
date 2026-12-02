@@ -40,7 +40,9 @@ class AdviceSafetyTests(unittest.TestCase):
         self.assertIn("do not prove an index is unnecessary", fix)
         self.assertIn("resets", fix)
         d01 = next(c for c in DB_CHECKS if c["id"] == "D01")["fix"]
-        for phrase in ("table owner", "intentional", "maintenance window", "blocks access"):
+        for phrase in ("table owner", "intentional", "maintenance window", "blocks access",
+                       "real workload", "disk and log space", "rewrites the table",
+                       "rebuilds every nonclustered index"):
             self.assertIn(phrase, d01)
 
     def test_suspect_page_advice_distinguishes_record_from_read_error_proof(self):
@@ -1210,6 +1212,20 @@ class OrphanCheckSafetyTests(unittest.TestCase):
     def test_d07_skips_builtin_principals(self):
         chk = next(c for c in DB_CHECKS if c["id"] == "D07")
         self.assertIn("principal_id > 4", chk["sql"])
+
+    def test_d07_drop_requires_full_dependency_review(self):
+        fix = next(c for c in DB_CHECKS if c["id"] == "D07")["fix"].lower()
+        for phrase in ("other owned securables", "roles", "certificates", "keys",
+                       "grantor", "execute as", "leave the user unchanged",
+                       "cannot verify", "before considering a drop"):
+            self.assertIn(phrase, fix)
+        self.assertLess(fix.index("execute as"), fix.index("before considering a drop"))
+        self.assertLess(fix.index("leave the user unchanged"), fix.index("drop the user"))
+
+    def test_d10_docs_allow_full_without_first_full_backup(self):
+        self.assertIn("reason recorded at the last checkpoint", README)
+        self.assertIn("no full backup yet reuses log like SIMPLE", README)
+        self.assertIn("D10 and S03 need not coincide", README)
 
     def test_d07_fix_never_drops_objects(self):
         chk = next(c for c in DB_CHECKS if c["id"] == "D07")

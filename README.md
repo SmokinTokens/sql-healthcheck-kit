@@ -211,8 +211,12 @@ Contained users and users without a login are not orphans and are skipped. Built
 before changing anything. Windows users
 are skipped too, as in Microsoft's query: they can still connect through a Windows group
 login. Fix with `ALTER USER ... WITH LOGIN`, not the deprecated `sp_change_users_login`.
-Drop an unused user only if it owns no schema. If it owns one, leave it: changing a schema
-owner drops every permission on the schema and on objects in it without an explicit owner,
+D07 detects orphan candidates, not whether they are safe to remove. Before considering a drop,
+check schemas and all other owned securables (including roles, certificates and keys), permissions
+for which the user is the grantor, and `EXECUTE AS` use. If any exist, or you cannot verify these
+dependencies and application use, leave the user unchanged. Only drop a verified unused user
+with no ownership or dependencies as a separately approved, tested change. If it owns a schema,
+leave it in place: changing a schema owner drops every permission on the schema and on objects in it without an explicit owner,
 including denies and grant options
 ([ALTER AUTHORIZATION](https://learn.microsoft.com/sql/t-sql/statements/alter-authorization-transact-sql#remarks)).
 Treat that as a separate, tested change: record the permissions from `sys.database_permissions`,
@@ -232,8 +236,11 @@ at 10,000 VLFs (2012 and later), so 1,000 is this kit's earlier warning, not a M
 D10 reads `log_reuse_wait_desc` from `sys.databases` and flags any value other than
 `NOTHING` or `CHECKPOINT`, which Microsoft describes as routine
 ([Factors that can delay log truncation](https://learn.microsoft.com/sql/relational-databases/logs/the-transaction-log-sql-server#factors-that-can-delay-log-truncation)).
-It is a snapshot: a short `ACTIVE_TRANSACTION` or `LOG_SCAN` can be normal, so run it again
-before acting. A FULL-recovery database without log backups shows `LOG_BACKUP` here and in S03.
+It is the reason recorded at the last checkpoint, not current pressure: a short
+`ACTIVE_TRANSACTION` or `LOG_SCAN` can be normal, so run it again before acting.
+A FULL-recovery database with no full backup yet reuses log like SIMPLE;
+D10 and S03 need not coincide. After the first data backup starts the log-backup chain,
+missing log backups can cause `LOG_BACKUP`, but S03 only checks retained log-backup history.
 D11 reads [`sys.database_query_store_options`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-database-query-store-options-transact-sql)
 in each user database (SQL Server 2016 and later; `VIEW DATABASE STATE` up to 2019,
 `VIEW DATABASE PERFORMANCE STATE` from 2022; the reader's `VIEW SERVER STATE` covers both).
