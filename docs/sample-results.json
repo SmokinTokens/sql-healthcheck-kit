@@ -546,6 +546,9 @@
       "ONLINE but SINGLE_USER: one connection at a time; confirm maintenance is over"
      ]
     ]
+   },
+   "S42": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
