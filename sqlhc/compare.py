@@ -79,6 +79,9 @@ KEY_COLS = {
     # S38: one row per tempdb data file (logical name); sizes, growth and issues are
     # details, so a regrown file is changed, not fixed plus new.
     "S38": ["file"],
+    # S39: at most one row (the instance's memory model); model, cap and note are
+    # details, so CONVENTIONAL -> LOCK_PAGES without a cap is changed, not fixed plus new.
+    "S39": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

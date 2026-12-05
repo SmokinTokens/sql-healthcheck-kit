@@ -510,6 +510,9 @@
       "sizes differ; growth settings differ (increment or max size); percent growth;"
      ]
     ]
+   },
+   "S39": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
