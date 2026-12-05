@@ -189,15 +189,19 @@ class S38CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn("| S38 |", readme)
-        self.assertIn("S38 has offline tests only so far", readme)
+        self.assertIn("The sample report shows S38 from the lab run", readme)
         for slug in ("sys-database-files-transact-sql", "databases/tempdb-database"):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s38_not_run(self):
-        with open(os.path.join(ROOT, "docs", "sample.md"), encoding="utf-8") as fh:
-            sample = fh.read()
-        self.assertIn("- S38: not run: check added after this sample was generated", sample)
+    def test_sample_has_real_s38_result(self):
+        # Lab run 2026-12-04: tempdb files incl. the seeded lab_s38_pct (10% growth) are listed.
+        import json
+        with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as fh:
+            sample = json.load(fh)
+        s38 = sample["results"]["server"]["S38"]
+        self.assertNotIn("error", s38)
+        self.assertIn("lab_s38_pct", [r[0] for r in s38["rows"]])
 
 if __name__ == "__main__":
     unittest.main()

@@ -213,8 +213,7 @@ so a one-page difference is visible. The log file is not judged. Microsoft's
 says all tempdb data files should have the same initial size and growth parameters, because
 proportional fill favours files with more free space. S06 skips tempdb, so percent growth on
 tempdb shows here. Sizes are current sizes, which can include autogrowth since the last start.
-S38 has offline tests only so far; the sample report shows it as not run until the lab sample
-is regenerated. For lab proof 15, `lab/seed-tempdb.sql` adds one 24 MB tempdb data file with
+The sample report shows S38 from the lab run, including the seeded file. For lab proof 15, `lab/seed-tempdb.sql` adds one 24 MB tempdb data file with
 10% growth to the throwaway container, and `lab/assert-tempdb.py` checks that the reader's S38
 rows match, column by column, what `sa`'s own read of `tempdb.sys.database_files` predicts.
 That proves only the percent-growth branch (plus the size and growth mismatch the container's
