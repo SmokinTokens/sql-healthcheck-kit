@@ -607,6 +607,31 @@
       "reported state is not Running: scheduled jobs (backups, maintenance) and alerts may not run until it is"
      ]
     ]
+   },
+   "S48": {
+    "rows": [
+     [
+      "GrowthSmall",
+      "GrowthSmall",
+      "ROWS",
+      "1024",
+      "1024"
+     ],
+     [
+      "GrowthSmall",
+      "GrowthSmall_log",
+      "LOG",
+      "1024",
+      "1024"
+     ],
+     [
+      "GrowthSmall",
+      "gs_63mb",
+      "ROWS",
+      "64512",
+      "1024"
+     ]
+    ]
    }
   },
   "db": {
