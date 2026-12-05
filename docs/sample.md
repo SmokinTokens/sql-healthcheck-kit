@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 38 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 39 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 16 medium, 11 low** findings.
+**4 high, 17 medium, 11 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -40,6 +40,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S42 Server permissions granted to the public server role beyond Microsoft's defaults - \(instance\): 1 item(s)
 - **MEDIUM** S43 Linked servers with a catch-all mapping to one fixed remote login - \(instance\): 1 item(s)
 - **MEDIUM** S44 Enabled logon triggers (run at every login) - \(instance\): 1 item(s)
+- **MEDIUM** S47 SQL Server Agent service not running or not set to start automatically - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -234,6 +235,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | lab\_logon\_allow | 535672956 | SQL\_TRIGGER | 2026\-12\-05 20:42:09 | 2026\-12\-05 20:42:09 | enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too |
 
 **Fix:** Do not drop or disable a listed logon trigger at once: it may enforce a login rule or an audit that the owners rely on. First record its definition (an administrator can script it in SSMS; this report never reads it) and find its owner and purpose. Review its code for anything that can fail or slow down a login: tables it writes to, permissions of the logins it runs as (or its EXECUTE AS), ROLLBACK paths, slow queries and distributed transactions (error 3969). A ROLLBACK in a logon trigger, or an error that dooms its transaction, rejects the login (error 17892), for sysadmin members too, and its messages go to the SQL Server error log, not to the user. Before any change, confirm that an administrator can open the dedicated administrator connection (DAC) on this server: DAC, or starting the Database Engine in minimal configuration (-f), is the documented way back in when a logon trigger blocks every connection. Test the change on a non-production server, then apply it in an agreed window with an administrator session kept open, and confirm normal logins still work. This check reads sys.server_triggers and sys.server_trigger_events only: it never reads the trigger body, so it cannot tell whether the trigger blocks anyone or how long it takes. Disabled logon triggers are not listed.
+
+### S47 [MEDIUM] SQL Server Agent service not running or not set to start automatically (Recoverability, \(instance\))
+
+| service | status | start_mode | note |
+|---|---|---|---|
+| SQL Server Agent \(MSSQLSERVER\) | Stopped | Automatic | reported state is not Running: scheduled jobs \(backups, maintenance\) and alerts may not run until it is |
+
+**Fix:** Confirm with the server owner that Agent is meant to run here: some servers schedule backups and maintenance with another tool, and then this row is expected. If Agent should run, find out why it stopped first (the SQL Server Agent log and the Windows System event log). Then use SQL Server Configuration Manager (not the Windows Services tool) to set the SQL Server Agent service Start Mode to Automatic and start it; starting Agent does not restart the Database Engine. On a failover cluster instance, leave the start mode alone and bring the Agent resource online with the cluster tools. After it runs, check S24 and each job's history for runs missed while Agent was stopped, and take any missed backups. Consider the Agent option Auto restart SQL Server Agent if it stops unexpectedly. On Linux, Agent is turned on with mssql-conf (sqlagent.enabled) and a restart of the mssql-server service, which also restarts the Database Engine: do that only in an agreed window. This check reads the service state once; it does not prove that jobs ran or succeeded.
 
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
