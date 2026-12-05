@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 34 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 35 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 14 medium, 11 low** findings.
+**4 high, 15 medium, 11 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -38,6 +38,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S32 No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825 - \(instance\): 10 item(s)
 - **MEDIUM** S41 Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER) - \(instance\): 3 item(s)
 - **MEDIUM** S42 Server permissions granted to the public server role beyond Microsoft's defaults - \(instance\): 1 item(s)
+- **MEDIUM** S43 Linked servers with a catch-all mapping to one fixed remote login - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -216,6 +217,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | VIEW SERVER STATE | GRANT | SERVER | 0 | \(server\) | granted to public; every login is a member of public |
 
 **Fix:** Do not revoke at once: every login is a member of public, so a REVOKE ... FROM public removes the permission from every login that has no other grant of it, and applications, monitoring or jobs that rely on it can stop working. First record the current rows from sys.server_permissions for public so they can be granted back, and find with the owners which logins really need each permission. For an extra permission (state GRANT, or GRANT_WITH_GRANT_OPTION on a permission that is not a default): grant it to those named logins or to a user-defined server role that holds them, then revoke it from public in an agreed window and test the applications. For a default (VIEW ANY DATABASE, or CONNECT on a default TSQL endpoint) held WITH GRANT OPTION: keep the plain GRANT and review removing only the grant option (REVOKE GRANT OPTION FOR) in an agreed window. Before removing any grant option, check whether logins have granted the permission on to others: revoking it with CASCADE also removes those grants. Microsoft says not to grant server permissions to public; leave its default VIEW ANY DATABASE and CONNECT on the default TSQL endpoints in place. This check reads sys.server_permissions only: it does not work out each login's effective permissions (a DENY to a login still wins), and it does not list DENY rows or database-level grants to the public database role.
+
+### S43 [MEDIUM] Linked servers with a catch-all mapping to one fixed remote login (Security, \(instance\))
+
+| linked_server | server_id | remote_login | rpc_out | data_access | note |
+|---|---|---|---|---|---|
+| LabLinkFixed | 1 | lab\_link\_remote | on | on | catch\-all mapping: logins without their own mapping use this remote login for the link |
+
+**Fix:** Do not drop the linked server or its mapping at once: jobs, procedures, reports and applications may rely on it, and they stop working when the mapping changes. First record the current mappings (EXEC sp_helplinkedsrvlogin N'<linked server>') and find with the owners which logins, jobs and code use this linked server. On the remote server, check what the listed remote login can do there and cut it down to the least it needs. Then, in an agreed window, take one of two paths. Either give each local login that needs the link its own mapping (sp_addlinkedsrvlogin with @locallogin set), then remove the fixed catch-all (sp_droplinkedsrvlogin with @locallogin = NULL), because adding per-login mappings alone leaves every other login on the catch-all; removing it also hides the linked server from logins with no mapping of their own. Or make the catch-all use each login's own credentials (@useself = 'TRUE'; Windows logins may need Kerberos delegation). Then test the approved jobs and applications, and confirm that a login with no mapping of its own no longer reaches the link as the fixed remote login. rpc_out on means logins can also run remote procedures as the remote login; turn it off (EXEC master.dbo.sp_serveroption @server = N'<linked server>', @optname = N'rpc out', @optvalue = N'false') only after confirming nothing calls procedures through the link. Never put the remote password in a ticket or report. This check reads sys.servers and sys.linked_logins only: it does not list per-login mappings, does not read the stored password, and does not connect to the remote server, so it cannot tell whether the remote login works or what it is allowed to do there. A row is listed even when rpc out and data access are both off: those options turn off distributed queries and outgoing remote procedure calls, but the stored mapping stays configured.
 
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 

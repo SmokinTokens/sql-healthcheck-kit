@@ -92,6 +92,9 @@ KEY_COLS = {
     # (never the display name, which can be a fallback); state (GRANT vs
     # GRANT_WITH_GRANT_OPTION), name and note are details, so adding the grant option is changed.
     "S42": ["permission", "class", "securable_id"],
+    # S43: one catch-all mapping per linked server, keyed by the numeric server_id (never the
+    # name); a renamed link, another remote login or an rpc/data access change is changed.
+    "S43": ["server_id"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

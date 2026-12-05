@@ -558,6 +558,18 @@
       "granted to public; every login is a member of public"
      ]
     ]
+   },
+   "S43": {
+    "rows": [
+     [
+      "LabLinkFixed",
+      "1",
+      "lab_link_remote",
+      "on",
+      "on",
+      "catch-all mapping: logins without their own mapping use this remote login for the link"
+     ]
+    ]
    }
   },
   "db": {

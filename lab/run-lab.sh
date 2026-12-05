@@ -52,6 +52,7 @@ as_sa "$HERE/seed-alerts.sql"
 as_sa "$HERE/seed-tempdb.sql"
 as_sa "$HERE/seed-dbstate.sql"
 as_sa "$HERE/seed-public.sql"
+as_sa "$HERE/seed-linked.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -220,3 +221,16 @@ python3 "$HERE/assert-dbstate.py" "$OUT/results.json"
 # GRANT VIEW SERVER STATE TO public is listed; the default VIEW ANY DATABASE and endpoint
 # CONNECT grants are not. seed-public.sql already proved as sa that nothing else is granted.
 python3 "$HERE/assert-public.py" "$OUT/results.json"
+
+# Read, as sa and independent of S43, the server_id of the planted LabLinkFixed linked server.
+LINKID=$(echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(server_id AS varchar(11)) FROM sys.servers WHERE name = N'LabLinkFixed'), 'NULL');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || LINKID=""
+case "$LINKID" in ''|*[!0-9]*) echo "FAIL: could not read the LabLinkFixed server_id as sa"; exit 1;; esac
+echo "ok: LabLinkFixed server_id (sa, sys.servers) = $LINKID"
+
+# Proof 20: the reader login ran S43 (linked server login mappings): exactly the planted
+# LabLinkFixed catch-all mapping to lab_link_remote is listed; the self-credential
+# (LabLinkSelf) and per-login (LabLinkPerLogin) controls are not. seed-linked.sql already
+# proved as sa that no other catch-all fixed mapping exists.
+python3 "$HERE/assert-linked.py" "$OUT/results.json" "$LINKID"
