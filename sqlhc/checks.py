@@ -1314,11 +1314,12 @@ ORDER BY 1, 2""",
         # (VIEW SERVER STATE; VIEW SERVER SECURITY STATE on 2022+, which VIEW SERVER STATE
         # covers). status_desc: Running, Stopped, Paused or Other (... pending); startup_type_desc:
         # Automatic, Manual, Disabled or Other. The Agent row is matched by its executable
-        # (SQLAGENT.EXE) or its service name; the path itself is never returned. Only Standard and
-        # Enterprise (EngineEdition 2, 3): Express has no Agent, Azure SQL has no such service.
+        # (SQLAGENT.EXE) or its service name; the path itself is never returned. Only EngineEdition
+        # 2 (Standard, Web, Business Intelligence) and 3 (Enterprise, Developer, Evaluation):
+        # Express (4) has no Agent, Azure SQL has no such service.
         # A clustered Agent is a cluster resource whose Windows start mode is Manual by design, so
-        # start mode is judged only when is_clustered is not Y. A missing Agent row (Linux
-        # containers report none: Agent there is set by mssql-conf) or an unknown value is not
+        # start mode is judged only when is_clustered is not Y. An Agent row may be absent on
+        # Linux (Agent there is set by mssql-conf); a missing row or an unknown status is not
         # judged, never clean.
         # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql
         # https://learn.microsoft.com/sql/database-engine/configure-windows/start-stop-pause-resume-restart-sql-server-services
@@ -1333,10 +1334,10 @@ ORDER BY 1, 2""",
   THEN 'not judged: sys.dm_server_services shows no Agent row or no status (on Linux, Agent is set with mssql-conf)'
   WHEN s.status_desc <> 'Running' AND COALESCE(s.startup_type_desc, '') <> 'Automatic'
    AND COALESCE(s.is_clustered, 'N') <> 'Y'
-  THEN 'not running and not set to start automatically: scheduled jobs and alerts do not run'
+  THEN 'reported state is not Running and start mode is not Automatic: scheduled jobs and alerts may not run'
   WHEN s.status_desc <> 'Running'
-  THEN 'not running: scheduled jobs (backups, maintenance) and alerts do not run while it is stopped'
-  ELSE 'not set to start automatically: after a server restart, jobs and alerts stop until someone starts Agent' END
+  THEN 'reported state is not Running: scheduled jobs (backups, maintenance) and alerts may not run until it is'
+  ELSE 'running now, but start mode is not Automatic: after a restart, jobs and alerts may not run until someone starts Agent' END
 FROM (SELECT 1 AS one) o
 LEFT JOIN sys.dm_server_services s
  ON UPPER(s.filename) LIKE '%SQLAGENT.EXE%' OR s.servicename LIKE 'SQL Server Agent%'
