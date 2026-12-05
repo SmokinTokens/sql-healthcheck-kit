@@ -72,6 +72,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
 | D10 | Log space held: `log_reuse_wait_desc` is not `NOTHING` or `CHECKPOINT` | medium |
+| S46 | Server audit runtime and unfiltered failed-login specification gaps (metadata only) | low |
 | S06 | Percent-based file growth | low |
 | S10 | `sa` login enabled | low |
 | S11 | tempdb data files vs CPUs | low |
@@ -395,6 +396,29 @@ assert checks that the reader's S44 result is exactly `lab_logon_allow` and S45 
 `lab_ddl_createdb`, with the `object_id` and dates sa read. The not-judged, CLR and
 multi-event branches have offline tests only. The sample report shows the lab result:
 S44 lists `lab_logon_allow`, S45 lists `lab_ddl_createdb`, and the disabled trigger is in neither.
+
+S46 (low) reports no enabled audit in runtime `STARTED` state, no started unfiltered audit
+with an enabled `FAILED_LOGIN_GROUP` server specification, and each enabled audit whose
+runtime state is absent or not `STARTED`. It reads
+[`sys.server_audits`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-audits-transact-sql),
+[`sys.dm_server_audit_status`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-audit-status-transact-sql),
+`sys.server_audit_specifications` and `sys.server_audit_specification_details` only.
+An audit predicate can exclude events, so a filtered audit does not satisfy the failed-login
+coverage test. Predicate text, audit paths and audit files are never returned or read.
+Catalog visibility needs `VIEW ANY DEFINITION`; if it is absent the check is not judged.
+A DMV permission error is also not judged (SQL Server 2022+ documents
+`VIEW SERVER SECURITY STATE`; older versions use `VIEW SERVER STATE`). No new reader grants
+are made by this check. `CONTINUE` allows operations to continue when writes fail;
+`RUNTIME_FAIL` and `TARGET_CREATION_FAILED` are current states, not a last-failure history.
+Do not switch failure policy to `SHUTDOWN` or `FAIL_OPERATION` automatically. Review policy,
+target access, space, bounded storage, retention and failure monitoring with the security
+owner. Other logging may meet local requirements. No rows does not prove events were written,
+retained or reviewed, nor compliance. Offline relational controls cover disabled, filtered,
+failed and missing-runtime cases. The prepared lab first asserts both missing-audit findings,
+then creates a bounded file audit with an enabled failed-login specification and expects no
+S46 rows. In the lab run both missing-audit findings matched before the seed, and S46 listed
+no rows after it; the sample report shows that seeded result. This does not prove that audit
+events are written to the file.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -740,7 +764,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 49 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 50 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

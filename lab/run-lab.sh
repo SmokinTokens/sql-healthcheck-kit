@@ -79,8 +79,18 @@ for q in "UPDATE DemoShop.dbo.Orders SET Status = 9 WHERE OrderID = 1" \
   echo "proof: DENIED for hc_reader: ${q%% *} ..."
 done
 
+# S46 baseline: collect as the guarded reader before creating any server audit.
+# Keep this separate from OUT so the normal sample/report contains the seeded state.
+python3 -m sqlhc --server localhost --user hc_reader --trust-cert \
+  --sqlcmd "$SQLCMD" --docker "$NAME" --docker-cmd "$DOCKER" --out "$OUT-no-audits"
+python3 "$HERE/assert-audits.py" "$OUT-no-audits/results.json" baseline
+as_sa "$HERE/seed-audits.sql"
+
 python3 -m sqlhc --server localhost --user hc_reader --trust-cert \
   --sqlcmd "$SQLCMD" --docker "$NAME" --docker-cmd "$DOCKER" --out "$OUT"
+
+# S46 now requires explicit rows []; metadata/runtime status does not prove persisted events.
+python3 "$HERE/assert-audits.py" "$OUT/results.json" seeded
 
 # Proof 3: the reader login can read both corruption sources (S22, S23).
 python3 "$HERE/assert-integrity.py" "$OUT/results.json"

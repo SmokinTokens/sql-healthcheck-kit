@@ -1265,6 +1265,50 @@ ORDER BY 1, 2""",
                               "(needs VIEW ANY DEFINITION)"},
         "severity": "info",
     },
+    {
+        # Point-in-time metadata only; never read audit files, paths or predicate text.
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-audit-status-transact-sql
+        "id": "S46", "title": "Server audit and failed-login capture gaps", "area": "Security",
+        "sql": """SELECT 'server', '0', '(all audits)', 'none', 'n/a', 'no started server audit'
+WHERE NOT EXISTS (
+ SELECT 1 FROM sys.server_audits a JOIN sys.dm_server_audit_status s ON s.audit_id = a.audit_id
+ WHERE a.is_state_enabled = 1 AND s.status_desc = 'STARTED')
+UNION ALL
+SELECT 'logins', '0', '(all audits)', 'none', 'n/a',
+ 'no started unfiltered audit with enabled FAILED_LOGIN_GROUP specification'
+WHERE NOT EXISTS (
+ SELECT 1 FROM sys.server_audits a
+ JOIN sys.dm_server_audit_status s ON s.audit_id = a.audit_id
+ JOIN sys.server_audit_specifications p ON p.audit_guid = a.audit_guid
+ JOIN sys.server_audit_specification_details d ON d.server_specification_id = p.server_specification_id
+ WHERE a.is_state_enabled = 1 AND s.status_desc = 'STARTED' AND a.predicate IS NULL
+ AND p.is_state_enabled = 1 AND d.audit_action_name = 'FAILED_LOGIN_GROUP')
+UNION ALL
+SELECT 'audit', CONCAT(a.audit_id, ''), a.name, COALESCE(s.status_desc, 'unknown'),
+ a.on_failure_desc, 'enabled audit is not STARTED'
+FROM sys.server_audits a LEFT JOIN sys.dm_server_audit_status s ON s.audit_id = a.audit_id
+WHERE a.is_state_enabled = 1 AND COALESCE(s.status_desc, 'unknown') <> 'STARTED'
+UNION ALL
+SELECT 'visibility', 'unknown', '(all audits)', 'unknown', 'unknown', 'audit metadata visibility is unverified'
+WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ORDER BY 1, 2""",
+        "cols": ["scope", "audit_id", "audit", "status", "on_failure", "issue"],
+        "unjudged": {"col": "audit_id", "value": "unknown",
+                     "error": "not judged: needs VIEW ANY DEFINITION for complete audit metadata visibility"},
+        "severity": "low",
+        "fix": "Review audit requirements with the security owner before changing anything; other logging "
+               "systems may meet the policy. This is a point-in-time metadata check, not proof that events "
+               "were written, retained or reviewed. A filtered audit is not counted as complete failed-login "
+               "capture because its predicate can exclude events; this report never reads predicate text "
+               "or audit files. Review enabled specifications and runtime status. For an enabled audit that "
+               "is not STARTED, have an administrator inspect the SQL Server error log, target access and "
+               "available space; CONTINUE permits operations to continue when audit writes fail. This DMV "
+               "shows current status, not a history of the last file failure. Do not switch to SHUTDOWN or "
+               "FAIL_OPERATION automatically: these can stop the server or reject operations. Plan bounded "
+               "storage, retention, access control and failure monitoring with the owner, test on a disposable "
+               "server, then use an approved change window. No rows means these metadata gaps were not "
+               "observed, not proof of compliance or successful capture. Permission failures are not judged.",
+    },
 ]
 
 DB_CHECKS = [
