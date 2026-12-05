@@ -219,10 +219,13 @@ class S43TextTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertIn("GRANT VIEW ANY DEFINITION TO hc_reader;", f.read())
 
-    def test_sample_marks_s43_not_run(self):
+    def test_sample_has_real_s43_result(self):
+        # Lab run 2026-12-05: only the planted catch-all mapping is listed; controls are not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             sample = json.load(f)
-        self.assertIn("not run", sample["results"]["server"]["S43"]["error"])
+        s43 = sample["results"]["server"]["S43"]
+        self.assertNotIn("error", s43)
+        self.assertEqual([r[0] for r in s43["rows"]], ["LabLinkFixed"])
 
 
 if __name__ == "__main__":

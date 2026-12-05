@@ -363,7 +363,8 @@ self-credential mapping, and `LabLinkPerLogin` with only a per-login mapping. Th
 checks that the reader's S43 result is exactly the `LabLinkFixed` row, with the `server_id`
 sa read. The seed grants the reader nothing, so the reader's privilege guard still passes.
 The `rpc out`/data access off, no-remote-login and not-judged branches have offline tests
-only. The sample report marks S43 as not run until the lab has run.
+only. The sample report shows the lab result: only the catch-all `LabLinkFixed` mapping is
+listed.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

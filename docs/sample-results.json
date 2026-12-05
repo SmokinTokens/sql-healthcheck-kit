@@ -560,7 +560,16 @@
     ]
    },
    "S43": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "LabLinkFixed",
+      "1",
+      "lab_link_remote",
+      "on",
+      "on",
+      "catch-all mapping: logins without their own mapping use this remote login for the link"
+     ]
+    ]
    }
   },
   "db": {
