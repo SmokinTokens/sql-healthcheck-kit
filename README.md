@@ -63,6 +63,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S31 | Volumes holding data or log files with under 15% free space (one reading, top 20) | medium |
 | S32 | No enabled, unfiltered SQL Agent alert that notifies an enabled operator for severity 19-25 or errors 823/824/825 | medium |
 | S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
+| S35 | SQL Server version past Microsoft mainstream or extended support (fixed date table, no network) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -128,6 +129,35 @@ uses them or who may call them (`xp_cmdshell` runs as the service account for sy
 through the proxy credential for others), so
 find the callers and ask their owners before turning a feature off. S34 has offline tests
 only so far; the sample report shows it as not run until the lab sample is regenerated.
+
+S35 reads `SERVERPROPERTY('ProductVersion')` and `SERVERPROPERTY('EngineEdition')` only and
+compares the major version with a fixed table of Microsoft Lifecycle support dates kept in
+the kit, so it needs no network at run time. It judges SQL Server itself (Standard,
+Enterprise/Developer, Express) and returns nothing on Azure SQL Database or Managed Instance,
+which follow other policies. Dates come from the Microsoft Lifecycle pages for
+[2005](https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2005),
+[2008](https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008),
+[2008 R2](https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008-r2) (same
+major version as 2008, same dates),
+[2012](https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2012),
+[2014](https://learn.microsoft.com/lifecycle/products/sql-server-2014),
+[2016](https://learn.microsoft.com/lifecycle/products/sql-server-2016),
+[2017](https://learn.microsoft.com/lifecycle/products/sql-server-2017),
+[2019](https://learn.microsoft.com/lifecycle/products/sql-server-2019),
+[2022](https://learn.microsoft.com/lifecycle/products/sql-server-2022) and
+[2025](https://learn.microsoft.com/lifecycle/products/sql-server-2025). A Lifecycle end
+date is read as the last supported day, so a row appears from the day after it, by the
+server's own clock (not Pacific Time, so up to a day early or late). Past the mainstream end
+date Microsoft ships no new non-security fixes; past the extended end date the published
+support period has ended and security updates come only with
+[Extended Security Updates](https://learn.microsoft.com/sql/sql-server/end-of-support/sql-server-extended-security-updates)
+(bought, or included on some Azure deployments), which no query can see, so confirm ESU
+coverage separately. A major version the date table does not hold (older than 2005, newer than
+this kit version, or an unreadable version string) is not judged: instead of silence, the
+collector records S35 as a check error starting `not judged:`, so the report says the
+assessment is incomplete (never clean, and not a finding), and the re-check comparison treats
+S35 as unknown, never fixed, new or unchanged, for that run. Look that release up on the
+Microsoft Lifecycle site. S35 has offline tests only so far.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -398,7 +428,11 @@ alerts in msdb, and `lab/assert-alerts.py` checks that S32 lists all ten conditi
 Linux reason (the lab container runs SQL Server on Linux, where Agent alerts are not
 supported) and the planted enabled-alert counts, which proves the reader's msdb reads
 (including `sysnotifications.notification_method`, set to 0 on one planted notification);
-the Windows issue labels and coverage logic are tested offline only. Passwords are random and are never put on
+the Windows issue labels and coverage logic are tested offline only. S35 needs no seed: the
+script reads the server's `ProductVersion` and date as `sa`, and `lab/assert-version.py`
+checks that the reader's S35 result is exactly what the date table predicts for them
+(normally no row, since the lab image is a supported release, so the past-support and
+not-judged branches stay tested offline only). Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
@@ -467,7 +501,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 38 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 39 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

@@ -51,6 +51,7 @@ IMPACT = {
     "S31": "A disk holding database files had under 15% free space when checked; if it fills, the databases on it can stop accepting changes, so find what uses the space with its owner before deleting or shrinking anything.",
     "S32": "Recommended SQL Agent alerts for severe errors (fatal errors, disk read or corruption errors) are missing or name no enabled operator, so confirm with the owner how such errors reach a person.",
     "S34": "These settings allow, now or after RECONFIGURE, OS commands, OLE objects, ad hoc provider access, CLR without strict security or remote admin connections; confirm with their owners before changing anything.",
+    "S35": "This SQL Server version is past Microsoft's mainstream or extended support date, so it gets fewer or no Microsoft fixes unless covered by Extended Security Updates; plan and test an upgrade with the application owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

@@ -126,3 +126,15 @@ python3 "$HERE/assert-owner.py" "$OUT/results.json" "$GONE"
 # This container is SQL Server on Linux, where Agent alerts are not supported, so S32 lists
 # all ten conditions with that reason; the enabled-alert counts prove the msdb reads.
 python3 "$HERE/assert-alerts.py" "$OUT/results.json"
+
+# Read, as sa and independent of S35, the server's ProductVersion and its own date
+# (YYYYMMDD, server clock, as S35 uses). S35 needs no seed: its only input is the version.
+VER=$(echo "SET NOCOUNT ON; SELECT CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)) + '|' + CONVERT(char(8), GETDATE(), 112);" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || VER=""
+case "$VER" in ''|*[!0-9.\|]*) echo "FAIL: could not read ProductVersion and date as sa"; exit 1;; esac
+echo "ok: ProductVersion|date (sa, SERVERPROPERTY/GETDATE) = $VER"
+
+# Proof 12: the reader login ran S35 (support dates) and its result is exactly what the date
+# table predicts for sa's version and date (normally no row: the lab image is supported).
+python3 "$HERE/assert-version.py" "$OUT/results.json" "$VER"

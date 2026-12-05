@@ -68,6 +68,8 @@ KEY_COLS = {
     # S32: one row per uncovered condition (fixed list of 10); the issue and alert count
     # are details, so 'no enabled alert' -> 'notifies no operator' is changed, not fixed.
     "S32": ["condition"],
+    # S35: at most one row (the instance's release); build number and state are details.
+    "S35": ["release"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
@@ -182,6 +184,13 @@ def _result(data, chk, is_server, scope):
     if not isinstance(rows, list) or not all(
             isinstance(x, list) and len(x) == n and all(isinstance(v, str) for v in x) for x in rows):
         return None, "rows malformed"
+    unj = chk.get("unjudged")
+    if unj is not None:
+        # A run file holding a 'not judged' row (the collector normally stores it as an
+        # error) could not assess the item: the whole check is unknown in that run.
+        i = chk["cols"].index(unj["col"])
+        if any(x[i] == unj["value"] for x in rows):
+            return None, "check error: " + unj["error"][:200]
     return [_canon(chk, list(x)) for x in rows], None
 
 
