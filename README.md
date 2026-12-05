@@ -316,18 +316,21 @@ rule says not to grant server permissions to `public`, and that `CONNECT` on the
 (other than the dedicated admin connection) is normal. S42 leaves out the defaults: `GRANT`
 of `VIEW ANY DATABASE` on the server and `GRANT` of `CONNECT` on the default TSQL endpoints
 (`endpoint_id` 2 to 5). It lists every other `GRANT` or `GRANT_WITH_GRANT_OPTION` row (a
-default held with the grant option is listed too) with the securable's name. `DENY` rows
+default held with the grant option is listed too) with the securable's numeric id and name. `DENY` rows
 restrict access and are not listed; database-level grants to the `public` database role are
-not read. If the `public` role is not visible in `sys.server_principals`, S42 shows one
-`unknown` row, never a pass. The Fix never revokes at once: it records the current rows,
-grants each permission to the logins or a user-defined server role that need it, then
-revokes it from `public` in an agreed window, and warns that revoking a grant option with
-`CASCADE` also removes grants made from it. Lab proof 19 (`lab/seed-public.sql`,
+not read. A row states what the catalog grants to `public`, not each login's effective
+permissions: a `DENY` to a login still wins over what it inherits from `public`. If the
+`public` role is not visible in `sys.server_principals`, S42 is stored as a check error
+(not judged), never a pass, and compare reads that run as unknown. The Fix never revokes at once: it records the current rows,
+grants each extra permission to the logins or a user-defined server role that need it, then
+revokes it from `public` in an agreed window. For a default held `WITH GRANT OPTION` it keeps
+the plain grant and reviews removing only the grant option. It warns that revoking a grant
+option with `CASCADE` also removes grants made from it. Lab proof 19 (`lab/seed-public.sql`,
 `lab/assert-public.py`) grants `VIEW SERVER STATE` to `public` on the throwaway container
 and checks that the reader's S42 result is exactly that one row (the defaults are not
 listed). The reader login already holds `VIEW SERVER STATE`, so the seed does not widen what
 the reader can do, and the reader's privilege guard still passes. The grant-option, other
-class, unnamed securable and unknown branches have offline tests only.
+class, unnamed securable and not-judged branches have offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

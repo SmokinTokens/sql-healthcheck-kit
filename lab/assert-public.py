@@ -5,8 +5,9 @@ is the only GRANT / GRANT_WITH_GRANT_OPTION row on public beyond Microsoft's def
 VIEW ANY DATABASE on the server, GRANT CONNECT on the default TSQL endpoints 2-5), and unless
 the default VIEW ANY DATABASE grant is still there as the negative control. The reader's S42
 result must then be exactly one row:
-  ["VIEW SERVER STATE", "GRANT", "SERVER", "(server)", "every login holds this through public"]
-and nothing else: no default row and no 'unknown' row.
+  ["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)",
+   "granted to public; every login is a member of public"]
+and nothing else: no default row, and no check error (a public role the reader cannot see).
 
 Usage: python3 lab/assert-public.py OUT_DIR/results.json
 Exit 0 = proof holds; 1 = invalid input, S42 errored, or S42 did not list exactly the planted row.
@@ -14,9 +15,10 @@ Exit 0 = proof holds; 1 = invalid input, S42 errored, or S42 did not list exactl
 import json
 import sys
 
-COLS = ["permission", "state", "class", "securable", "note"]
-PLANTED = ["VIEW SERVER STATE", "GRANT", "SERVER", "(server)", "every login holds this through public"]
-OFFLINE = "the grant-option, other class, unnamed securable and unknown branches are proven offline only"
+COLS = ["permission", "state", "class", "securable_id", "securable", "note"]
+PLANTED = ["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)",
+           "granted to public; every login is a member of public"]
+OFFLINE = "the grant-option, other class, unnamed securable and not-judged branches are proven offline only"
 
 
 def _reject_constant(name):

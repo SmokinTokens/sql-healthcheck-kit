@@ -20,7 +20,8 @@ _spec.loader.exec_module(ap)
 
 import test_s42_public as s42  # noqa: E402
 
-PLANTED = ["VIEW SERVER STATE", "GRANT", "SERVER", "(server)", "every login holds this through public"]
+PLANTED = ["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)",
+           "granted to public; every login is a member of public"]
 
 
 def run_on(check, raw=None):
@@ -58,7 +59,8 @@ class AssertPublicTests(unittest.TestCase):
             self.assertIn(col, out)
 
     def test_failures(self):
-        default = ["VIEW ANY DATABASE", "GRANT", "SERVER", "(server)", "every login holds this through public"]
+        default = ["VIEW ANY DATABASE", "GRANT", "SERVER", "0", "(server)",
+                   "granted to public; every login is a member of public"]
         cases = {
             "no rows": {"rows": []},
             "default listed too": {"rows": [PLANTED, default]},
@@ -66,8 +68,8 @@ class AssertPublicTests(unittest.TestCase):
             "unknown plus planted": {"rows": [PLANTED, s42.UNKNOWN]},
             "duplicate": {"rows": [PLANTED, PLANTED]},
             "errored": {"error": "boom"},
-            "short row": {"rows": [PLANTED[:4]]},
-            "non-string": {"rows": [PLANTED[:4] + [1]]},
+            "short row": {"rows": [PLANTED[:5]]},
+            "non-string": {"rows": [PLANTED[:5] + [1]]},
             "rows not list": {"rows": "x"},
             "rows missing": {},
         }

@@ -21,9 +21,9 @@ from sqlhc.runner import guard  # noqa: E402
 from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S42 = next(c for c in SERVER_CHECKS if c["id"] == "S42")
-NOTE = "every login holds this through public"
-NOTE_W = "every login holds this through public and can grant it to others"
-UNKNOWN = ["unknown", "unknown", "unknown", "(public role)",
+NOTE = "granted to public; every login is a member of public"
+NOTE_W = "granted to public WITH GRANT OPTION; every login is a member of public"
+UNKNOWN = ["unknown", "unknown", "unknown", "unknown", "(public role)",
            "unknown: the public server role is not visible in sys.server_principals"]
 CLASS = {100: "SERVER", 101: "SERVER_PRINCIPAL", 105: "ENDPOINT", 108: "AVAILABILITY GROUP"}
 STATE = {"G": "GRANT", "W": "GRANT_WITH_GRANT_OPTION", "D": "DENY"}
@@ -63,7 +63,9 @@ class S42CheckTests(unittest.TestCase):
         self.assertEqual(S42["severity"], "medium")
         self.assertEqual(S42["area"], "Security")
         self.assertIn(S42["area"], AREA_RANK)
-        self.assertEqual(S42["cols"], ["permission", "state", "class", "securable", "note"])
+        self.assertEqual(S42["cols"], ["permission", "state", "class", "securable_id", "securable", "note"])
+        self.assertEqual(S42["unjudged"]["col"], "state")
+        self.assertEqual(S42["unjudged"]["value"], "unknown")
         self.assertNotIn("S42", [c["id"] for c in DB_CHECKS])
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
 
@@ -73,33 +75,33 @@ class S42CheckTests(unittest.TestCase):
 
     def test_extra_server_grant_listed(self):
         rows = run(DEFAULTS + [(100, 0, "VIEW SERVER STATE", "G")])
-        self.assertEqual(rows, [["VIEW SERVER STATE", "GRANT", "SERVER", "(server)", NOTE]])
+        self.assertEqual(rows, [["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)", NOTE]])
 
     def test_grant_option_listed_even_on_a_default(self):
         perms = [(100, 0, "VIEW ANY DATABASE", "W")] + DEFAULTS[1:] + [(105, 4, "CONNECT", "W")]
         rows = run(perms)
         self.assertEqual(rows, [
-            ["CONNECT", "GRANT_WITH_GRANT_OPTION", "ENDPOINT", "TSQL Default TCP", NOTE_W],
-            ["VIEW ANY DATABASE", "GRANT_WITH_GRANT_OPTION", "SERVER", "(server)", NOTE_W]])
+            ["CONNECT", "GRANT_WITH_GRANT_OPTION", "ENDPOINT", "4", "TSQL Default TCP", NOTE_W],
+            ["VIEW ANY DATABASE", "GRANT_WITH_GRANT_OPTION", "SERVER", "0", "(server)", NOTE_W]])
 
     def test_deny_not_listed(self):
         self.assertEqual(run(DEFAULTS + [(100, 0, "VIEW SERVER STATE", "D"), (100, 0, "ALTER TRACE", "D")]), [])
 
     def test_connect_on_non_default_endpoint_listed(self):
         rows = run(DEFAULTS + [(105, 65536, "CONNECT", "G"), (105, 1, "CONNECT", "G")])
-        self.assertEqual(rows, [["CONNECT", "GRANT", "ENDPOINT", "Dedicated Admin Connection", NOTE],
-                                ["CONNECT", "GRANT", "ENDPOINT", "Mirroring", NOTE]])
+        self.assertEqual(rows, [["CONNECT", "GRANT", "ENDPOINT", "1", "Dedicated Admin Connection", NOTE],
+                                ["CONNECT", "GRANT", "ENDPOINT", "65536", "Mirroring", NOTE]])
 
     def test_unnamed_endpoint_and_principal(self):
         rows = run(DEFAULTS + [(105, 70000, "CONNECT", "G"), (101, 999, "IMPERSONATE", "G"),
                                (101, 300, "IMPERSONATE", "G")])
-        self.assertEqual(rows, [["CONNECT", "GRANT", "ENDPOINT", "endpoint id 70000", NOTE],
-                                ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "app_login", NOTE],
-                                ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "principal id 999", NOTE]])
+        self.assertEqual(rows, [["CONNECT", "GRANT", "ENDPOINT", "70000", "(name not visible)", NOTE],
+                                ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "300", "app_login", NOTE],
+                                ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "999", "(name not visible)", NOTE]])
 
     def test_other_class(self):
         rows = run([(108, 65537, "CONNECT", "G")])
-        self.assertEqual(rows, [["CONNECT", "GRANT", "AVAILABILITY GROUP", "AVAILABILITY GROUP id 65537", NOTE]])
+        self.assertEqual(rows, [["CONNECT", "GRANT", "AVAILABILITY GROUP", "65537", "(name not read)", NOTE]])
 
     def test_other_grantees_not_listed(self):
         self.assertEqual(run([(100, 0, "CONTROL SERVER", "G", 300), (100, 0, "ALTER TRACE", "W", 3)]), [])
@@ -115,7 +117,7 @@ class S42CheckTests(unittest.TestCase):
 
     def test_public_id_not_assumed(self):
         rows = run([(100, 0, "ALTER TRACE", "G")], public_id=77)
-        self.assertEqual(rows, [["ALTER TRACE", "GRANT", "SERVER", "(server)", NOTE]])
+        self.assertEqual(rows, [["ALTER TRACE", "GRANT", "SERVER", "0", "(server)", NOTE]])
 
     def test_sorted(self):
         rows = run([(100, 0, "VIEW SERVER STATE", "G"), (100, 0, "ALTER TRACE", "G"),
@@ -133,21 +135,28 @@ class S42TextTests(unittest.TestCase):
         for phrase in ("Do not revoke at once", "every login is a member of public",
                        "record the current rows", "user-defined server role",
                        "agreed window", "CASCADE also removes", "leave its default",
-                       "does not list DENY rows"):
+                       "does not list DENY rows", "keep the plain GRANT",
+                       "removing only the grant option", "a DENY to a login still wins"):
             self.assertIn(phrase, fix)
         self.assertLess(fix.index("Do not revoke at once"), fix.index("record the current rows"))
         self.assertLess(fix.index("record the current rows"), fix.index("then revoke it from public"))
         self.assertNotIn("REVOKE CONNECT", fix)
+        # A default held WITH GRANT OPTION: only the grant option is reviewed, never the base grant.
+        d = fix.index("For a default")
+        self.assertLess(fix.index("keep the plain GRANT", d), fix.index("only the grant option", d))
+        self.assertNotIn("then revoke it from public", fix[d:])
 
     def test_impact(self):
         text = IMPACT["S42"]
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
-        for word in ("Every login", "public", "could not be read"):
+        for word in ("granted to the public role", "every login", "without a DENY"):
             self.assertIn(word, text)
+        # The unknown branch is a check error, so IMPACT never has to describe it.
+        self.assertNotIn("could not be read", text)
 
     def test_compare_key_and_not_capped(self):
-        self.assertEqual(KEY_COLS["S42"], ["permission", "class", "securable"])
+        self.assertEqual(KEY_COLS["S42"], ["permission", "class", "securable_id"])
         self.assertNotIn("S42", CAPPED)
 
     def test_compare(self):
@@ -160,18 +169,43 @@ class S42TextTests(unittest.TestCase):
 
         def st(before, after):
             return sorted(x["status"] for x in compare(before, after)["items"] if x["check"] == "S42")
-        g = ["VIEW SERVER STATE", "GRANT", "SERVER", "(server)", NOTE]
-        w = ["VIEW SERVER STATE", "GRANT_WITH_GRANT_OPTION", "SERVER", "(server)", NOTE_W]
+        g = ["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)", NOTE]
+        w = ["VIEW SERVER STATE", "GRANT_WITH_GRANT_OPTION", "SERVER", "0", "(server)", NOTE_W]
         self.assertEqual(st(res([g]), res([w])), ["changed"])
         self.assertEqual(st(res([g]), res([])), ["fixed"])
         self.assertEqual(st(res([]), res([g])), ["new"])
+        # Visibility lost or regained: unknown, never fixed or new.
+        self.assertEqual(st(res([g]), res([UNKNOWN])), ["unknown"])
+        self.assertEqual(st(res([UNKNOWN]), res([g])), ["unknown"])
+        # Two principals that both show the fallback name stay apart (keyed by numeric id).
+        a = ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "301", "(name not visible)", NOTE]
+        b = ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "999", "(name not visible)", NOTE]
+        self.assertEqual(st(res([a]), res([b])), ["fixed", "new"])
+        # A rename of the same principal is changed, not fixed plus new.
+        c = ["IMPERSONATE", "GRANT", "SERVER_PRINCIPAL", "301", "app_login", NOTE]
+        self.assertEqual(st(res([a]), res([c])), ["changed"])
+
+    def test_runner_stores_unknown_as_error(self):
+        from sqlhc.runner import SEP, run_check
+
+        class FakeConn:
+            def __init__(self, rows):
+                self.out = "".join(SEP.join(r) + "\n" for r in rows)
+
+            def query(self, sql, db):
+                return 0, self.out, ""
+        self.assertEqual(run_check(FakeConn([UNKNOWN]), S42, "master"), {"error": S42["unjudged"]["error"]})
+        g = ["VIEW SERVER STATE", "GRANT", "SERVER", "0", "(server)", NOTE]
+        self.assertEqual(run_check(FakeConn([g]), S42, "master"), {"rows": [g]})
 
     def test_readme(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             readme = self.norm(f.read())
         self.assertIn("| S42 |", readme)
         for phrase in ("S42 reads", "endpoint_id` 2 to 5", "`DENY` rows restrict access and are not listed",
-                       "Lab proof 19", "the reader's privilege guard still passes"):
+                       "Lab proof 19", "the reader's privilege guard still passes",
+                       "a `DENY` to a login still wins", "stored as a check error",
+                       "reviews removing only the grant option"):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 

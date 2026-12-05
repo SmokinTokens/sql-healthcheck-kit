@@ -88,9 +88,10 @@ KEY_COLS = {
     # S41: one row per database (or the single '(not visible to this login)' row); state,
     # access and note are details, so RECOVERY_PENDING -> SUSPECT is changed, not fixed plus new.
     "S41": ["database"],
-    # S42: one row per extra permission on one securable; state (GRANT vs
-    # GRANT_WITH_GRANT_OPTION) and note are details, so adding the grant option is changed.
-    "S42": ["permission", "class", "securable"],
+    # S42: one row per extra permission on one securable, keyed by the numeric major_id
+    # (never the display name, which can be a fallback); state (GRANT vs
+    # GRANT_WITH_GRANT_OPTION), name and note are details, so adding the grant option is changed.
+    "S42": ["permission", "class", "securable_id"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
