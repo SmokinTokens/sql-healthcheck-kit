@@ -905,6 +905,60 @@ ORDER BY f.file_id""",
                "plan and window with the owner first. This check reads file settings only; it does not "
                "measure tempdb contention or use.",
     },
+    {
+        # Lock pages in memory (LPIM): sys.dm_os_sys_info.sql_memory_model_desc (SQL Server 2012
+        # SP4, 2016 SP1 and later; CONVENTIONAL = the service account had no Lock pages in memory
+        # right at startup, LOCK_PAGES = it had, LARGE_PAGES = it had plus Enterprise and trace
+        # flag 834). VIEW SERVER STATE (2019 and earlier) or VIEW SERVER PERFORMANCE STATE (2022+),
+        # which VIEW SERVER STATE covers. One row at most, only on boxed SQL Server (EngineEdition
+        # 2, 3, 4; Azure SQL Database and Managed Instance are provider-managed, not judged):
+        # LOCK_PAGES/LARGE_PAGES with max server memory at the default 2147483647 MB or not
+        # readable, because Microsoft strongly recommends a specific max server memory with LPIM.
+        # CONVENTIONAL is never listed: Microsoft says LPIM should be used when there are signs the
+        # process is paged out (error 17890 in the error log), which this check cannot read, so a
+        # server without it is not a finding. A NULL or unexpected model is one 'unknown' row,
+        # never clean. On an older build the column does not exist: the query fails and S39 is
+        # listed under Check errors (never clean).
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/enable-the-lock-pages-in-memory-option-windows
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-memory-server-configuration-options
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-sys-info-transact-sql
+        "id": "S39", "title": "Lock pages in memory in use with max server memory at the default (or memory model unknown)",
+        "area": "Configuration",
+        "sql": """SELECT COALESCE(i.sql_memory_model_desc, 'unknown'),
+ COALESCE(CAST(c.mx AS varchar(20)), 'unknown'),
+ CAST(i.physical_memory_kb / 1024 AS varchar(20)),
+ CASE WHEN i.sql_memory_model_desc IN ('LOCK_PAGES', 'LARGE_PAGES') AND c.mx IS NULL
+  THEN 'locked pages in use; max server memory could not be read'
+  WHEN i.sql_memory_model_desc IN ('LOCK_PAGES', 'LARGE_PAGES')
+  THEN 'locked pages in use with max server memory at the default'
+  ELSE 'unknown memory model' END
+FROM sys.dm_os_sys_info i
+LEFT JOIN (SELECT CAST(value_in_use AS bigint) AS mx
+ FROM sys.configurations WHERE name = 'max server memory (MB)') c ON 1 = 1
+WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4)
+ AND (i.sql_memory_model_desc IS NULL
+  OR i.sql_memory_model_desc NOT IN ('CONVENTIONAL', 'LOCK_PAGES', 'LARGE_PAGES')
+  OR (i.sql_memory_model_desc IN ('LOCK_PAGES', 'LARGE_PAGES') AND (c.mx IS NULL OR c.mx = 2147483647)))""",
+        "cols": ["memory_model", "max_server_memory_mb", "physical_memory_mb", "note"],
+        "severity": "low",
+        "fix": "Agree a max server memory value with the server owner first: Microsoft strongly "
+               "recommends a specific max server memory when Lock pages in memory is granted, because "
+               "locked memory is not paged out and the default can leave too little for Windows and "
+               "other processes. Do not set it too low either: a cap below what the workload needs can "
+               "slow SQL Server sharply and cause out-of-memory errors. Size it from the host's RAM "
+               "minus the operating system and every other consumer on the host (other instances, SSIS, "
+               "backup and monitoring tools), and remember that some SQL Server memory sits outside max "
+               "server memory (thread stacks, some allocations by linked servers and extended "
+               "procedures). Test the value with the workload owner, record the current value so it can "
+               "be set back, then set it with sp_configure 'max server memory (MB)' and RECONFIGURE in "
+               "an agreed window (no restart is needed), watch memory and performance afterwards, and "
+               "set the recorded value back if SQL Server comes under memory pressure. If the memory "
+               "model is unknown, read it on the server (SELECT sql_memory_model_desc FROM "
+               "sys.dm_os_sys_info) before acting. A server without locked pages (CONVENTIONAL) is not "
+               "listed: Microsoft says to consider Lock pages in memory only when the error log shows "
+               "the process being paged out (error 17890). This check reads settings only; it does not "
+               "measure paging or memory pressure.",
+    },
 ]
 
 DB_CHECKS = [

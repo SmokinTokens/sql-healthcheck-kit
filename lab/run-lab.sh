@@ -178,3 +178,16 @@ echo "ok: tempdb data files name:size:growth:pct:max (sa, tempdb.sys.database_fi
 # Proof 15: the reader login ran S38 (tempdb file size and growth) and listed every tempdb
 # data file exactly as sa's own read predicts, with the seeded percent-growth file.
 python3 "$HERE/assert-tempdb.py" "$OUT/results.json" "$TEMPDB"
+
+# Read, as sa and independent of S39, the memory model, max server memory in use, physical
+# memory in MB and the engine edition ('<model>|<max MB>|<physical MB>|<edition>').
+# S39 needs no seed: the memory model belongs to the service; the lab does not change it.
+LPIM=$(echo "SET NOCOUNT ON; SELECT COALESCE(CAST(sql_memory_model_desc AS varchar(60)), 'NULL') + '|' + COALESCE((SELECT CAST(CAST(value_in_use AS bigint) AS varchar(20)) FROM sys.configurations WHERE name = 'max server memory (MB)'), 'NULL') + '|' + CAST(physical_memory_kb / 1024 AS varchar(20)) + '|' + COALESCE(CAST(CAST(SERVERPROPERTY('EngineEdition') AS int) AS varchar(3)), 'NULL') FROM sys.dm_os_sys_info;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || LPIM=""
+case "$LPIM" in ''|*[!A-Z0-9_\|]*) echo "FAIL: could not read the memory model and max server memory as sa"; exit 1;; esac
+echo "ok: model|max server memory MB|physical MB|edition (sa, sys.dm_os_sys_info/sys.configurations) = $LPIM"
+
+# Proof 16: the reader login ran S39 (lock pages in memory) and its result is exactly what
+# sa's own read of the memory model, max server memory and engine edition predicts.
+python3 "$HERE/assert-lpim.py" "$OUT/results.json" "$LPIM"

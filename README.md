@@ -77,6 +77,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S36 | Instant file initialization off or unconfirmed for the Database Engine service | low |
 | S37 | Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout | low |
 | S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
+| S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -218,6 +219,30 @@ The sample report shows S38 from the lab run, including the seeded file. For lab
 rows match, column by column, what `sa`'s own read of `tempdb.sys.database_files` predicts.
 That proves only the percent-growth branch (plus the size and growth mismatch the container's
 own files give); the no-growth, max-size and clean branches have offline tests only.
+S39 reads `sql_memory_model_desc` and `physical_memory_kb` from
+[`sys.dm_os_sys_info`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-sys-info-transact-sql)
+and `max server memory (MB)` from `sys.configurations`. `LOCK_PAGES` or `LARGE_PAGES` means
+the service account had the Windows
+[Lock pages in memory](https://learn.microsoft.com/sql/database-engine/configure-windows/enable-the-lock-pages-in-memory-option-windows)
+right at startup; `CONVENTIONAL` means it did not. S39 lists one row when locked pages are in
+use and max server memory is still the default (2147483647 MB) or cannot be read, because
+Microsoft's
+[server memory guidance](https://learn.microsoft.com/sql/database-engine/configure-windows/server-memory-server-configuration-options)
+strongly recommends a specific max server memory with locked pages. The Fix also warns
+against a cap that is too low. `CONVENTIONAL` is never listed: Microsoft says to use locked
+pages when there are signs that the SQL Server process is paged out (error 17890 in the error
+log), which S39 cannot read, so a server without locked pages is not a finding. A NULL or
+unexpected model shows as `unknown`, not as a pass. Only boxed SQL Server is judged
+(`EngineEdition` 2, 3 or 4); Azure SQL Database and Managed Instance are managed by the
+provider and return no row. The column exists from SQL Server 2012 SP4 and 2016 SP1; on an
+older build the query fails and S39 is listed under Check errors, so the run is never
+reported clean. The DMV needs `VIEW SERVER STATE` (2019 and earlier) or
+`VIEW SERVER PERFORMANCE STATE` (2022 and later), which the granted `VIEW SERVER STATE`
+covers. The companion Windows right, Perform volume maintenance tasks, is instant file
+initialization (S36). S39 needs no lab seed: lab proof 16 compares the reader's S39 result,
+column by column, with what `sa` reads from the same DMV and setting. The lab container runs
+`CONVENTIONAL`, so that proves only the no-row branch; the locked-pages and unknown branches
+have offline tests only. The sample report shows the lab result: no S39 row.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -563,7 +588,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 42 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 43 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
