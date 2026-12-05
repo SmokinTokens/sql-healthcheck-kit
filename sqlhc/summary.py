@@ -63,6 +63,7 @@ IMPACT = {
     "S44": "These logon triggers run code at every login, so a fault in one can slow or block logins, sysadmin ones too; the check does not read their code.",
     "S45": "These server-level DDL triggers run code when the listed server or database changes happen; this is context and shows no risk by itself.",
     "S46": "Audit metadata shows no started audit, no unfiltered failed-login capture specification, or an enabled audit not STARTED; this is not proof of event delivery or compliance.",
+    "S47": "SQL Server Agent is not running or does not start automatically, so scheduled jobs such as backups and alerts may not run until someone starts it.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

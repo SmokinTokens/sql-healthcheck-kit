@@ -1309,6 +1309,59 @@ ORDER BY 1, 2""",
                "server, then use an approved change window. No rows means these metadata gaps were not "
                "observed, not proof of compliance or successful capture. Permission failures are not judged.",
     },
+    {
+        # SQL Server Agent service state and start mode, read from sys.dm_server_services
+        # (VIEW SERVER STATE; VIEW SERVER SECURITY STATE on 2022+, which VIEW SERVER STATE
+        # covers). status_desc: Running, Stopped, Paused or Other (... pending); startup_type_desc:
+        # Automatic, Manual, Disabled or Other. The Agent row is matched by its executable
+        # (SQLAGENT.EXE) or its service name; the path itself is never returned. Only Standard and
+        # Enterprise (EngineEdition 2, 3): Express has no Agent, Azure SQL has no such service.
+        # A clustered Agent is a cluster resource whose Windows start mode is Manual by design, so
+        # start mode is judged only when is_clustered is not Y. A missing Agent row (Linux
+        # containers report none: Agent there is set by mssql-conf) or an unknown value is not
+        # judged, never clean.
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/start-stop-pause-resume-restart-sql-server-services
+        # https://learn.microsoft.com/ssms/agent/autorestart-sql-server-agent-sql-server-management-studio
+        # https://learn.microsoft.com/sql/linux/sql-server-linux-setup-sql-agent
+        "id": "S47", "title": "SQL Server Agent service not running or not set to start automatically",
+        "area": "Recoverability",
+        "sql": """SELECT COALESCE(s.servicename, '(Agent service row not found)'),
+ COALESCE(s.status_desc, 'unknown'),
+ COALESCE(s.startup_type_desc, 'unknown'),
+ CASE WHEN s.servicename IS NULL OR s.status_desc IS NULL
+  THEN 'not judged: sys.dm_server_services shows no Agent row or no status (on Linux, Agent is set with mssql-conf)'
+  WHEN s.status_desc <> 'Running' AND COALESCE(s.startup_type_desc, '') <> 'Automatic'
+   AND COALESCE(s.is_clustered, 'N') <> 'Y'
+  THEN 'not running and not set to start automatically: scheduled jobs and alerts do not run'
+  WHEN s.status_desc <> 'Running'
+  THEN 'not running: scheduled jobs (backups, maintenance) and alerts do not run while it is stopped'
+  ELSE 'not set to start automatically: after a server restart, jobs and alerts stop until someone starts Agent' END
+FROM (SELECT 1 AS one) o
+LEFT JOIN sys.dm_server_services s
+ ON UPPER(s.filename) LIKE '%SQLAGENT.EXE%' OR s.servicename LIKE 'SQL Server Agent%'
+WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3)
+ AND (s.servicename IS NULL OR s.status_desc IS NULL OR s.status_desc <> 'Running'
+  OR (COALESCE(s.startup_type_desc, '') <> 'Automatic' AND COALESCE(s.is_clustered, 'N') <> 'Y'))""",
+        "cols": ["service", "status", "start_mode", "note"],
+        "unjudged": {"col": "status", "value": "unknown",
+                     "error": "not judged: no SQL Server Agent row or status in sys.dm_server_services "
+                              "(Linux: check mssql-conf sqlagent.enabled)"},
+        "severity": "medium",
+        "fix": "Confirm with the server owner that Agent is meant to run here: some servers schedule "
+               "backups and maintenance with another tool, and then this row is expected. If Agent "
+               "should run, find out why it stopped first (the SQL Server Agent log and the Windows "
+               "System event log). Then use SQL Server Configuration Manager (not the Windows Services "
+               "tool) to set the SQL Server Agent service Start Mode to Automatic and start it; starting "
+               "Agent does not restart the Database Engine. On a failover cluster instance, leave the "
+               "start mode alone and bring the Agent resource online with the cluster tools. After it "
+               "runs, check S24 and each job's history for runs missed while Agent was stopped, and "
+               "take any missed backups. Consider the Agent option Auto restart SQL Server Agent if it "
+               "stops unexpectedly. On Linux, Agent is turned on with mssql-conf (sqlagent.enabled) "
+               "and a restart of the mssql-server service, which also restarts the Database Engine: "
+               "do that only in an agreed window. This check reads the service state once; it does "
+               "not prove that jobs ran or succeeded.",
+    },
 ]
 
 DB_CHECKS = [
