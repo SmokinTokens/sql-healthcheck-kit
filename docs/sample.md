@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 31 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 32 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 12 medium, 10 low** findings.
+**4 high, 12 medium, 11 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -46,6 +46,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S36 Instant file initialization off or unconfirmed (Database Engine service) - \(instance\): 1 item(s)
 - **LOW** S37 Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout - \(instance\): 1 item(s)
 - **LOW** S38 tempdb data files differ in size or growth (or use percent growth / no autogrow) - \(instance\): 9 item(s)
+- **LOW** S40 Cost threshold for parallelism at the default 5 where parallel plans are possible - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -291,6 +292,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | lab\_s38\_pct | 24576 | 10% | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
 
 **Fix:** Plan this with the server owner as a normal change. Microsoft advises that all tempdb data files have the same initial size and the same fixed growth increment (for example 64 MB) and are set to autogrow, because SQL Server fills files in proportion to their free space, so uneven files get uneven use. Sizes shown are current sizes and can include autogrowth since the last start; the size tempdb gets at startup is in sys.master_files (database_id 2), so compare both before you change anything. The safe direction is to grow the smaller files to match the largest with ALTER DATABASE tempdb MODIFY FILE (SIZE, FILEGROWTH, MAXSIZE) after checking free disk space on each volume. Do not shrink tempdb files as routine cleanup: if a file is too large, agree a tested plan and window with the owner first. This check reads file settings only; it does not measure tempdb contention or use.
+
+### S40 [LOW] Cost threshold for parallelism at the default 5 where parallel plans are possible (Configuration, \(instance\))
+
+| ctfp_in_use | ctfp_configured | maxdop_in_use | visible_online_schedulers | note |
+|---|---|---|---|---|
+| 5 | 5 | 0 | 16 | default 5 in use |
+
+**Fix:** Treat this as a tuning question for the workload owner, not a setting to change at once: Microsoft says the default 5 is a starting point, not a recommendation, and that on modern systems a higher value can keep smaller OLTP queries on serial plans. There is no single right value: cost is the optimizer's estimated relative cost, not seconds. Agree a test with the owner first and measure before and after, because a higher value can also slow larger queries that gain from parallel plans. Record the current value so it can be set back, then raise it in small steps with sp_configure 'cost threshold for parallelism' and RECONFIGURE (an advanced option) in an agreed window: no restart is needed, but RECONFIGURE of this option clears the plan cache, so expect extra compiles for a while. Observe a full business cycle before each further step, and set the recorded value back if the workload gets slower. Review max degree of parallelism (S37) with it. A configured value that differs from the value in use is waiting for RECONFIGURE. This check reads server settings only; it does not read database scoped MAXDOP, Resource Governor or query hints, and it does not measure parallelism waits or plan costs.
 
 ## Context (no action implied)
 

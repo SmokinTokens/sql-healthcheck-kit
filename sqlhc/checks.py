@@ -959,6 +959,65 @@ WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4)
                "the process being paged out (error 17890). This check reads settings only; it does not "
                "measure paging or memory pressure.",
     },
+    {
+        # Cost threshold for parallelism (CTFP) still at the default 5 where parallel plans are
+        # possible. Microsoft: the default 5 is a starting point, not a recommendation; on modern
+        # systems raising it can keep smaller OLTP queries on serial plans; change it in small
+        # steps and observe a full business cycle. SQL Server ignores CTFP with one logical
+        # processor, one processor left by the affinity mask, or server MAXDOP 1, so those are not
+        # listed. Schedulers = sys.dm_os_schedulers rows with status exactly 'VISIBLE ONLINE'
+        # (user-query schedulers the affinity mask leaves online; the DAC scheduler and hidden
+        # ones are left out). A configured value of 5 still waiting for RECONFIGURE is listed too.
+        # A missing CTFP row is one 'unknown' row, never clean; no visible online scheduler is an
+        # 'unknown' row when either CTFP value is 5 (a raised value needs no scheduler count); a
+        # missing MAXDOP row counts as parallel plans possible. Boxed SQL Server and Managed
+        # Instance only (EngineEdition 2, 3, 4, 8): Azure SQL Database cannot set CTFP. S07 lists
+        # CTFP 5 among other defaults without this context; S40 is the context-aware check.
+        # Database scoped MAXDOP, Resource Governor and query hints are not read.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-cost-threshold-for-parallelism-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-schedulers-transact-sql
+        # https://learn.microsoft.com/sql/t-sql/database-console-commands/dbcc-freeproccache-transact-sql
+        "id": "S40", "title": "Cost threshold for parallelism at the default 5 where parallel plans are possible",
+        "area": "Configuration",
+        "sql": """SELECT COALESCE(CAST(x.ct AS varchar(11)), 'unknown'),
+ COALESCE(CAST(x.ct_cfg AS varchar(11)), 'unknown'),
+ COALESCE(CAST(x.md AS varchar(11)), 'unknown'),
+ CAST(x.sched AS varchar(11)),
+ CASE WHEN x.ct IS NULL THEN 'unknown: no cost threshold for parallelism value in sys.configurations'
+  WHEN x.sched < 1 THEN 'unknown: sys.dm_os_schedulers shows no visible online scheduler'
+  WHEN x.ct = 5 AND x.ct_cfg <> 5 THEN 'default 5 in use; the configured value waits for RECONFIGURE'
+  WHEN x.ct = 5 THEN 'default 5 in use'
+  ELSE 'configured back to the default 5; waits for RECONFIGURE' END
+FROM (
+ SELECT c.ct, c.ct_cfg, m.md, s.sched
+ FROM (SELECT 1 AS k) a
+ LEFT JOIN (SELECT CAST(value_in_use AS int) AS ct, CAST(value AS int) AS ct_cfg
+  FROM sys.configurations WHERE name = 'cost threshold for parallelism') c ON 1 = 1
+ LEFT JOIN (SELECT CAST(value_in_use AS int) AS md
+  FROM sys.configurations WHERE name = 'max degree of parallelism') m ON 1 = 1
+ CROSS JOIN (SELECT COUNT(*) AS sched FROM sys.dm_os_schedulers WHERE status = 'VISIBLE ONLINE') s
+) x
+WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4, 8)
+ AND (x.ct IS NULL
+  OR ((x.ct = 5 OR x.ct_cfg = 5) AND (x.sched < 1 OR (x.sched > 1 AND COALESCE(x.md, 0) <> 1))))""",
+        "cols": ["ctfp_in_use", "ctfp_configured", "maxdop_in_use", "visible_online_schedulers", "note"],
+        "severity": "low",
+        "fix": "Treat this as a tuning question for the workload owner, not a setting to change at "
+               "once: Microsoft says the default 5 is a starting point, not a recommendation, and that "
+               "on modern systems a higher value can keep smaller OLTP queries on serial plans. There "
+               "is no single right value: cost is the optimizer's estimated relative cost, not seconds. "
+               "Agree a test with the owner first and measure before and after, because a higher value "
+               "can also slow larger queries that gain from parallel plans. Record the current value so "
+               "it can be set back, then raise it in small steps with sp_configure 'cost threshold for "
+               "parallelism' and RECONFIGURE (an advanced option) in an agreed window: no restart is "
+               "needed, but RECONFIGURE of this option clears the plan cache, so expect extra compiles "
+               "for a while. Observe a full business cycle before each further step, and set the "
+               "recorded value back if the workload gets slower. Review max degree of parallelism "
+               "(S37) with it. A configured value that differs from the value in use is waiting for "
+               "RECONFIGURE. This check reads server settings only; it does not read database scoped "
+               "MAXDOP, Resource Governor or query hints, and it does not measure parallelism waits or "
+               "plan costs.",
+    },
 ]
 
 DB_CHECKS = [
