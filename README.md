@@ -361,7 +361,12 @@ with `lab/assert-backup-quality.py`, and that D11 lists the `QsReadOnly` databas
 (Query Store `READ_ONLY`) but not DemoShop (`READ_WRITE`) with `lab/assert-qs.py`, and that
 D12 lists the `StatsOff` database (`AUTO_UPDATE_STATISTICS OFF`) but not DemoShop with
 `lab/assert-stats.py` (a fresh container holds no week-old statistics, so the stale branch
-is tested offline only). Passwords are random and are never put on
+is tested offline only), and that S33 lists `OwnerLogin` (owned by an enabled login other
+than `sa`) but not the disabled-owner, snapshot and `sa`-owned controls with
+`lab/assert-owner.py`. `DROP LOGIN` on a database owner fails (Msg 15174), so
+`lab/seed-owner.sql` detaches `OwnerGone`, drops its owner login and attaches it again; the
+script reads the resulting owner as `sa` and S33 must list `OwnerGone` as `owner has no
+login` only if `sa` saw no owner login. Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
