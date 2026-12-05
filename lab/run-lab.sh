@@ -152,10 +152,10 @@ echo "ok: engine rows|IFI (sa, sys.dm_server_services) = $IFI"
 # what sa's own read of the engine service row predicts.
 python3 "$HERE/assert-ifi.py" "$OUT/results.json" "$IFI"
 
-# Read, as sa and independent of S37, the major version, MAXDOP in use and the online
-# schedulers of each usable NUMA node ('<major>|<maxdop>|<n1,n2,...>'). S37 needs no seed:
-# MAXDOP and the CPU layout belong to the server, and the lab does not change them.
-MAXDOP=$(echo "SET NOCOUNT ON; SELECT CAST(CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS varchar(3)) + '|' + (SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'max degree of parallelism') + '|' + STUFF((SELECT ',' + CAST(online_scheduler_count AS varchar(11)) FROM sys.dm_os_nodes WHERE node_state_desc NOT LIKE '%DAC%' AND node_state_desc NOT LIKE 'OFFLINE%' AND online_scheduler_count > 0 ORDER BY node_id FOR XML PATH('')), 1, 1, '');" |
+# Read, as sa and independent of S37, the major version, MAXDOP in use and configured, and
+# the online schedulers of each usable NUMA node ('<major>|<in use>|<configured>|<n1,n2,...>').
+# S37 needs no seed: MAXDOP and the CPU layout belong to the server; the lab does not change them.
+MAXDOP=$(echo "SET NOCOUNT ON; SELECT CAST(CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS varchar(3)) + '|' + (SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'max degree of parallelism') + '|' + STUFF((SELECT ',' + CAST(online_scheduler_count AS varchar(11)) FROM sys.dm_os_nodes WHERE node_state_desc NOT LIKE '%DAC%' AND node_state_desc NOT LIKE 'OFFLINE%' AND online_scheduler_count > 0 ORDER BY node_id FOR XML PATH('')), 1, 1, '');" |
   SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
   $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || MAXDOP=""
 case "$MAXDOP" in ''|*[!0-9,\|]*) echo "FAIL: could not read MAXDOP and the NUMA layout as sa"; exit 1;; esac
