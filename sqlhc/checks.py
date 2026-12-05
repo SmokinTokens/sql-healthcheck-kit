@@ -665,6 +665,91 @@ ORDER BY c.kind DESC, c.num""",
                "Linux every condition is listed: Agent alerts are not supported there and never fire, "
                "even if defined. Watch the error log with another monitoring tool there instead.",
     },
+    {
+        # Out-of-support SQL Server version. The major version comes from
+        # SERVERPROPERTY('ProductVersion') (PARSENAME part 4), the dates from a fixed table of
+        # Microsoft Lifecycle "Support Dates" (Fixed Lifecycle Policy, Pacific Time), so the
+        # check needs no network. Only boxed SQL Server is judged (EngineEdition 2, 3, 4);
+        # Azure SQL Database / Managed Instance follow other policies and return no row.
+        # SQL Server 2008 and 2008 R2 are both major 10 and share the same dates. A Lifecycle end
+        # date is the last supported day, so a row appears from the day after (today > end).
+        # "Today" is the server's GETDATE() (server-local, not Pacific Time), so a row can
+        # appear up to a day early or late. Extended Security Updates (ESU, bought or included
+        # on some Azure deployments) are not visible to any query, so the note says so.
+        # Written without CONCAT/IIF/TRY_CAST so it runs on SQL Server 2005-2008 R2 too; the
+        # major is cast only after a digits-only test, so an odd version string cannot error.
+        # A major version not in the table (newer than 2025, older than 2005, or unreadable)
+        # returns one 'not judged' row, never silence; the collector stores that as a check
+        # error ("unjudged" below), so the report is not clean and a re-check after an upgrade
+        # to an unknown release is unknown, never fixed. Tests pin the table.
+        # Each end date is the published last supported day (Pacific Time, as Microsoft's
+        # "Ending Support in <year>" lists give it); a row appears from the day after
+        # (today > end). The rendered product table may read a day later: it shows the end
+        # instant, 06:59:59 UTC of the next day. Dates (checked 2026-12-04):
+        # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2005
+        # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008
+        # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008-r2
+        # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2012
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2014
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2016
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2017
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2019
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2022
+        # https://learn.microsoft.com/lifecycle/products/sql-server-2025
+        "id": "S35", "title": "SQL Server version past Microsoft mainstream or extended support",
+        "area": "Security",
+        "sql": """SELECT ISNULL(v.product_version, 'unknown'), ISNULL(l.release_name, 'not in date table'),
+ CASE WHEN l.major IS NULL THEN 'not judged'
+      WHEN v.today > l.ext_end THEN 'past extended support' ELSE 'past mainstream support' END,
+ ISNULL(l.mainstream_end, ''), ISNULL(l.extended_end, ''),
+ CASE WHEN l.major IS NULL
+  THEN 'this major version is not in the date table of this kit version (newer release, very old release or unreadable version), so its support dates were not checked; look it up on the Microsoft Lifecycle site'
+  WHEN v.today > l.ext_end
+  THEN 'the published extended support period has ended; Microsoft ships security updates for this version only to instances covered by Extended Security Updates (ESU), which this check cannot see'
+  ELSE 'Microsoft still ships security updates until the extended end date, but no new non-security fixes or features' END
+FROM (
+ SELECT p.product_version,
+  CASE WHEN LEN(p.major_text) BETWEEN 1 AND 3 AND p.major_text NOT LIKE '%[^0-9]%'
+   THEN CAST(p.major_text AS int) END AS major,
+  YEAR(GETDATE()) * 10000 + MONTH(GETDATE()) * 100 + DAY(GETDATE()) AS today
+ FROM (
+  SELECT CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)) AS product_version,
+   PARSENAME(CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)), 4) AS major_text
+ ) p
+ WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4)
+) v
+LEFT JOIN (
+ SELECT 9 AS major, 'SQL Server 2005' AS release_name, 20110412 AS ms_end, 20160412 AS ext_end,
+  '2011-04-12' AS mainstream_end, '2016-04-12' AS extended_end
+ UNION ALL SELECT 10, 'SQL Server 2008 or 2008 R2', 20140708, 20190709, '2014-07-08', '2019-07-09'
+ UNION ALL SELECT 11, 'SQL Server 2012', 20170711, 20220712, '2017-07-11', '2022-07-12'
+ UNION ALL SELECT 12, 'SQL Server 2014', 20190709, 20240709, '2019-07-09', '2024-07-09'
+ UNION ALL SELECT 13, 'SQL Server 2016', 20210713, 20260714, '2021-07-13', '2026-07-14'
+ UNION ALL SELECT 14, 'SQL Server 2017', 20221011, 20271012, '2022-10-11', '2027-10-12'
+ UNION ALL SELECT 15, 'SQL Server 2019', 20250228, 20300108, '2025-02-28', '2030-01-08'
+ UNION ALL SELECT 16, 'SQL Server 2022', 20280111, 20330111, '2028-01-11', '2033-01-11'
+ UNION ALL SELECT 17, 'SQL Server 2025', 20310106, 20360106, '2031-01-06', '2036-01-06'
+) l ON l.major = v.major
+WHERE l.major IS NULL OR v.today > l.ms_end""",
+        "cols": ["version", "release", "support_state", "mainstream_end", "extended_end", "note"],
+        # runner.run_check turns a 'not judged' row into this check error (a coverage gap).
+        "unjudged": {"col": "support_state", "value": "not judged",
+                     "error": "not judged: this server's SQL Server major version is not in this kit "
+                              "version's support date table (older than 2005, newer release, or "
+                              "unreadable version); look it up on the Microsoft Lifecycle site"},
+        "severity": "medium",
+        "fix": "Plan an upgrade to a supported SQL Server version with the application owner and "
+               "vendor: check that the application supports the target version, test it on a copy "
+               "first, and keep a tested full backup and a way back before the change. Restoring a "
+               "database on a newer version upgrades it, and it cannot be restored or attached on the "
+               "older version afterwards. Do not change the database compatibility level as part of "
+               "the move without testing (S05 lists it). Until the upgrade, keep the latest "
+               "cumulative update or service pack for this version installed, and if the version is "
+               "past extended support, ask whether it is covered by Extended Security Updates (bought, "
+               "or included on some Azure deployments); this check cannot see that. Dates are from "
+               "the Microsoft Lifecycle pages as of this kit "
+               "version and use the server's own clock.",
+    },
 ]
 
 DB_CHECKS = [

@@ -144,6 +144,14 @@ def run_check(conn, chk, db, full_text=False):
     if dropped[0]:
         # Rows were seen but could not be parsed: report it, never hide it.
         return {"rows": rows, "error": f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"}
+    unj = chk.get("unjudged")
+    if unj is not None:
+        i = chk["cols"].index(unj["col"])
+        if any(r[i] == unj["value"] for r in rows):
+            # The check could not assess this server (S35: release not in the date table).
+            # That is a coverage gap, not a finding: store it as a check error, so the report
+            # is never clean, no impact line asserts a problem, and compare reads it as unknown.
+            return {"error": unj["error"]}
     return {"rows": rows}
 
 
