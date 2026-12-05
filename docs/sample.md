@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 11 medium, 7 low** findings.
+**4 high, 12 medium, 7 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -35,6 +35,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S13 Top missing-index requests - \(instance\): 1 item(s)
 - **MEDIUM** S23 DBCC CHECKDB overdue or unverifiable (7 days) - \(instance\): 3 item(s)
 - **MEDIUM** S26 Last full backup without CHECKSUM, damaged, or copy-only only - \(instance\): 2 item(s)
+- **MEDIUM** S32 No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825 - \(instance\): 10 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -175,6 +176,23 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Take full backups WITH CHECKSUM (or turn on the 'backup checksum default' server option) so the backup verifies page checksums and records a backup checksum. With the default STOP_ON_ERROR a bad page stops the backup; CONTINUE_AFTER_ERROR lets it finish and marks it damaged. Checksums do not prove a backup restores: test a restore. A DAMAGED backup was taken despite errors: run DBCC CHECKDB, then plan a clean full with the backup owner (see below). 'Copy-only fulls only' means no regular full is on record here: first check the real backup strategy with its owner (another tool may take the regular fulls). A new regular full resets the differential base for later differential backups, so do not add one without that check. 'No full since recreated or restored' means every full on record belongs to an older copy of the database: check with the backup owner, then plan a new full (see below). 'History unknown' means no full matches the current copy and some fulls on record have no database_guid, so this server cannot tell which copy they belong to: confirm a current full exists another way. Before taking ANY new regular full, check the backup strategy with its owner: it becomes the base for later differential backups, so it must be kept in the same retained restore chain (or use COPY_ONLY).
 
+### S32 [MEDIUM] No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825 (Configuration, \(instance\))
+
+| condition | issue | enabled_alerts |
+|---|---|---|
+| severity 19 | Linux: Agent alerts are not supported | 1 |
+| severity 20 | Linux: Agent alerts are not supported | 0 |
+| severity 21 | Linux: Agent alerts are not supported | 0 |
+| severity 22 | Linux: Agent alerts are not supported | 0 |
+| severity 23 | Linux: Agent alerts are not supported | 0 |
+| severity 24 | Linux: Agent alerts are not supported | 0 |
+| severity 25 | Linux: Agent alerts are not supported | 0 |
+| error 823 | Linux: Agent alerts are not supported | 1 |
+| error 824 | Linux: Agent alerts are not supported | 1 |
+| error 825 | Linux: Agent alerts are not supported | 2 |
+
+**Fix:** Agree with the server's owner who must hear about these errors, then add one alert per listed condition (SSMS: SQL Server Agent > Alerts > New Alert, or msdb.dbo.sp_add_alert) with no database or keyword filter, and attach an operator with sp_add_notification. E-mail also needs Database Mail and an Agent mail profile; send a test message. Set a delay between responses so one fault does not flood the inbox. Each condition is listed on its own: a severity 24 alert also fires for error 824, but a dedicated alert keeps the message clear, and the owner may decide the overlap is enough. Filtered alerts, alerts that only run a job, and outside monitoring tools may still reach a person: confirm that with the owner before adding anything. On Windows, Agent fires an event alert only for messages written to the Windows application log (severity 19-25 are by default); this check does not verify that logging, Database Mail or the operator's address, and does not prove that any alert fires, so test the whole path in an approved window. On Linux every condition is listed: Agent alerts are not supported there and never fire, even if defined. Watch the error log with another monitoring tool there instead.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -272,7 +290,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 | DemoShop\_log | LOG | 264 | 2097152 |
 
 ## Check errors
-- S32: not run: check added after this sample was generated
 - S34: not run: check added after this sample was generated
 
 ---

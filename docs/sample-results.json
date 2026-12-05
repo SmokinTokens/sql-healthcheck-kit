@@ -362,7 +362,58 @@
     "rows": []
    },
    "S32": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "severity 19",
+      "Linux: Agent alerts are not supported",
+      "1"
+     ],
+     [
+      "severity 20",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "severity 21",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "severity 22",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "severity 23",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "severity 24",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "severity 25",
+      "Linux: Agent alerts are not supported",
+      "0"
+     ],
+     [
+      "error 823",
+      "Linux: Agent alerts are not supported",
+      "1"
+     ],
+     [
+      "error 824",
+      "Linux: Agent alerts are not supported",
+      "1"
+     ],
+     [
+      "error 825",
+      "Linux: Agent alerts are not supported",
+      "2"
+     ]
+    ]
    },
    "S34": {
     "error": "not run: check added after this sample was generated"
