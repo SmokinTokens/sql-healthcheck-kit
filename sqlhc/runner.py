@@ -392,9 +392,13 @@ def render_markdown(data, title="SQL Server Health Check"):
         L += ["", f"### {chk['id']} [{chk['severity'].upper()}] {chk['title']} ({chk['area']}, {esc(where)})", "",
               md_table(chk["cols"], rows), "", f"**Fix:** {chk.get('fix', '')}"]
     L += ["", "## Context (no action implied)"]
-    for cid in ("S12", "S14"):
+    for cid in ("S12", "S14", "S45"):
         chk = next(c for c in SERVER_CHECKS if c["id"] == cid)
-        L += ["", f"### {cid} {chk['title']}", "", md_table(chk["cols"], res["server"][cid].get("rows", []))]
+        r = res["server"][cid]
+        # An errored context check is not an empty list: say so instead of an empty table.
+        body = (f"Not available: {esc(r['error'])} (see Check errors)." if "error" in r
+                else md_table(chk["cols"], r.get("rows", [])))
+        L += ["", f"### {cid} {chk['title']}", "", body]
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
         L += ["", f"### D06 File sizes - {esc(db)}", "", md_table(d06["cols"], res["db"][db]["D06"].get("rows", []))]

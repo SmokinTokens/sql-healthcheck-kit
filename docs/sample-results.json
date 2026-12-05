@@ -570,6 +570,30 @@
       "catch-all mapping: logins without their own mapping use this remote login for the link"
      ]
     ]
+   },
+   "S44": {
+    "rows": [
+     [
+      "lab_logon_allow",
+      "535672956",
+      "SQL_TRIGGER",
+      "2026-12-05 20:42:09",
+      "2026-12-05 20:42:09",
+      "enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too"
+     ]
+    ]
+   },
+   "S45": {
+    "rows": [
+     [
+      "lab_ddl_createdb",
+      "551673013",
+      "SQL_TRIGGER",
+      "1",
+      "2026-12-05 20:42:09",
+      "2026-12-05 20:42:09"
+     ]
+    ]
    }
   },
   "db": {

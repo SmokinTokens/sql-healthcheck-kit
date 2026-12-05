@@ -95,6 +95,10 @@ KEY_COLS = {
     # S43: one catch-all mapping per linked server, keyed by the numeric server_id (never the
     # name); a renamed link, another remote login or an rpc/data access change is changed.
     "S43": ["server_id"],
+    # S44: one row per enabled logon trigger, keyed by the numeric object_id (never the name);
+    # a rename or a later modify_date is changed. Dropped and recreated (new object_id) is
+    # fixed plus new. S45 is info (context only), so compare never reads it.
+    "S44": ["object_id"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
