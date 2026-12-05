@@ -53,6 +53,7 @@ IMPACT = {
     "S34": "These settings allow, now or after RECONFIGURE, OS commands, OLE objects, ad hoc provider access, CLR without strict security or remote admin connections; confirm with their owners before changing anything.",
     "S35": "This SQL Server version is past Microsoft's mainstream or extended support date, so it gets fewer or no Microsoft fixes unless covered by Extended Security Updates; plan and test an upgrade with the application owner.",
     "S36": "SQL Server may write zeros before it can use new data-file space, so file growth, new databases and restores may take longer; enabling it is a security trade-off for the owner to decide.",
+    "S37": "One parallel query may use more schedulers than Microsoft suggests for this CPU and NUMA layout, which may slow other work at busy times; any change needs testing with the workload owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

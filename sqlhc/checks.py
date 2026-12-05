@@ -791,6 +791,72 @@ WHERE s.instant_file_initialization_enabled IS NULL OR s.instant_file_initializa
                "follow Microsoft's SQL Server on Linux documentation. This check reads the service "
                "setting only; it does not measure growth or restore times.",
     },
+    {
+        # MAXDOP vs CPU and NUMA layout. Microsoft's table ("Configure the max degree of
+        # parallelism", Recommendations): SQL Server 2016 and later, single NUMA node: at or
+        # under the logical processors, 8 when there are more than 8; several NUMA nodes: at
+        # or under the logical processors per node up to 16, else half of them with a max of
+        # 16. SQL Server 2008-2014: same, but 8 per node is the limit. NUMA node = soft-NUMA
+        # node (2016+, automatic) or hardware node, which is what sys.dm_os_nodes lists.
+        # Processors per node = online_scheduler_count (respects the affinity mask); the DAC
+        # node and OFFLINE nodes are left out. The table is applied to EACH node and the
+        # smallest result is used, so a parallel query fits inside every node (uneven nodes
+        # cannot hide behind the largest one; MIN of the counts would be wrong at the 16/17
+        # step). Effective value: 0 = all schedulers up to 64; a value above the scheduler
+        # count acts as the scheduler count. A missing setting, no usable node rows or a NULL
+        # value is one 'unknown' row, never clean. Unknown major version (0) uses the stricter
+        # 2014-and-earlier table. S07 lists MAXDOP 0 on more than 8 CPUs as a default; S37 is
+        # the layout-aware check.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-degree-of-parallelism-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-nodes-transact-sql
+        "id": "S37", "title": "Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout",
+        "area": "Configuration",
+        "sql": """SELECT COALESCE(CAST(x.in_use AS varchar(11)), 'unknown'),
+ COALESCE(CAST(x.cfg AS varchar(11)), 'unknown'),
+ x.nodes, x.lp_min, x.lp_max, x.schedulers, x.recommended_max,
+ CASE WHEN x.in_use IS NULL THEN 'unknown: no max degree of parallelism value in sys.configurations'
+  WHEN x.recommended_max IS NULL THEN 'unknown: sys.dm_os_nodes has no online node with schedulers'
+  WHEN x.in_use = 0 THEN '0: one parallel query may use every scheduler up to 64, across NUMA nodes'
+  ELSE 'above the recommended value for this layout' END
+FROM (
+ SELECT c.in_use, c.cfg, n.nodes, n.lp_min, n.lp_max, n.schedulers, n.rec AS recommended_max
+ FROM (SELECT 1 AS k) a
+ LEFT JOIN (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+  FROM sys.configurations WHERE name = 'max degree of parallelism') c ON 1 = 1
+ CROSS JOIN (SELECT COUNT(*) AS nodes, MIN(r.lp) AS lp_min, MAX(r.lp) AS lp_max,
+  SUM(r.lp) AS schedulers,
+  MIN(CASE WHEN r.cnt = 1 THEN CASE WHEN r.lp > 8 THEN 8 ELSE r.lp END
+   WHEN r.major >= 13 AND r.lp <= 16 THEN r.lp
+   WHEN r.major >= 13 THEN CASE WHEN r.lp / 2 > 16 THEN 16 ELSE r.lp / 2 END
+   WHEN r.lp <= 8 THEN r.lp
+   ELSE 8 END) AS rec
+  FROM (SELECT d.online_scheduler_count AS lp, COUNT(*) OVER () AS cnt, v.major
+   FROM sys.dm_os_nodes d
+   CROSS JOIN (SELECT COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) AS major) v
+   WHERE d.node_state_desc NOT LIKE '%DAC%' AND d.node_state_desc NOT LIKE 'OFFLINE%'
+    AND d.online_scheduler_count > 0) r) n
+) x
+WHERE x.in_use IS NULL OR x.recommended_max IS NULL
+ OR (CASE WHEN x.in_use = 0 THEN CASE WHEN x.schedulers > 64 THEN 64 ELSE x.schedulers END
+     WHEN x.in_use > x.schedulers THEN x.schedulers ELSE x.in_use END) > x.recommended_max""",
+        "cols": ["maxdop_in_use", "maxdop_configured", "numa_nodes", "smallest_node_schedulers",
+                 "largest_node_schedulers", "schedulers", "recommended_max", "note"],
+        "severity": "low",
+        "fix": "Treat Microsoft's value as a starting point to test, not a rule: agree any change "
+               "with the workload owner first and measure before and after, because a lower MAXDOP can "
+               "slow some large queries while it frees schedulers for other work. Check what already "
+               "overrides the server value: the MAXDOP database scoped configuration, Resource "
+               "Governor workload groups, MAXDOP query hints and Query Store hints, and cost threshold "
+               "for parallelism (S07). If approved, record the current value so it can be set back, "
+               "then set it with sp_configure 'max degree of parallelism' and RECONFIGURE in an agreed "
+               "window: no restart is needed, but it clears the plan cache, so expect extra compiles "
+               "for a while. It also limits parallelism for index rebuilds and DBCC CHECKDB. A "
+               "configured value that differs from the value in use is waiting for RECONFIGURE. The "
+               "recommended value uses online schedulers per NUMA node (soft-NUMA nodes on SQL Server "
+               "2016 and later), leaves out the DAC node and, when nodes differ, applies the guidance to "
+               "each node and uses the smallest result. "
+               "This check reads settings only; it does not measure parallelism waits.",
+    },
 ]
 
 DB_CHECKS = [

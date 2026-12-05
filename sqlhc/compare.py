@@ -74,6 +74,8 @@ KEY_COLS = {
     # missing engine row shows a placeholder name, and N -> unknown must be 'changed',
     # never a fix plus a new finding.
     "S36": [],
+    # S37: at most one row (the server's MAXDOP); values, layout and note are details.
+    "S37": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
