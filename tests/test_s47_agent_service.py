@@ -58,27 +58,34 @@ class S47CheckTests(unittest.TestCase):
         rows = run([svc(ENGINE), svc(AGENT, "Stopped", "Automatic")])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][:3], [AGENT[0], "Stopped", "Automatic"])
-        self.assertIn("not running: scheduled jobs", rows[0][3])
+        self.assertIn("reported state is not Running: scheduled jobs", rows[0][3])
+        self.assertIn("may not run until it is", rows[0][3])
 
     def test_manual_but_running_is_one_row(self):
         for mode in ("Manual", "Disabled", "Other"):
             rows = run([svc(ENGINE), svc(AGENT, "Running", mode)])
             self.assertEqual(rows[0][:3], [AGENT[0], "Running", mode], mode)
-            self.assertIn("not set to start automatically", rows[0][3])
+            self.assertIn("running now, but start mode is not Automatic", rows[0][3])
+            self.assertIn("after a restart", rows[0][3])
+            self.assertNotIn("do not run", rows[0][3])
 
     def test_stopped_and_manual(self):
         rows = run([svc(AGENT, "Stopped", "Manual")])
-        self.assertIn("not running and not set to start automatically", rows[0][3])
+        self.assertIn("reported state is not Running and start mode is not Automatic", rows[0][3])
 
     def test_pending_and_paused_states_flagged(self):
         for st in ("Paused", "Other (start operation pending)", "Other (stop operation pending)"):
-            self.assertEqual(run([svc(AGENT, st, "Automatic")])[0][1], st)
+            row = run([svc(AGENT, st, "Automatic")])[0]
+            self.assertEqual(row[1], st)
+            # A transition is reported as seen; no claim that it is stopped or jobs failed.
+            self.assertNotIn("stopped", row[3].lower())
+            self.assertNotIn("do not run", row[3])
 
     def test_clustered_manual_running_is_clean_but_stopped_is_not(self):
         self.assertEqual(run([svc(AGENT, "Running", "Manual", "Y")]), [])
         rows = run([svc(AGENT, "Stopped", "Manual", "Y")])
         self.assertEqual(rows[0][1], "Stopped")
-        self.assertIn("not running: scheduled jobs", rows[0][3])
+        self.assertIn("reported state is not Running", rows[0][3])
 
     def test_named_instance_matched_by_executable(self):
         named = ("SQL Server Agent (SALES)", r"D:\SQL\Binn\sqlagent.exe")
@@ -165,7 +172,8 @@ class S47CheckTests(unittest.TestCase):
     def test_impact_hedged(self):
         text = IMPACT["S47"]
         self.assertLessEqual(len(text), 220)
-        self.assertIn("may not run", text)
+        self.assertIn("may not run now or after a restart", text)
+        self.assertIn("not reported Running", text)
         for over in ("data loss", "will fail", "corrupt"):
             self.assertNotIn(over, text.lower())
 

@@ -58,7 +58,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S22 | Suspect pages (823/824 errors, bad checksum, torn page) in `msdb.dbo.suspect_pages` | high |
 | S23 | `DBCC CHECKDB` overdue or unverifiable (7 days) | medium |
 | S24 | SQL Agent jobs with a failed run in the last 7 days (top 20) | medium |
-| S47 | SQL Server Agent service not running, or not set to start automatically (Standard/Enterprise; not judged when the Agent row is missing) | medium |
+| S47 | SQL Server Agent service not reported `Running`, or not set to start automatically (EngineEdition 2 and 3; not judged when the Agent row is missing) | medium |
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
 | S31 | Volumes holding data or log files with under 15% free space (one reading, top 20) | medium |
@@ -429,10 +429,12 @@ alerts, but if Agent itself is stopped none of them run. S47 lists the Agent ser
 non-clustered instance (a clustered Agent is a cluster resource and its Windows start mode is
 Manual by design). The row is matched by the `SQLAGENT.EXE` executable or the
 `SQL Server Agent` service name; the executable path and service account are never returned.
-Only Standard and Enterprise/Developer are judged: Express has no Agent. A missing Agent row or
-status (SQL Server on Linux, where Agent is turned on with
-[`mssql-conf`](https://learn.microsoft.com/sql/linux/sql-server-linux-setup-sql-agent))
-is not judged, never clean. Fix advice uses SQL Server Configuration Manager
+Only `SERVERPROPERTY('EngineEdition')` 2 (Standard, Web, Business Intelligence) and 3
+(Enterprise, Developer, Evaluation) are judged: Express has no Agent. An Agent row may be
+absent on SQL Server on Linux, where Agent is turned on with
+[`mssql-conf`](https://learn.microsoft.com/sql/linux/sql-server-linux-setup-sql-agent);
+a missing Agent row or status is not judged, never clean. A pending state (starting,
+stopping) is listed as reported; the check does not see whether jobs ran. Fix advice uses SQL Server Configuration Manager
 ([Start, stop, pause, resume, and restart SQL Server services](https://learn.microsoft.com/sql/database-engine/configure-windows/start-stop-pause-resume-restart-sql-server-services)),
 confirms with the owner that Agent is meant to run, and checks for missed jobs and backups
 afterwards. S47 has offline tests only so far; the sample report lists it as not run.
