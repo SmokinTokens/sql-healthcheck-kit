@@ -53,6 +53,7 @@ as_sa "$HERE/seed-tempdb.sql"
 as_sa "$HERE/seed-dbstate.sql"
 as_sa "$HERE/seed-public.sql"
 as_sa "$HERE/seed-linked.sql"
+as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -234,3 +235,24 @@ echo "ok: LabLinkFixed server_id (sa, sys.servers) = $LINKID"
 # (LabLinkSelf) and per-login (LabLinkPerLogin) controls are not. seed-linked.sql already
 # proved as sa that no other catch-all fixed mapping exists.
 python3 "$HERE/assert-linked.py" "$OUT/results.json" "$LINKID"
+
+# Read, as sa and independent of S44/S45, the planted triggers' object_id and dates
+# ('object_id|create_date|modify_date', style 120). Only CR/LF are stripped: the dates hold a space.
+trig_sa() {
+  echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(object_id AS varchar(11)) + '|' + CONVERT(varchar(19), create_date, 120) + '|' + CONVERT(varchar(19), modify_date, 120) FROM sys.server_triggers WHERE name = N'$1'), 'NULL');" |
+    SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+    $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n'
+}
+LOGONSA=$(trig_sa lab_logon_allow) || LOGONSA=""
+DDLSA=$(trig_sa lab_ddl_createdb) || DDLSA=""
+case "$LOGONSA" in ''|NULL|*[!0-9:\ \|-]*) echo "FAIL: could not read lab_logon_allow as sa"; exit 1;; esac
+case "$DDLSA" in ''|NULL|*[!0-9:\ \|-]*) echo "FAIL: could not read lab_ddl_createdb as sa"; exit 1;; esac
+echo "ok: lab_logon_allow (sa, sys.server_triggers) = $LOGONSA"
+echo "ok: lab_ddl_createdb (sa, sys.server_triggers) = $DDLSA"
+
+# Proof 21: the reader login ran S44 (enabled logon triggers) and S45 (enabled server DDL
+# triggers): S44 lists exactly lab_logon_allow, S45 exactly lab_ddl_createdb, and the disabled
+# lab_logon_disabled is listed by neither. Every sa and hc_reader login after seed-triggers.sql
+# also passed through the enabled no-op logon trigger. seed-triggers.sql already proved as sa
+# that no other server trigger exists.
+python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA"

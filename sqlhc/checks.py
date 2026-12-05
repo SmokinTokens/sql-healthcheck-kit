@@ -1196,6 +1196,75 @@ ORDER BY 1, 2""",
                "off: those options turn off distributed queries and outgoing remote procedure calls, "
                "but the stored mapping stays configured.",
     },
+    {
+        # Enabled server-scoped LOGON triggers (sys.server_triggers with a LOGON row in
+        # sys.server_trigger_events, is_disabled = 0). A logon trigger runs at every login after
+        # authentication; an error or ROLLBACK in it fails the login (Msg 17892), sysadmin members
+        # included. The trigger body is never read (no OBJECT_DEFINITION, no sys.server_sql_modules),
+        # so the check cannot tell whether it blocks anyone. Disabled triggers are not listed.
+        # Fail closed: without VIEW ANY DEFINITION the catalog view hides server triggers, so one
+        # 'unknown' row is returned and stored as a check error.
+        # https://learn.microsoft.com/sql/relational-databases/triggers/logon-triggers
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-triggers-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-trigger-events-transact-sql
+        "id": "S44", "title": "Enabled logon triggers (run at every login)", "area": "Security",
+        "sql": """SELECT t.name, CONCAT(t.object_id, ''), t.type_desc,
+ CONVERT(varchar(19), t.create_date, 120), CONVERT(varchar(19), t.modify_date, 120),
+ 'enabled LOGON trigger: runs at every login; an error or ROLLBACK in it fails the login, sysadmin too'
+FROM sys.server_triggers t
+WHERE t.is_disabled = 0
+ AND EXISTS (SELECT 1 FROM sys.server_trigger_events e WHERE e.object_id = t.object_id AND e.type_desc = 'LOGON')
+UNION ALL
+SELECT '(server triggers)', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: this login lacks VIEW ANY DEFINITION, so server triggers are hidden'
+WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ORDER BY 1, 2""",
+        "cols": ["trigger", "object_id", "type", "created", "modified", "note"],
+        # object_id is numeric on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "object_id", "value": "unknown",
+                     "error": "not judged: this login cannot be shown to see every server trigger "
+                              "(needs VIEW ANY DEFINITION)"},
+        "severity": "medium",
+        "fix": "Do not drop or disable a listed logon trigger at once: it may enforce a login rule or an "
+               "audit that the owners rely on. First record its definition (an administrator can script it "
+               "in SSMS; this report never reads it) and find its owner and purpose. Review its code for "
+               "anything that can fail or slow down a login: tables it writes to, permissions of the "
+               "logins it runs as (or its EXECUTE AS), ROLLBACK paths, slow queries and distributed "
+               "transactions (error 3969). An error or ROLLBACK in a logon trigger fails the login "
+               "(error 17892), for sysadmin members too, and its messages go to the SQL Server error log, "
+               "not to the user. Before any change, confirm that an administrator can open the dedicated "
+               "administrator connection (DAC) on this server: DAC, or starting the Database Engine in "
+               "minimal configuration (-f), is the documented way back in when a logon trigger blocks "
+               "every connection. Test the change on a non-production server, then apply it in an agreed "
+               "window with an administrator session kept open, and confirm normal logins still work. "
+               "This check reads sys.server_triggers and sys.server_trigger_events only: it never reads "
+               "the trigger body, so it cannot tell whether the trigger blocks anyone or how long it takes. "
+               "Disabled logon triggers are not listed.",
+    },
+    {
+        # Enabled server-scoped DDL triggers (no LOGON event): context only. They run code when the
+        # listed server or database DDL events happen (CREATE DATABASE, ALTER LOGIN, ...).
+        # ddl_events counts the event rows in sys.server_trigger_events (event groups are stored as
+        # their member events). Body never read; disabled triggers not listed; fail closed as S44.
+        # https://learn.microsoft.com/sql/relational-databases/triggers/ddl-triggers
+        "id": "S45", "title": "Enabled server-level DDL triggers (context)", "area": "Inventory",
+        "sql": """SELECT t.name, CONCAT(t.object_id, ''), t.type_desc, CONCAT(COUNT(e.object_id), ''),
+ CONVERT(varchar(19), t.create_date, 120), CONVERT(varchar(19), t.modify_date, 120)
+FROM sys.server_triggers t
+LEFT JOIN sys.server_trigger_events e ON e.object_id = t.object_id
+WHERE t.is_disabled = 0
+ AND NOT EXISTS (SELECT 1 FROM sys.server_trigger_events l WHERE l.object_id = t.object_id AND l.type_desc = 'LOGON')
+GROUP BY t.name, t.object_id, t.type_desc, t.create_date, t.modify_date
+UNION ALL
+SELECT '(server triggers)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown'
+WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ORDER BY 1, 2""",
+        "cols": ["trigger", "object_id", "type", "ddl_events", "created", "modified"],
+        "unjudged": {"col": "object_id", "value": "unknown",
+                     "error": "not judged: this login cannot be shown to see every server trigger "
+                              "(needs VIEW ANY DEFINITION)"},
+        "severity": "info",
+    },
 ]
 
 DB_CHECKS = [

@@ -67,6 +67,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S41 | Databases not `ONLINE` (`RESTORING` labelled as possibly normal), or `ONLINE` but `SINGLE_USER` / `RESTRICTED_USER` | medium |
 | S42 | Server permissions granted to the `public` server role beyond Microsoft's defaults (`VIEW ANY DATABASE`, `CONNECT` on the default TSQL endpoints) | medium |
 | S43 | Linked servers with a catch-all login mapping to one fixed remote login (logins without their own mapping share it) | medium |
+| S44 | Enabled server logon triggers (run at every login; a fault can block logins, sysadmin too) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -89,7 +90,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D09 | More than 1,000 virtual log files (VLFs) in the transaction log | low |
 | D11 | Query Store OFF, READ_ONLY or ERROR, or not in the requested mode (SQL Server 2016+) | low |
 | D12 | `AUTO_UPDATE_STATISTICS` OFF, or user-table statistics older than 7 days and past the auto-update threshold (top 50) | low |
-| S01, S12, S14, D06 | Inventory, top waits, top queries by CPU (redacted), file sizes | context |
+| S01, S12, S14, S45, D06 | Inventory, top waits, top queries by CPU (redacted), enabled server-level DDL triggers, file sizes | context |
 
 The report also warns when uptime is under 7 days (DMV stats reset at restart) and when
 AUTO_CLOSE is on (it empties DMV stats for that database).
@@ -365,6 +366,34 @@ sa read. The seed grants the reader nothing, so the reader's privilege guard sti
 The `rpc out`/data access off, no-remote-login and not-judged branches have offline tests
 only. The sample report shows the lab result: only the catch-all `LabLinkFixed` mapping is
 listed.
+
+S44 and S45 read
+[`sys.server_triggers`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-triggers-transact-sql)
+and
+[`sys.server_trigger_events`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-trigger-events-transact-sql).
+S44 lists each enabled server trigger that fires on the `LOGON` event. A
+[logon trigger](https://learn.microsoft.com/sql/relational-databases/triggers/logon-triggers)
+runs at every login after authentication; an error or `ROLLBACK` in it fails the login
+(error 17892), for `sysadmin` members too, and its messages go to the error log, not the user.
+S45 lists each other enabled server-level
+[DDL trigger](https://learn.microsoft.com/sql/relational-databases/triggers/ddl-triggers)
+with its count of event rows, as context only (no finding). Both show name, `object_id`,
+type (T-SQL or CLR) and the created and modified dates. Neither reads the trigger body, so
+neither can tell whether a trigger blocks anyone or how long it runs. Disabled triggers are
+not listed. Without `VIEW ANY DEFINITION` the catalog view hides server triggers, so each
+check is stored as a check error (not judged), never a pass, and compare reads S44 as
+unknown. The S44 Fix never drops or disables a trigger at once: it records the definition,
+finds the owner, reviews the code for anything that can fail a login, confirms the dedicated
+administrator connection (DAC) works first (DAC or minimal configuration `-f` is the
+documented way back in), and tests any change with an administrator session kept open.
+Lab proof 21 (`lab/seed-triggers.sql`, `lab/assert-triggers.py`) plants an enabled logon
+trigger `lab_logon_allow` whose body only sets `NOCOUNT` (it cannot block a login; every
+later lab login passes through it), an enabled DDL trigger `lab_ddl_createdb` on
+`CREATE_DATABASE`, and a disabled logon trigger `lab_logon_disabled` as the control. The
+assert checks that the reader's S44 result is exactly `lab_logon_allow` and S45 exactly
+`lab_ddl_createdb`, with the `object_id` and dates sa read. The not-judged, CLR and
+multi-event branches have offline tests only. S44 and S45 have offline tests only so far;
+the sample report marks them not run.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -710,7 +739,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 47 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 49 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

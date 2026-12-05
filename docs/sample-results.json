@@ -570,6 +570,12 @@
       "catch-all mapping: logins without their own mapping use this remote login for the link"
      ]
     ]
+   },
+   "S44": {
+    "error": "not run: check added after this sample was generated"
+   },
+   "S45": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

@@ -164,10 +164,13 @@ def render_html(data, title="SQL Server Health Check"):
                  f'<p class="fix"><b>Fix:</b> {h(chk.get("fix", ""))}</p></section>')
 
     P.append("<h2>Context (no action implied)</h2>")
-    for cid in ("S12", "S14"):
+    for cid in ("S12", "S14", "S45"):
         chk = next(c for c in SERVER_CHECKS if c["id"] == cid)
-        P.append(f'<section class="card info"><h3>{cid} {h(chk["title"])}</h3>'
-                 + _table(chk["cols"], res["server"][cid].get("rows", [])) + "</section>")
+        r = res["server"][cid]
+        # An errored context check is not an empty list: say so instead of an empty table.
+        body = (f"<p>Not available: {h(r['error'])} (see Check errors).</p>" if "error" in r
+                else _table(chk["cols"], r.get("rows", [])))
+        P.append(f'<section class="card info"><h3>{cid} {h(chk["title"])}</h3>' + body + "</section>")
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
         P.append(f'<section class="card info"><h3>D06 File sizes - {h(db)}</h3>'
