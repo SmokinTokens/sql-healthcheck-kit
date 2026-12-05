@@ -278,6 +278,45 @@ FROM sys.sql_logins WHERE is_policy_checked = 0 AND name NOT LIKE '##%'""",
         "fix": "Disable sa once named admin logins exist. A disabled login can still be impersonated, so also review IMPERSONATE grants.",
     },
     {
+        # Database owner (sys.databases.owner_sid) per user database, matched to logins by SID
+        # in sys.server_principals; VIEW ANY DEFINITION makes every login visible to the reader.
+        # sa is principal_id 1 even if renamed. A disabled owner login is not listed: Microsoft's
+        # ALTER AUTHORIZATION page shows a disabled SQL login as a database owner. Snapshots
+        # (source_database_id NOT NULL) are skipped. TRUSTWORTHY is S04's job.
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-authorization-transact-sql
+        "id": "S33", "title": "Database owner has no login, or is an enabled login other than sa",
+        "area": "Security",
+        "sql": """SELECT d.name, ISNULL(sp.name, 'NO LOGIN'), ISNULL(sp.type_desc, 'NONE'),
+ CASE WHEN sp.sid IS NULL THEN 'owner has no login on this server'
+      ELSE 'owned by an enabled login other than sa' END
+FROM sys.databases d
+LEFT JOIN sys.server_principals sp ON sp.sid = d.owner_sid
+WHERE d.database_id > 4 AND d.source_database_id IS NULL
+  AND (sp.sid IS NULL OR (sp.principal_id <> 1 AND sp.is_disabled = 0))
+ORDER BY d.name""",
+        "cols": ["database", "owner", "owner_type", "issue"], "severity": "low",
+        "fix": "Change nothing until the database's owner agrees. First record the current owner SID "
+               "(sys.databases.owner_sid) and an approved rollback plan: restoring the original owner may "
+               "require re-establishing its login. If a listed login owns the database by design (for "
+               "example a dedicated owner login), leave it. 'Owner has no login' often follows a restore or "
+               "attach from another server, or a removed account; a Windows owner may also authenticate "
+               "through a group login with no matching individual login. Code that runs as the owner "
+               "(EXECUTE AS OWNER, or as dbo) can fail in either case. Before changing ownership, review "
+               "EXECUTE AS OWNER/dbo modules, cross-database ownership chaining and TRUSTWORTHY together: "
+               "changing the owner can change impersonated privileges and enable or break cross-database "
+               "access, so test these paths with the proposed owner before production. To change the "
+               "owner, pick the login your standard names (sa, or a dedicated login that is disabled), "
+               "then in a change window run ALTER AUTHORIZATION ON DATABASE::<database> TO <login>. The new "
+               "owner becomes dbo with full control of the database, and the old owner loses the dbo "
+               "mapping, so first check whether an application or job relied on it and give that login the "
+               "role it needs, then test. If the change fails with Msg 15110 (the new owner already has a "
+               "user in the database), do not drop that user to make it work: it may own schemas or hold "
+               "permissions; pick another owner or treat it as a separate, reviewed change. Do not use the "
+               "deprecated sp_changedbowner. A sysadmin owner combined with TRUSTWORTHY ON (S04) is a "
+               "separate risk that changing the owner alone does not settle.",
+    },
+    {
         "id": "S11", "title": "tempdb data files vs CPUs", "area": "Configuration",
         "sql": """SELECT COUNT(*), (SELECT cpu_count FROM sys.dm_os_sys_info)
 FROM sys.master_files WHERE database_id = 2 AND type = 0

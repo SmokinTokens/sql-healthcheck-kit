@@ -37,6 +37,7 @@ IMPACT = {
     "S07": "Default instance settings can let SQL Server starve the operating system of memory or waste CPU, which may show up as slowdowns at busy times.",
     "S08": "Each enabled sysadmin login can read, change or delete any data on the server, so one stolen password or mistake on any of them can affect the whole business.",
     "S09": "Logins with the password policy off can keep weak or never-changed passwords, which may make them easier targets for guessing attacks.",
+    "S33": "These databases are owned by an enabled login other than sa, or by an account with no login here; the owner has full control of the database, so confirm each owner is intended before changing anything.",
     "S10": "The built-in administrator login (sa, even if renamed) is enabled, and it has full control, so a guessed or leaked password would hand over the whole server.",
     "S11": "Too few tempdb files can cause queueing inside SQL Server when many users sort or report at the same time.",
     "S12": "This shows where the server spends its waiting time, for context only.",

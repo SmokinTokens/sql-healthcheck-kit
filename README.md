@@ -71,6 +71,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S11 | tempdb data files vs CPUs | low |
 | S25 | Enabled SQL Agent jobs with no enabled schedule (top 50) | low |
 | S27 | Last full backup: native backup encryption not recorded in msdb (skipped on Express/Web) | low |
+| S33 | Database owner has no login on this server, or is an enabled login other than `sa` | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -198,6 +199,27 @@ protected by an EKM asymmetric key, and certificates in user databases are out o
 Server 2022 the DMV needs `VIEW SERVER SECURITY STATE`, which the granted `VIEW SERVER STATE`
 covers. `sqlhc.compare` reports an S29 row that disappears as unknown, not fixed: history may
 have been purged or the last encrypted backup may have left the 30-day window.
+
+S33 reads each user database's `owner_sid` from
+[sys.databases](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+and matches it by SID to `sys.server_principals` (visible to the reader through `VIEW ANY
+DEFINITION`). It lists `owner has no login on this server` when no login has that SID (common
+after a restore or attach from another server, or when the owner's account was removed), and
+`owned by an enabled login other than sa` otherwise. `sa` is matched by `principal_id` 1, so a
+renamed `sa` still counts. A disabled owner login is not listed: Microsoft shows a disabled SQL
+login as a database owner on the
+[ALTER AUTHORIZATION](https://learn.microsoft.com/sql/t-sql/statements/alter-authorization-transact-sql)
+page. Database snapshots are skipped. A listed owner may be intended (a dedicated owner login),
+so the advice starts with the database owner's agreement and records the current `owner_sid`
+and a rollback plan first. A Windows owner may authenticate through a group login, so `no
+login` does not prove the owner account is gone. Changing the owner can change what
+`EXECUTE AS OWNER`/`dbo` code may do, and can enable or break cross-database ownership
+chaining, so review those together with
+[TRUSTWORTHY](https://learn.microsoft.com/sql/relational-databases/security/trustworthy-database-property)
+and test with the proposed owner before production. The fix is `ALTER AUTHORIZATION ON DATABASE::<database> TO <login>` in a change window;
+the old owner loses its `dbo` mapping, and if the new owner already has a user in the database
+the change fails with Msg 15110. The advice never drops that user to make the change work.
+`TRUSTWORTHY` is reported by S04.
 
 S24 and S25 read `msdb.dbo.sysjobs`, `sysjobhistory`, `sysjobschedules` and `sysschedules`
 ([sysjobhistory](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysjobhistory-transact-sql):
@@ -339,7 +361,12 @@ with `lab/assert-backup-quality.py`, and that D11 lists the `QsReadOnly` databas
 (Query Store `READ_ONLY`) but not DemoShop (`READ_WRITE`) with `lab/assert-qs.py`, and that
 D12 lists the `StatsOff` database (`AUTO_UPDATE_STATISTICS OFF`) but not DemoShop with
 `lab/assert-stats.py` (a fresh container holds no week-old statistics, so the stale branch
-is tested offline only). Passwords are random and are never put on
+is tested offline only), and that S33 lists `OwnerLogin` (owned by an enabled login other
+than `sa`) but not the disabled-owner, snapshot and `sa`-owned controls with
+`lab/assert-owner.py`. `DROP LOGIN` on a database owner fails (Msg 15174), so
+`lab/seed-owner.sql` detaches `OwnerGone`, drops its owner login and attaches it again; the
+script reads the resulting owner as `sa` and S33 must list `OwnerGone` as `owner has no
+login` only if `sa` saw no owner login. Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
@@ -408,7 +435,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 36 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 37 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

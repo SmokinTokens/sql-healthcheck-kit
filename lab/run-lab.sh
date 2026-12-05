@@ -47,6 +47,7 @@ as_sa "$HERE/seed-tlog.sql"
 as_sa "$HERE/seed-qs.sql"
 as_sa "$HERE/seed-certs.sql"
 as_sa "$HERE/seed-stats.sql"
+as_sa "$HERE/seed-owner.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -105,3 +106,17 @@ python3 "$HERE/assert-certs.py" "$OUT/results.json"
 # Proof 9: the reader login ran D12 (statistics): StatsOff AUTO_UPDATE_STATISTICS OFF listed,
 # DemoShop (ON) not listed; the count of statistics it could not read is printed.
 python3 "$HERE/assert-stats.py" "$OUT/results.json"
+
+# Read, as sa and independent of S33, who owns OwnerGone after seed-owner.sql detached it,
+# dropped its owner login and attached it again: NOLOGIN (no login has the owner SID) or
+# SA (the attach made sa the owner). Anything else fails here, before proof 10.
+GONE=$(echo "SET NOCOUNT ON; SELECT CASE WHEN SUSER_SNAME(owner_sid) IS NULL THEN 'NOLOGIN' WHEN owner_sid = 0x01 THEN 'SA' ELSE 'OTHER' END FROM sys.databases WHERE name = N'OwnerGone';" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || GONE=""
+case "$GONE" in NOLOGIN|SA) ;; *) echo "FAIL: could not read the OwnerGone owner state as sa"; exit 1;; esac
+echo "ok: OwnerGone owner after attach (sa, sys.databases) = $GONE"
+
+# Proof 10: the reader login ran S33 (database owner): OwnerLogin (enabled non-sa owner)
+# listed, and OwnerGone as 'owner has no login' when sa saw NOLOGIN; the disabled-owner,
+# snapshot and sa-owned controls are not listed.
+python3 "$HERE/assert-owner.py" "$OUT/results.json" "$GONE"
