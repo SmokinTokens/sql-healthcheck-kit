@@ -558,6 +558,9 @@
       "granted to public; every login is a member of public"
      ]
     ]
+   },
+   "S43": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

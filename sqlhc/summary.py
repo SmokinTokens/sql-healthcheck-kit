@@ -59,6 +59,7 @@ IMPACT = {
     "S40": "Cost threshold for parallelism is at the default 5 (in use or waiting for RECONFIGURE), so small queries may get parallel plans and use more CPU than needed, or the setting could not be read.",
     "S41": "These databases are not ONLINE or not open to all users, so applications may not reach them; some states are normal (a restore or standby copy), and an unknown row means the state could not be read.",
     "S42": "These server permissions are granted to the public role, which every login (new ones too) is a member of, so they reach any login without a DENY.",
+    "S43": "Every local login without its own mapping reaches these linked servers as one fixed remote login, so any login can use that remote login's rights there.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

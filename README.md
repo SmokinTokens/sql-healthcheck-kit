@@ -66,6 +66,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S35 | SQL Server version past Microsoft mainstream or extended support (fixed date table, no network) | medium |
 | S41 | Databases not `ONLINE` (`RESTORING` labelled as possibly normal), or `ONLINE` but `SINGLE_USER` / `RESTRICTED_USER` | medium |
 | S42 | Server permissions granted to the `public` server role beyond Microsoft's defaults (`VIEW ANY DATABASE`, `CONNECT` on the default TSQL endpoints) | medium |
+| S43 | Linked servers whose catch-all login mapping makes every local login connect as one fixed remote login | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -332,6 +333,34 @@ listed). The reader login already holds `VIEW SERVER STATE`, so the seed does no
 the reader can do, and the reader's privilege guard still passes. The grant-option, other
 class, unnamed securable and not-judged branches have offline tests only. The sample report
 shows the lab result: that one row.
+S43 reads
+[`sys.servers`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-servers-transact-sql)
+and
+[`sys.linked_logins`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-linked-logins-transact-sql)
+and lists each linked server (`is_linked` = 1) whose catch-all login mapping
+(`local_principal_id` 0, what
+[`sp_addlinkedsrvlogin`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-addlinkedsrvlogin-transact-sql)
+writes when `@locallogin` is NULL) uses one fixed remote login (`uses_self_credential` 0 and
+a `remote_name`). Every local login that has no mapping of its own then reaches the remote
+server as that remote login. Each row shows the remote login name and whether `rpc out` and
+data access are on. It never reads the stored password (the catalog view does not expose it).
+Per-login mappings, a catch-all that uses each login's own credentials (the default), and a
+catch-all with no remote login are not listed. The reader must hold `VIEW ANY DEFINITION`,
+and `VIEW SERVER SECURITY STATE` on SQL Server 2022 and later; otherwise S43 is stored as a
+check error (not judged), never a pass, and compare reads that run as unknown. S43 does not
+connect to the remote server, so it cannot see what the remote login may do there. The Fix
+never drops anything at once: it records the current mappings, finds the jobs and code that
+use the link with their owners, cuts the remote login down to what it needs, then gives only
+the logins that need the link their own mapping (or switches the catch-all to each login's
+own credentials) in an agreed window. Lab proof 20 (`lab/seed-linked.sql`,
+`lab/assert-linked.py`) creates three loopback linked servers on the throwaway container
+(no query runs through them): `LabLinkFixed` with a catch-all mapping to the disabled,
+permissionless login `lab_link_remote` and `rpc out` on, `LabLinkSelf` with the default
+self-credential mapping, and `LabLinkPerLogin` with only a per-login mapping. The assert
+checks that the reader's S43 result is exactly the `LabLinkFixed` row, with the `server_id`
+sa read. The seed grants the reader nothing, so the reader's privilege guard still passes.
+The `rpc out`/data access off, no-remote-login and not-judged branches have offline tests
+only. The sample report marks S43 as not run until the lab has run.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -677,7 +706,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 46 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 47 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
