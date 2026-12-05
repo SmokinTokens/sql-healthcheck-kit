@@ -422,7 +422,13 @@
     "rows": []
    },
    "S36": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "(engine service row not found)",
+      "unknown",
+      "sys.dm_server_services has no row for this engine process; check the error log startup line Database Instant File Initialization"
+     ]
+    ]
    }
   },
   "db": {

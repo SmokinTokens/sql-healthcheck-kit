@@ -158,7 +158,8 @@ this kit version, or an unreadable version string) is not judged: instead of sil
 collector records S35 as a check error starting `not judged:`, so the report says the
 assessment is incomplete (never clean, and not a finding), and the re-check comparison treats
 S35 as unknown, never fixed, new or unchanged, for that run. Look that release up on the
-Microsoft Lifecycle site. S35 has offline tests only so far.
+Microsoft Lifecycle site. The lab release is in mainstream support, so the lab proves only the
+no-finding branch; the other branches have offline tests only.
 S36 reads `instant_file_initialization_enabled` from
 [`sys.dm_server_services`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql)
 for the Database Engine service only (matched by process ID, so SQL Server Agent and
@@ -174,8 +175,9 @@ overwritten, so the Fix asks the server owner to decide first. TDE databases can
 for data files, and log files are zeroed except growths up to 64 MB from SQL Server 2022.
 The Fix steps (Local Security Policy, service restart) are for Windows. S36 needs no lab
 seed (the setting belongs to the service); the lab compares the reader's S36 result with
-what `sa` reads from the same DMV, which proves only the branch the lab server is on. S36 has
-offline tests only so far; the sample report shows it as not run until the lab sample is regenerated.
+what `sa` reads from the same DMV, which proves only the branch the lab server is on. In the
+lab the engine row was not found, so the sample report shows S36 as unknown; the other
+branches have offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

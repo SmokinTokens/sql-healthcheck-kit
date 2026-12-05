@@ -155,16 +155,20 @@ class S36CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
             source = f.read()
         self.assertIn("| S36 |", readme)
-        self.assertIn("S36 has offline tests only so far", readme)
+        self.assertIn("the sample report shows S36 as unknown", readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
         for slug in ("sys-dm-server-services-transact-sql", "database-instant-file-initialization"):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s36_not_run(self):
-        with open(os.path.join(ROOT, "docs", "sample.md"), encoding="utf-8") as f:
-            sample = f.read()
-        self.assertIn("- S36: not run: check added after this sample was generated", sample)
+    def test_sample_has_real_s36_result(self):
+        # Lab run 2026-12-04: the reader found no engine row in sys.dm_server_services -> unknown.
+        import json
+        with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
+            sample = json.load(f)
+        s36 = sample["results"]["server"]["S36"]
+        self.assertNotIn("error", s36)
+        self.assertEqual([r[1] for r in s36["rows"]], ["unknown"])
 
 
 if __name__ == "__main__":
