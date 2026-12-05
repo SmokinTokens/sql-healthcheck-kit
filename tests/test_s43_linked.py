@@ -23,7 +23,7 @@ from sqlhc.runner import guard  # noqa: E402
 from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S43 = next(c for c in SERVER_CHECKS if c["id"] == "S43")
-NOTE = "catch-all mapping: every local login without its own mapping connects as this remote login"
+NOTE = "catch-all mapping: logins without their own mapping use this remote login for the link"
 UNKNOWN = ["(linked servers)", "unknown", "unknown", "unknown", "unknown",
            "unknown: this login lacks VIEW ANY DEFINITION, or VIEW SERVER SECURITY STATE on SQL Server 2022+"]
 
@@ -124,7 +124,9 @@ class S43TextTests(unittest.TestCase):
                        "agreed window", "@locallogin set", "@useself", "test those jobs and applications",
                        "also hides the linked server", "only after confirming nothing calls procedures",
                        "Never put the remote password", "does not read the stored password",
-                       "does not connect to the remote server"):
+                       "does not connect to the remote server", "whether the remote login works",
+                       "@server = N'<linked server>', @optname = N'rpc out'",
+                       "rpc out and data access are both off"):
             self.assertIn(phrase, fix)
         self.assertLess(fix.index("Do not drop"), fix.index("record the current mappings"))
         self.assertLess(fix.index("record the current mappings"), fix.index("agreed window"))
@@ -136,7 +138,7 @@ class S43TextTests(unittest.TestCase):
         text = IMPACT["S43"]
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
-        for word in ("Every local login", "one fixed remote login", "rights there"):
+        for word in ("one fixed remote login", "may share", "if the link connects"):
             self.assertIn(word, text)
         self.assertNotIn("could not be read", text)
 
@@ -194,7 +196,8 @@ class S43TextTests(unittest.TestCase):
         for phrase in ("S43 reads", "`local_principal_id` 0", "It never reads the stored password",
                        "Lab proof 20", "the reader's privilege guard still passes",
                        "stored as a check error", "`VIEW SERVER SECURITY STATE` on SQL Server 2022",
-                       "cannot see what the remote login may do there"):
+                       "cannot see whether the remote login works",
+                       "a row is listed even when both are off"):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 

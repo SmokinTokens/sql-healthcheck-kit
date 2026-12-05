@@ -18,7 +18,7 @@ import re
 import sys
 
 COLS = ["linked_server", "server_id", "remote_login", "rpc_out", "data_access", "note"]
-NOTE = "catch-all mapping: every local login without its own mapping connects as this remote login"
+NOTE = "catch-all mapping: logins without their own mapping use this remote login for the link"
 OFFLINE = "the rpc/data access off, no-remote-login and not-judged branches are proven offline only"
 ID_RE = re.compile(r"[1-9][0-9]{0,8}", re.ASCII)
 

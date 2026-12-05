@@ -1140,7 +1140,8 @@ ORDER BY 1, 3, 4""",
         # Linked servers whose catch-all login mapping (local_principal_id = 0, the entry
         # sp_addlinkedsrvlogin writes when @locallogin is NULL) uses one fixed remote login
         # (uses_self_credential = 0, remote_name set): every local login without its own mapping
-        # reaches the remote server as that login. Per-login mappings, self-credential mappings
+        # is mapped to that login. Rows are listed even with rpc out and data access off, and the
+        # check does not prove the remote login works or what it may do remotely. Per-login mappings, self-credential mappings
         # and a catch-all with no remote login (connects with no login) are not listed. The
         # stored password is never exposed by the catalog view and is not read.
         # Fail closed: a login without VIEW ANY DEFINITION (and, on SQL Server 2022+, VIEW
@@ -1148,12 +1149,12 @@ ORDER BY 1, 3, 4""",
         # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-linked-logins-transact-sql
         # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-servers-transact-sql
         # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-addlinkedsrvlogin-transact-sql
-        "id": "S43", "title": "Linked servers where every local login connects as one fixed remote login",
+        "id": "S43", "title": "Linked servers with a catch-all mapping to one fixed remote login",
         "area": "Security",
         "sql": """SELECT s.name, CONCAT(s.server_id, ''), l.remote_name,
  CASE WHEN s.is_rpc_out_enabled = 1 THEN 'on' ELSE 'off' END,
  CASE WHEN s.is_data_access_enabled = 1 THEN 'on' ELSE 'off' END,
- 'catch-all mapping: every local login without its own mapping connects as this remote login'
+ 'catch-all mapping: logins without their own mapping use this remote login for the link'
 FROM sys.servers s
 JOIN sys.linked_logins l ON l.server_id = s.server_id AND l.local_principal_id = 0
 WHERE s.is_linked = 1 AND s.server_id > 0 AND l.uses_self_credential = 0 AND l.remote_name IS NOT NULL
@@ -1183,11 +1184,13 @@ ORDER BY 1, 2""",
                "'TRUE'; Windows logins may need Kerberos delegation), and test those jobs and applications. "
                "Removing the catch-all (sp_droplinkedsrvlogin with @locallogin = NULL) also hides the "
                "linked server from logins with no mapping of their own. rpc_out on means logins can also "
-               "run remote procedures as the remote login; turn it off (sp_serveroption 'rpc out' "
-               "'false') only after confirming nothing calls procedures through the link. Never put the "
+               "run remote procedures as the remote login; turn it off (EXEC master.dbo.sp_serveroption "
+               "@server = N'<linked server>', @optname = N'rpc out', @optvalue = N'false') only after confirming nothing calls procedures through the link. Never put the "
                "remote password in a ticket or report. This check reads sys.servers and sys.linked_logins "
                "only: it does not list per-login mappings, does not read the stored password, and does "
-               "not connect to the remote server, so it cannot see what the remote login is allowed to do.",
+               "not connect to the remote server, so it cannot tell whether the remote login works or what "
+               "it is allowed to do there. A row is listed even when rpc out and data access are both "
+               "off (then the mapping is unused until someone turns them on).",
     },
 ]
 

@@ -66,7 +66,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S35 | SQL Server version past Microsoft mainstream or extended support (fixed date table, no network) | medium |
 | S41 | Databases not `ONLINE` (`RESTORING` labelled as possibly normal), or `ONLINE` but `SINGLE_USER` / `RESTRICTED_USER` | medium |
 | S42 | Server permissions granted to the `public` server role beyond Microsoft's defaults (`VIEW ANY DATABASE`, `CONNECT` on the default TSQL endpoints) | medium |
-| S43 | Linked servers whose catch-all login mapping makes every local login connect as one fixed remote login | medium |
+| S43 | Linked servers with a catch-all login mapping to one fixed remote login (logins without their own mapping share it) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -341,14 +341,15 @@ and lists each linked server (`is_linked` = 1) whose catch-all login mapping
 (`local_principal_id` 0, what
 [`sp_addlinkedsrvlogin`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-addlinkedsrvlogin-transact-sql)
 writes when `@locallogin` is NULL) uses one fixed remote login (`uses_self_credential` 0 and
-a `remote_name`). Every local login that has no mapping of its own then reaches the remote
-server as that remote login. Each row shows the remote login name and whether `rpc out` and
-data access are on. It never reads the stored password (the catalog view does not expose it).
+a `remote_name`). Every local login that has no mapping of its own is then mapped to that
+remote login: if the link connects, those logins share its remote identity. Each row shows the remote login name and whether `rpc out` and
+data access are on; a row is listed even when both are off. It never reads the stored password (the catalog view does not expose it).
 Per-login mappings, a catch-all that uses each login's own credentials (the default), and a
 catch-all with no remote login are not listed. The reader must hold `VIEW ANY DEFINITION`,
 and `VIEW SERVER SECURITY STATE` on SQL Server 2022 and later; otherwise S43 is stored as a
 check error (not judged), never a pass, and compare reads that run as unknown. S43 does not
-connect to the remote server, so it cannot see what the remote login may do there. The Fix
+connect to the remote server, so it cannot see whether the remote login works or what
+it may do there. The Fix
 never drops anything at once: it records the current mappings, finds the jobs and code that
 use the link with their owners, cuts the remote login down to what it needs, then gives only
 the logins that need the link their own mapping (or switches the catch-all to each login's
