@@ -60,6 +60,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S24 | SQL Agent jobs with a failed run in the last 7 days (top 20) | medium |
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
+| S31 | Volumes holding data or log files with under 15% free space (one reading, top 20) | medium |
 | S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
@@ -93,6 +94,20 @@ so this is what a finding looks like (illustrative values, not lab output):
 | database | file | type | reads | avg_read_ms | writes | avg_write_ms |
 |---|---|---|---|---|---|---|
 | Sales | Sales_log | LOG | 12 | 0.4 | 48210 | 27.3 |
+
+S31 reads `sys.dm_os_volume_stats` for each data and log file in `sys.master_files`
+(`VIEW SERVER STATE`; on SQL Server 2022 and later the DMV needs `VIEW SERVER PERFORMANCE
+STATE`, which `VIEW SERVER STATE` covers) and lists each volume once, with its mount point,
+never file paths
+([sys.dm_os_volume_stats](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-volume-stats-transact-sql)).
+It is one reading at one moment: free space moves with growth, backups and other files on the
+volume, so `sqlhc.compare` reports a row that disappears as unknown, not fixed. On Linux the
+DMV returns no mount point or volume id, so a volume shows as `(not reported, <size> GB)`.
+Volumes of the same size then share one row, which shows the lowest free space among them
+and their combined file counts: a low reading is never hidden, but check each volume's free
+space on the host. Volumes that hold only FILESTREAM or full-text files are not checked.
+S31 has been run in the lab container; the sample report shows its real result (no
+low-space volume found).
 
 S34 reads `sys.configurations` (public role; on SQL Server 2022 and later it needs
 `VIEW SERVER PERFORMANCE STATE`, which `VIEW SERVER STATE` in `sql/grant-reader.sql` covers) and lists surface-area features that
@@ -393,7 +408,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 35 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 36 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

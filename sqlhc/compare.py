@@ -55,12 +55,16 @@ KEY_COLS = {
     "S26": ["database"], "S27": ["database"],
     # S29: one row per certificate name (unique in master); counts and dates are details.
     "S29": ["certificate"],
+    # S31: one row per volume, keyed by its label: a resized mounted volume is a changed
+    # detail. Linux reports no mount point, so the label there already holds the size
+    # ("(not reported, 100.0 GB)"); a resize then shows as new + unknown, never as fixed.
+    "S31": ["volume"],
     # S34: one row per setting name; values and the note are details.
     "S34": ["setting"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
-CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "D07": 50, "D12": 50}
+CAPPED = {"S13": 10, "S21": 15, "S22": 20, "S24": 20, "S25": 50, "S31": 20, "D07": 50, "D12": 50}
 # Checks whose run can see only part of the items: when that run holds the marker row,
 # an item it does not list may only have been unreadable, so it is unknown, never fixed
 # or new. D12: dm_db_stats_properties returns no row for statistics the login may not view.
@@ -90,6 +94,10 @@ WINDOWED.update({"S26": _BACKUP_HISTORY, "S27": _BACKUP_HISTORY})
 # purging rather than a key export or a new certificate.
 WINDOWED["S29"] = ("after: backup history may have been purged or the last encrypted backup left the "
                    "30-day window; confirm the private key export or new certificate")
+# S31 is one free-space reading: space comes back when backup files are moved off or a
+# log is backed up, and can drop again before the next run, so a vanished row is unknown.
+WINDOWED["S31"] = ("after: free space is one reading and can drop again; confirm the cause was "
+                   "fixed or capacity was added")
 STATUSES = ("new", "fixed", "changed", "unchanged", "unknown")
 # Checks whose row names an unordered pair: (IX_A, IX_B) and (IX_B, IX_A) are the
 # same finding. D02 orders the pair by index_id, which a drop/recreate can flip.
