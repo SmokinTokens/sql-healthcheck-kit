@@ -49,7 +49,7 @@ class AssertVersionTests(unittest.TestCase):
         self.assertIn("offline only", out)
 
     def test_supported_with_row_fails(self):
-        row = ["16.0.4135.4", "SQL Server 2022", "past mainstream support", "2028-01-12", "2033-01-12", "x"]
+        row = ["16.0.4135.4", "SQL Server 2022", "past mainstream support", "2028-01-11", "2033-01-11", "x"]
         rc, out = self.run_on({"rows": [row]})
         self.assertEqual(rc, 1)
         self.assertIn("FAIL", out)
@@ -68,13 +68,13 @@ class AssertVersionTests(unittest.TestCase):
         self.assertIn("past extended support", out)
 
     def test_boundary_last_supported_day_is_no_row(self):
-        rc, out = self.run_on({"rows": []}, seen="15.0.4430.1|20250301")
+        rc, out = self.run_on({"rows": []}, seen="15.0.4430.1|20250228")
         self.assertEqual(rc, 0, out)
-        rc, out = self.run_on({"rows": []}, seen="15.0.4430.1|20250302")
+        rc, out = self.run_on({"rows": []}, seen="15.0.4430.1|20250301")
         self.assertEqual(rc, 1)
 
     def test_wrong_state_or_missing_row_fails(self):
-        row = ["15.0.4430.1", "SQL Server 2019", "past extended support", "2025-03-01", "2030-01-09", "x"]
+        row = ["15.0.4430.1", "SQL Server 2019", "past extended support", "2025-02-28", "2030-01-08", "x"]
         self.assertEqual(self.run_on({"rows": [row]}, seen="15.0.4430.1|20261204")[0], 1)
         self.assertEqual(self.run_on({"rows": []}, seen="15.0.4430.1|20261204")[0], 1)
         row[2] = "past mainstream support"

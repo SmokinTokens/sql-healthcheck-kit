@@ -21,18 +21,21 @@ from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S35 = next(c for c in SERVER_CHECKS if c["id"] == "S35")
 
-# Microsoft Lifecycle "Support Dates" (Fixed policy), read 2026-12-01 from
+# Microsoft Lifecycle "Support Dates" (Fixed policy), read 2026-12-04 from
 # https://learn.microsoft.com/lifecycle/products/<product> (see the comment in checks.py).
+# Each value is the published last supported day (Pacific Time), as the "Ending Support in
+# <year>" lists and the raw page data state it; the rendered product table shows the end
+# instant (06:59:59 UTC of the next day), so it reads one day later. S35 fires on today > end.
 LIFECYCLE = {
-    9: ("SQL Server 2005", "2011-04-13", "2016-04-13"),
-    10: ("SQL Server 2008 or 2008 R2", "2014-07-09", "2019-07-10"),
-    11: ("SQL Server 2012", "2017-07-12", "2022-07-13"),
-    12: ("SQL Server 2014", "2019-07-10", "2024-07-10"),
-    13: ("SQL Server 2016", "2021-07-14", "2026-07-15"),
-    14: ("SQL Server 2017", "2022-10-12", "2027-10-13"),
-    15: ("SQL Server 2019", "2025-03-01", "2030-01-09"),
-    16: ("SQL Server 2022", "2028-01-12", "2033-01-12"),
-    17: ("SQL Server 2025", "2031-01-07", "2036-01-07"),
+    9: ("SQL Server 2005", "2011-04-12", "2016-04-12"),
+    10: ("SQL Server 2008 or 2008 R2", "2014-07-08", "2019-07-09"),
+    11: ("SQL Server 2012", "2017-07-11", "2022-07-12"),
+    12: ("SQL Server 2014", "2019-07-09", "2024-07-09"),
+    13: ("SQL Server 2016", "2021-07-13", "2026-07-14"),
+    14: ("SQL Server 2017", "2022-10-11", "2027-10-12"),
+    15: ("SQL Server 2019", "2025-02-28", "2030-01-08"),
+    16: ("SQL Server 2022", "2028-01-11", "2033-01-11"),
+    17: ("SQL Server 2025", "2031-01-06", "2036-01-06"),
 }
 
 
@@ -139,14 +142,34 @@ class S35CheckTests(unittest.TestCase):
     def test_supported_versions_give_no_rows(self):
         self.assertEqual(run("16.0.4305.4", "2026-12-01"), [])
         self.assertEqual(run("17.0.1000.7", "2026-12-01"), [])
-        self.assertEqual(run("15.0.4430.1", "2025-02-28"), [])  # day before 2019 mainstream end
+        self.assertEqual(run("15.0.4430.1", "2025-02-28"), [])  # 2019 last mainstream day
+
+    def test_published_last_day_and_next_day(self):
+        # Pinned from Microsoft's own "Ending Support in <year>" lists, independent of the
+        # table above: (version, last supported day, next day, state on the next day).
+        cases = (
+            ("15.0.4430.1", "2025-02-28", "2025-03-01", "past mainstream support"),  # 2019 mainstream
+            ("15.0.4430.1", "2030-01-08", "2030-01-09", "past extended support"),    # 2019 extended
+            ("16.0.4135.4", "2028-01-11", "2028-01-12", "past mainstream support"),  # 2022 mainstream
+            ("16.0.4135.4", "2033-01-11", "2033-01-12", "past extended support"),    # 2022 extended
+            ("14.0.3456.2", "2027-10-12", "2027-10-13", "past extended support"),    # 2017 extended
+            ("12.0.6024.0", "2024-07-09", "2024-07-10", "past extended support"),    # 2014 extended
+            ("11.0.7001.0", "2022-07-12", "2022-07-13", "past extended support"),    # 2012 extended
+        )
+        for v, last, nxt, state in cases:
+            on_last = run(v, last)
+            if state == "past mainstream support":
+                self.assertEqual(on_last, [], (v, last))
+            else:
+                self.assertEqual(on_last[0][2], "past mainstream support", (v, last))
+            self.assertEqual(run(v, nxt)[0][2], state, (v, nxt))
 
     def test_past_mainstream(self):
         rows = run("15.0.4430.1", "2026-12-01")
         self.assertEqual(len(rows), 1)
         r = rows[0]
         self.assertEqual(r[:5], ["15.0.4430.1", "SQL Server 2019", "past mainstream support",
-                                 "2025-03-01", "2030-01-09"])
+                                 "2025-02-28", "2030-01-08"])
         self.assertIn("still ships security updates", r[5])
 
     def test_past_extended_with_esu_caveat(self):
@@ -243,7 +266,7 @@ class S35CheckTests(unittest.TestCase):
         self.assertIn("day after", readme)
 
 
-OLD = ["13.0.6300.2", "SQL Server 2016", "past extended support", "2021-07-14", "2026-07-15", "n"]
+OLD = ["13.0.6300.2", "SQL Server 2016", "past extended support", "2021-07-13", "2026-07-14", "n"]
 UNJ = ["18.0.100.1", "not in date table", NOT_JUDGED, "", "", "n"]
 UNJ19 = ["19.0.1.1", "not in date table", NOT_JUDGED, "", "", "n"]
 

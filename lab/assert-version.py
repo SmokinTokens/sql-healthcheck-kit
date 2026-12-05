@@ -19,15 +19,15 @@ WIDTH = 6
 # Major -> (release, mainstream end, extended end): Microsoft Lifecycle support dates, the
 # same table as S35 in sqlhc/checks.py (tests/test_lab_version.py pins the two together).
 LIFECYCLE = {
-    9: ("SQL Server 2005", "2011-04-13", "2016-04-13"),
-    10: ("SQL Server 2008 or 2008 R2", "2014-07-09", "2019-07-10"),
-    11: ("SQL Server 2012", "2017-07-12", "2022-07-13"),
-    12: ("SQL Server 2014", "2019-07-10", "2024-07-10"),
-    13: ("SQL Server 2016", "2021-07-14", "2026-07-15"),
-    14: ("SQL Server 2017", "2022-10-12", "2027-10-13"),
-    15: ("SQL Server 2019", "2025-03-01", "2030-01-09"),
-    16: ("SQL Server 2022", "2028-01-12", "2033-01-12"),
-    17: ("SQL Server 2025", "2031-01-07", "2036-01-07"),
+    9: ("SQL Server 2005", "2011-04-12", "2016-04-12"),
+    10: ("SQL Server 2008 or 2008 R2", "2014-07-08", "2019-07-09"),
+    11: ("SQL Server 2012", "2017-07-11", "2022-07-12"),
+    12: ("SQL Server 2014", "2019-07-09", "2024-07-09"),
+    13: ("SQL Server 2016", "2021-07-13", "2026-07-14"),
+    14: ("SQL Server 2017", "2022-10-11", "2027-10-12"),
+    15: ("SQL Server 2019", "2025-02-28", "2030-01-08"),
+    16: ("SQL Server 2022", "2028-01-11", "2033-01-11"),
+    17: ("SQL Server 2025", "2031-01-06", "2036-01-06"),
 }
 # ASCII digits only (str.isdigit() accepts superscripts that int() rejects), bounded length.
 # Exactly four parts: S35 reads the major with PARSENAME(..., 4), so a 2- or 3-part string

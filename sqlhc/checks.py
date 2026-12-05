@@ -682,7 +682,10 @@ ORDER BY c.kind DESC, c.num""",
         # returns one 'not judged' row, never silence; the collector stores that as a check
         # error ("unjudged" below), so the report is not clean and a re-check after an upgrade
         # to an unknown release is unknown, never fixed. Tests pin the table.
-        # Dates (checked 2026-12-01):
+        # Each end date is the published last supported day (Pacific Time, as Microsoft's
+        # "Ending Support in <year>" lists give it); a row appears from the day after
+        # (today > end). The rendered product table may read a day later: it shows the end
+        # instant, 06:59:59 UTC of the next day. Dates (checked 2026-12-04):
         # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2005
         # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008
         # https://learn.microsoft.com/lifecycle/products/microsoft-sql-server-2008-r2
@@ -716,16 +719,16 @@ FROM (
  WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4)
 ) v
 LEFT JOIN (
- SELECT 9 AS major, 'SQL Server 2005' AS release_name, 20110413 AS ms_end, 20160413 AS ext_end,
-  '2011-04-13' AS mainstream_end, '2016-04-13' AS extended_end
- UNION ALL SELECT 10, 'SQL Server 2008 or 2008 R2', 20140709, 20190710, '2014-07-09', '2019-07-10'
- UNION ALL SELECT 11, 'SQL Server 2012', 20170712, 20220713, '2017-07-12', '2022-07-13'
- UNION ALL SELECT 12, 'SQL Server 2014', 20190710, 20240710, '2019-07-10', '2024-07-10'
- UNION ALL SELECT 13, 'SQL Server 2016', 20210714, 20260715, '2021-07-14', '2026-07-15'
- UNION ALL SELECT 14, 'SQL Server 2017', 20221012, 20271013, '2022-10-12', '2027-10-13'
- UNION ALL SELECT 15, 'SQL Server 2019', 20250301, 20300109, '2025-03-01', '2030-01-09'
- UNION ALL SELECT 16, 'SQL Server 2022', 20280112, 20330112, '2028-01-12', '2033-01-12'
- UNION ALL SELECT 17, 'SQL Server 2025', 20310107, 20360107, '2031-01-07', '2036-01-07'
+ SELECT 9 AS major, 'SQL Server 2005' AS release_name, 20110412 AS ms_end, 20160412 AS ext_end,
+  '2011-04-12' AS mainstream_end, '2016-04-12' AS extended_end
+ UNION ALL SELECT 10, 'SQL Server 2008 or 2008 R2', 20140708, 20190709, '2014-07-08', '2019-07-09'
+ UNION ALL SELECT 11, 'SQL Server 2012', 20170711, 20220712, '2017-07-11', '2022-07-12'
+ UNION ALL SELECT 12, 'SQL Server 2014', 20190709, 20240709, '2019-07-09', '2024-07-09'
+ UNION ALL SELECT 13, 'SQL Server 2016', 20210713, 20260714, '2021-07-13', '2026-07-14'
+ UNION ALL SELECT 14, 'SQL Server 2017', 20221011, 20271012, '2022-10-11', '2027-10-12'
+ UNION ALL SELECT 15, 'SQL Server 2019', 20250228, 20300108, '2025-02-28', '2030-01-08'
+ UNION ALL SELECT 16, 'SQL Server 2022', 20280111, 20330111, '2028-01-11', '2033-01-11'
+ UNION ALL SELECT 17, 'SQL Server 2025', 20310106, 20360106, '2031-01-06', '2036-01-06'
 ) l ON l.major = v.major
 WHERE l.major IS NULL OR v.today > l.ms_end""",
         "cols": ["version", "release", "support_state", "mainstream_end", "extended_end", "note"],
