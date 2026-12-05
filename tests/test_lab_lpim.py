@@ -43,39 +43,40 @@ class AssertLpimTests(unittest.TestCase):
                 rc = alp.main(p, seen)
         return rc, buf.getvalue()
 
-    def real(self, model, maxmem=s39.DEFAULT, banner=s39.WINDOWS, setting=True):
+    def real(self, model, maxmem=s39.DEFAULT, edition=3, setting=True):
         # The rows the shipped S39 SQL itself returns offline for that server state.
-        return {"rows": s39.run(model, maxmem, banner, setting=setting)}
+        return {"rows": s39.run(model, maxmem, edition, setting=setting)}
 
-    def seen(self, model, maxmem=s39.DEFAULT, linux=False, setting=True):
-        return f"{model or 'NULL'}|{maxmem if setting else 'NULL'}|{RAM_MB}|{'L' if linux else 'W'}"
+    def seen(self, model, maxmem=s39.DEFAULT, edition=3, setting=True):
+        ed = "NULL" if edition is None else str(edition)
+        return f"{model or 'NULL'}|{maxmem if setting else 'NULL'}|{RAM_MB}|{ed}"
 
     def test_every_branch_matches_the_real_query(self):
-        cases = [("CONVENTIONAL", s39.DEFAULT, True, True), ("CONVENTIONAL", 4096, True, True),
-                 ("CONVENTIONAL", s39.DEFAULT, False, True), ("CONVENTIONAL", 4096, False, True),
-                 ("LOCK_PAGES", s39.DEFAULT, False, True), ("LOCK_PAGES", 57344, False, True),
-                 ("LARGE_PAGES", s39.DEFAULT, True, True), ("LOCK_PAGES", s39.DEFAULT, False, False),
-                 (None, 57344, False, True), (None, 57344, True, True), ("NEW_MODEL", 57344, True, True)]
-        for model, mx, linux, setting in cases:
-            banner = s39.LINUX if linux else s39.WINDOWS
-            rc, out = self.run_on(self.real(model, mx, banner, setting), self.seen(model, mx, linux, setting))
-            self.assertEqual(rc, 0, (model, mx, linux, setting, out))
+        cases = [("CONVENTIONAL", s39.DEFAULT, 3, True), ("CONVENTIONAL", 4096, 2, True),
+                 ("LOCK_PAGES", s39.DEFAULT, 3, True), ("LOCK_PAGES", 57344, 3, True),
+                 ("LARGE_PAGES", s39.DEFAULT, 3, True), ("LOCK_PAGES", s39.DEFAULT, 4, False),
+                 (None, 57344, 2, True), ("NEW_MODEL", 57344, 3, True),
+                 ("LOCK_PAGES", s39.DEFAULT, 8, True), (None, 57344, 5, True),
+                 ("LOCK_PAGES", s39.DEFAULT, None, True)]
+        for model, mx, edition, setting in cases:
+            rc, out = self.run_on(self.real(model, mx, edition, setting), self.seen(model, mx, edition, setting))
+            self.assertEqual(rc, 0, (model, mx, edition, setting, out))
             self.assertIn("proof:", out)
             self.assertIn("offline only", out)
 
-    def test_lab_linux_branch_no_row(self):
-        rc, out = self.run_on({"rows": []}, f"CONVENTIONAL|{s39.DEFAULT}|15995|L")
+    def test_lab_conventional_branch_no_row(self):
+        rc, out = self.run_on({"rows": []}, f"CONVENTIONAL|{s39.DEFAULT}|15995|3")
         self.assertEqual(rc, 0, out)
         self.assertIn("no row", out)
-        self.assertIn("Linux", out)
+        self.assertIn("edition 3", out)
 
     def test_mismatches_fail(self):
         cases = [
-            ({"rows": []}, self.seen("CONVENTIONAL")),  # Windows conventional must list a row
-            (self.real("CONVENTIONAL"), self.seen("CONVENTIONAL", linux=True)),
             (self.real("LOCK_PAGES"), self.seen("LOCK_PAGES", 57344)),
             ({"rows": []}, self.seen("LOCK_PAGES")),
-            (self.real("CONVENTIONAL"), self.seen("LOCK_PAGES")),
+            ({"rows": []}, self.seen(None)),
+            (self.real("LOCK_PAGES"), self.seen("CONVENTIONAL")),
+            (self.real("LOCK_PAGES"), self.seen("LOCK_PAGES", edition=8)),
             (self.real("LOCK_PAGES", setting=False), self.seen("LOCK_PAGES")),
         ]
         for result, seen in cases:
@@ -93,8 +94,8 @@ class AssertLpimTests(unittest.TestCase):
             self.assertIn(col, out)
 
     def test_two_rows_fail(self):
-        row = self.real("CONVENTIONAL")["rows"][0]
-        rc, out = self.run_on({"rows": [row, row]}, self.seen("CONVENTIONAL"))
+        row = self.real("LOCK_PAGES")["rows"][0]
+        rc, out = self.run_on({"rows": [row, row]}, self.seen("LOCK_PAGES"))
         self.assertEqual(rc, 1)
         self.assertIn("exactly one row", out)
 
@@ -105,13 +106,14 @@ class AssertLpimTests(unittest.TestCase):
 
     def test_malformed_inputs_fail_cleanly(self):
         good = {"rows": []}
-        ok = f"CONVENTIONAL|{s39.DEFAULT}|15995|L"
+        ok = f"CONVENTIONAL|{s39.DEFAULT}|15995|3"
         cases = [
-            (None, ok, None), (good, "CONVENTIONAL|1|2", None), (good, "conventional|1|2|L", None),
-            (good, "CONVENTIONAL|1|2|X", None), (good, "CONVENTIONAL||2|L", None),
-            (good, "CONVENTIONAL|\u00b9|2|L", None), (good, "CONVENTIONAL|12345678901|2|L", None),
-            (good, "CONVENTIONAL|1|1234567890123|L", None), (good, "CONVENTIONAL |1|2|L", None),
-            (good, "CONVENTIONAL|1|2|L|x", None), (good, None, None), (good, "A" * 61 + "|1|2|L", None),
+            (None, ok, None), (good, "CONVENTIONAL|1|2", None), (good, "conventional|1|2|3", None),
+            (good, "CONVENTIONAL|1|2|L", None), (good, "CONVENTIONAL||2|3", None),
+            (good, "CONVENTIONAL|\u00b9|2|3", None), (good, "CONVENTIONAL|12345678901|2|3", None),
+            (good, "CONVENTIONAL|1|1234567890123|3", None), (good, "CONVENTIONAL |1|2|3", None),
+            (good, "CONVENTIONAL|1|2|3|x", None), (good, None, None), (good, "A" * 61 + "|1|2|3", None),
+            (good, "CONVENTIONAL|1|2|1234", None), (good, "CONVENTIONAL|1|2|\u00b3", None),
             ({"rows": "x"}, ok, None), ({"rows": [["a", "b", "c"]]}, ok, None),
             ({"rows": [["a", "b", "c", 4]]}, ok, None), ("x", ok, None),
             (None, ok, "not json"), (None, ok, "[]"), (None, ok, '{"results": []}'),
@@ -130,7 +132,7 @@ class AssertLpimTests(unittest.TestCase):
             p = os.path.join(d, "results.json")
             with open(p, "w", encoding="utf-8") as f:
                 json.dump({"results": {"server": {"S39": {"rows": []}}, "db": {}}}, f)
-            r = subprocess.run([sys.executable, "-I", SCRIPT, p, f"CONVENTIONAL|{s39.DEFAULT}|15995|L"],
+            r = subprocess.run([sys.executable, "-I", SCRIPT, p, f"CONVENTIONAL|{s39.DEFAULT}|15995|3"],
                                capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode, 0, r.stdout)
             r = subprocess.run([sys.executable, "-I", SCRIPT, p], capture_output=True, text=True, timeout=30)
@@ -145,7 +147,8 @@ class AssertLpimTests(unittest.TestCase):
         block = sh[sh.index("LPIM=$("):sh.index("assert-lpim.py")]
         self.assertIn("-U sa -C -b", block)
         self.assertIn("name = 'max server memory (MB)'", block)
-        self.assertIn("@@VERSION LIKE N'%on Linux%'", block)
+        self.assertIn("SERVERPROPERTY('EngineEdition')", block)
+        self.assertNotIn("@@VERSION", block)
         self.assertIn('*[!A-Z0-9_\\|]*) echo "FAIL', block)
 
 

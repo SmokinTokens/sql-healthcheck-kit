@@ -77,7 +77,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S36 | Instant file initialization off or unconfirmed for the Database Engine service | low |
 | S37 | Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout | low |
 | S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
-| S39 | Lock pages in memory in use without a max server memory cap, or not granted on Windows (information) | low |
+| S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -228,20 +228,21 @@ right at startup; `CONVENTIONAL` means it did not. S39 lists one row when locked
 use and max server memory is still the default (2147483647 MB) or cannot be read, because
 Microsoft's
 [server memory guidance](https://learn.microsoft.com/sql/database-engine/configure-windows/server-memory-server-configuration-options)
-strongly recommends a specific max server memory with locked pages. It also lists one row,
-as information only, when a Windows server runs `CONVENTIONAL`: Microsoft says to use locked
-pages when there are signs that the SQL Server process is paged out (error 17890 in the
-error log), not on every server, so S39 does not call it a defect. Linux servers running
-`CONVENTIONAL` are not listed (there is no Windows policy; the `@@VERSION` banner says
-`on Linux`). A NULL or unexpected model shows as `unknown`, not as a pass. The column exists
-from SQL Server 2012 SP4 and 2016 SP1; on an older build the query fails and S39 is listed
-under Check errors, so the run is never reported clean. The DMV needs `VIEW SERVER STATE`
-(2019 and earlier) or `VIEW SERVER PERFORMANCE STATE` (2022 and later), which the granted
-`VIEW SERVER STATE` covers. The companion Windows right, Perform volume maintenance tasks, is
-instant file initialization (S36). S39 needs no lab seed: the lab is a Linux container, so
-lab proof 16 compares the reader's S39 result with what `sa` reads from the same DMV and
-setting, which proves only the Linux branch (no row). The Windows and locked-pages branches
-have offline tests only; the sample report shows S39 as not run until the lab sample is
+strongly recommends a specific max server memory with locked pages. The Fix also warns
+against a cap that is too low. `CONVENTIONAL` is never listed: Microsoft says to use locked
+pages when there are signs that the SQL Server process is paged out (error 17890 in the error
+log), which S39 cannot read, so a server without locked pages is not a finding. A NULL or
+unexpected model shows as `unknown`, not as a pass. Only boxed SQL Server is judged
+(`EngineEdition` 2, 3 or 4); Azure SQL Database and Managed Instance are managed by the
+provider and return no row. The column exists from SQL Server 2012 SP4 and 2016 SP1; on an
+older build the query fails and S39 is listed under Check errors, so the run is never
+reported clean. The DMV needs `VIEW SERVER STATE` (2019 and earlier) or
+`VIEW SERVER PERFORMANCE STATE` (2022 and later), which the granted `VIEW SERVER STATE`
+covers. The companion Windows right, Perform volume maintenance tasks, is instant file
+initialization (S36). S39 needs no lab seed: lab proof 16 compares the reader's S39 result,
+column by column, with what `sa` reads from the same DMV and setting. The lab container runs
+`CONVENTIONAL`, so that proves only the no-row branch; the locked-pages and unknown branches
+have offline tests only, and the sample report shows S39 as not run until the lab sample is
 regenerated.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads

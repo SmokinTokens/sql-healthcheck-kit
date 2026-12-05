@@ -55,7 +55,7 @@ IMPACT = {
     "S36": "SQL Server may write zeros before it can use new data-file space, so file growth, new databases and restores may take longer; enabling it is a security trade-off for the owner to decide.",
     "S37": "One parallel query may use more schedulers than Microsoft suggests for this CPU and NUMA layout, which may slow other work at busy times; any change needs testing with the workload owner.",
     "S38": "tempdb data files differ in size or growth, or use percent growth or no autogrow, so SQL Server may use some files more than others and lose part of the benefit of having several files.",
-    "S39": "With locked pages and no max server memory cap, SQL Server may leave too little memory for Windows and other processes; without them, its memory may be paged out under pressure.",
+    "S39": "Locked pages are in use with max server memory at its default, so SQL Server may leave too little memory for Windows and other processes, or the memory model could not be read.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
