@@ -53,6 +53,7 @@ as_sa "$HERE/seed-tempdb.sql"
 as_sa "$HERE/seed-dbstate.sql"
 as_sa "$HERE/seed-public.sql"
 as_sa "$HERE/seed-linked.sql"
+as_sa "$HERE/seed-growth.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -266,3 +267,18 @@ echo "ok: lab_ddl_createdb (sa, sys.server_triggers) = $DDLSA"
 # also passed through the enabled no-op logon trigger. seed-triggers.sql already proved as sa
 # that no other server trigger exists.
 python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA"
+
+# Read, as sa and independent of S48, every data and log file outside tempdb as
+# '<db>|<file>|<type>|<size pages>|<max_size>|<growth>|<is_percent_growth>;'.
+# seed-growth.sql planted GrowthSmall (three files S48 should list, six controls).
+# One row per file (each ends in ';'), not STRING_AGG, which caps non-max text at 8000 bytes.
+GROWTH=$(echo "SET NOCOUNT ON; SELECT CONCAT(DB_NAME(database_id), '|', name, '|', type, '|', size, '|', max_size, '|', growth, '|', CAST(is_percent_growth AS int), ';') FROM sys.master_files WHERE database_id <> 2 AND type IN (0, 1) ORDER BY database_id, file_id;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || GROWTH=""
+case "$GROWTH" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read the data and log files as sa"; exit 1;; esac
+echo "ok: data/log files outside tempdb (sa, sys.master_files): $(printf '%s' "$GROWTH" | tr -cd ';' | wc -c) file(s)"
+
+# Proof 22: the reader login ran S48 (small fixed autogrowth on large files) and listed exactly
+# the files sa's read predicts: GrowthSmall's 1 MB data, 63 MB data and 1 MB log files, and none
+# of its 64 MB, 10%, 1023 MB, at-max data, at-max log or growth-0 controls.
+python3 "$HERE/assert-growth.py" "$OUT/results.json" "$GROWTH"
