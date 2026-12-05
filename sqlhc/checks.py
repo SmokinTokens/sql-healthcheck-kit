@@ -1078,6 +1078,64 @@ ORDER BY 1""",
                "permission. This check reads sys.databases and sys.master_files only; it does not read "
                "the error log or prove that a database can be restored.",
     },
+    {
+        # Server permissions granted to the public server role beyond Microsoft's defaults.
+        # Every login is a member of public and cannot be removed, so every login (new ones
+        # too) holds whatever public holds. Defaults left out: GRANT VIEW ANY DATABASE on the
+        # server, and GRANT CONNECT on the default TSQL endpoints (endpoint_id 2-5: TSQL Local
+        # Machine, TSQL Named Pipes, TSQL Default TCP, TSQL Default VIA); Microsoft says public's
+        # endpoint CONNECT is normal. A default granted WITH GRANT OPTION is listed (beyond the
+        # default). DENY rows restrict and are not listed. Rows state what the catalog
+        # holds, not each login's effective permissions (a DENY to a login still wins).
+        # Fail closed: public role not visible = 'unknown' row, stored as a check error.
+        # https://learn.microsoft.com/sql/relational-databases/policy-based-management/server-public-permissions
+        # https://learn.microsoft.com/sql/relational-databases/security/authentication-access/server-level-roles
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-permissions-transact-sql
+        "id": "S42", "title": "Server permissions granted to the public server role beyond Microsoft's defaults",
+        "area": "Security",
+        "sql": """SELECT p.permission_name, p.state_desc, p.class_desc, CONCAT(p.major_id, ''),
+ CASE WHEN p.class = 100 THEN '(server)'
+  WHEN p.class = 101 THEN COALESCE(g.name, '(name not visible)')
+  WHEN p.class = 105 THEN COALESCE(e.name, '(name not visible)')
+  ELSE '(name not read)' END,
+ CASE WHEN p.state = 'W' THEN 'granted to public WITH GRANT OPTION; every login is a member of public'
+  ELSE 'granted to public; every login is a member of public' END
+FROM sys.server_permissions p
+JOIN sys.server_principals r ON r.principal_id = p.grantee_principal_id AND r.name = 'public' AND r.type = 'R'
+LEFT JOIN sys.server_principals g ON p.class = 101 AND g.principal_id = p.major_id
+LEFT JOIN sys.endpoints e ON p.class = 105 AND e.endpoint_id = p.major_id
+WHERE p.state IN ('G', 'W')
+ AND NOT (p.state = 'G' AND p.class = 100 AND p.permission_name = 'VIEW ANY DATABASE')
+ AND NOT (p.state = 'G' AND p.class = 105 AND p.permission_name = 'CONNECT' AND p.major_id IN (2, 3, 4, 5))
+UNION ALL
+SELECT 'unknown', 'unknown', 'unknown', 'unknown', '(public role)',
+ 'unknown: the public server role is not visible in sys.server_principals'
+WHERE NOT EXISTS (SELECT 1 FROM sys.server_principals r2 WHERE r2.name = 'public' AND r2.type = 'R')
+ORDER BY 1, 3, 4""",
+        "cols": ["permission", "state", "class", "securable_id", "securable", "note"],
+        # Public role not visible: the check could not assess the server, so the runner stores
+        # a check error (report never clean) and compare reads that run as unknown, never fixed.
+        "unjudged": {"col": "state", "value": "unknown",
+                     "error": "not judged: the public server role is not visible in sys.server_principals "
+                              "to this login, so its server permissions could not be read"},
+        "severity": "medium",
+        "fix": "Do not revoke at once: every login is a member of public, so a REVOKE ... FROM public "
+               "removes the permission from every login that has no other grant of it, and applications, "
+               "monitoring or jobs that rely on it can stop working. First record the current rows from "
+               "sys.server_permissions for public so they can be granted back, and find with the owners "
+               "which logins really need each permission. For an extra permission (state GRANT, or "
+               "GRANT_WITH_GRANT_OPTION on a permission that is not a default): grant it to those named "
+               "logins or to a user-defined server role that holds them, then revoke it from public in an "
+               "agreed window and test the applications. For a default (VIEW ANY DATABASE, or CONNECT on "
+               "a default TSQL endpoint) held WITH GRANT OPTION: keep the plain GRANT and review removing "
+               "only the grant option (REVOKE GRANT OPTION FOR) in an agreed window. Before removing any "
+               "grant option, check whether logins have granted the permission on to others: revoking it "
+               "with CASCADE also removes those grants. Microsoft says not to grant server permissions to "
+               "public; leave its default VIEW ANY DATABASE and CONNECT on the default TSQL endpoints in "
+               "place. This check reads sys.server_permissions only: it does not work out each login's "
+               "effective permissions (a DENY to a login still wins), and it does not list DENY rows or "
+               "database-level grants to the public database role.",
+    },
 ]
 
 DB_CHECKS = [

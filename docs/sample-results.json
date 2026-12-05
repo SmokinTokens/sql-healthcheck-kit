@@ -546,6 +546,18 @@
       "ONLINE but SINGLE_USER: one connection at a time; confirm maintenance is over"
      ]
     ]
+   },
+   "S42": {
+    "rows": [
+     [
+      "VIEW SERVER STATE",
+      "GRANT",
+      "SERVER",
+      "0",
+      "(server)",
+      "granted to public; every login is a member of public"
+     ]
+    ]
    }
   },
   "db": {

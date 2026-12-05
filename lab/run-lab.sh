@@ -51,6 +51,7 @@ as_sa "$HERE/seed-owner.sql"
 as_sa "$HERE/seed-alerts.sql"
 as_sa "$HERE/seed-tempdb.sql"
 as_sa "$HERE/seed-dbstate.sql"
+as_sa "$HERE/seed-public.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -214,3 +215,8 @@ python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"
 # StateOnline not listed.
 # seed-dbstate.sql already proved as sa that no other database is non-ONLINE or non-MULTI_USER.
 python3 "$HERE/assert-dbstate.py" "$OUT/results.json"
+
+# Proof 19: the reader login ran S42 (server permissions on public): exactly the planted
+# GRANT VIEW SERVER STATE TO public is listed; the default VIEW ANY DATABASE and endpoint
+# CONNECT grants are not. seed-public.sql already proved as sa that nothing else is granted.
+python3 "$HERE/assert-public.py" "$OUT/results.json"
