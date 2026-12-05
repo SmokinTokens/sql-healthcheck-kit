@@ -70,6 +70,10 @@ KEY_COLS = {
     "S32": ["condition"],
     # S35: at most one row (the instance's release); build number and state are details.
     "S35": ["release"],
+    # S36: at most one row (the engine service). The service name is a detail too: a
+    # missing engine row shows a placeholder name, and N -> unknown must be 'changed',
+    # never a fix plus a new finding.
+    "S36": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

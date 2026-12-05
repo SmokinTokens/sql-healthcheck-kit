@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 27 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 28 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 12 medium, 7 low** findings.
+**4 high, 12 medium, 8 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -43,6 +43,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S06 Percent-based file growth - \(instance\): 5 item(s)
 - **LOW** S10 'sa' login enabled - \(instance\): 1 item(s)
 - **LOW** S27 Last full backup: native backup encryption not recorded - \(instance\): 3 item(s)
+- **LOW** S36 Instant file initialization off or unconfirmed (Database Engine service) - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -256,6 +257,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | msdb | 2026\-01\-15 08:58:14 |
 
 **Fix:** msdb records no native backup encryption for this backup. It may still be protected another way: TDE that was on when it was taken (backup history cannot show this), encrypted storage, or a backup tool that encrypts. Verify how the backup files are protected before changing anything. If they are not protected, anyone who gets a copy of a file can restore it and read the data: encrypt backups (BACKUP ... WITH ENCRYPTION, using a certificate or asymmetric key) or use TDE, and back up that certificate and its private key to a separate safe place: without it the backup cannot be restored.
+
+### S36 [LOW] Instant file initialization off or unconfirmed (Database Engine service) (Performance, \(instance\))
+
+| service | ifi_enabled | note |
+|---|---|---|
+| \(engine service row not found\) | unknown | sys.dm\_server\_services has no row for this engine process; check the error log startup line Database Instant File Initialization |
+
+**Fix:** Decide with the server owner first: with instant file initialization, deleted disk content is overwritten only as new data is written, so old data on the volume may stay readable inside a data file until then; Microsoft recommends it because the benefit usually outweighs that risk, and also advises restrictive permissions on detached data and backup files. If approved, in a planned change grant the Perform volume maintenance tasks right (SE_MANAGE_VOLUME_NAME) to the Database Engine service SID (Microsoft's advice, so the grant survives a service account change) or its service account in Local Security Policy (secpol.msc), then restart the Database Engine service in an agreed window and confirm the error log startup line Database Instant File Initialization: enabled, or run this check again. Limits: data files of databases with transparent data encryption (TDE) cannot use it; log files are always zeroed, except that from SQL Server 2022 log growths up to 64 MB use it without the right. These steps are for Windows; on Linux there is no Local Security Policy, so follow Microsoft's SQL Server on Linux documentation. This check reads the service setting only; it does not measure growth or restore times.
 
 ## Context (no action implied)
 
