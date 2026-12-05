@@ -138,7 +138,7 @@ class S40CheckTests(unittest.TestCase):
 
     def test_impact_hedged(self):
         text = IMPACT["S40"]
-        self.assertLessEqual(len(text), 240)
+        self.assertLessEqual(len(text), 220)
         self.assertIn("may", text)
         for over in ("data loss", "will fail", "corrupt", "crash"):
             self.assertNotIn(over, text.lower())
@@ -155,6 +155,22 @@ class S40CheckTests(unittest.TestCase):
 
         self.assertNotIn(S40["title"], md_for(run(50)))
         self.assertIn(S40["title"], md_for(run(5)))
+
+    def test_impact_covers_every_listed_branch(self):
+        # Rows come from default in use, default pending RECONFIGURE (either way) and unknowns;
+        # IMPACT must not claim the default is in use for all of them.
+        text = IMPACT["S40"]
+        self.assertNotIn("still the default", text)
+        for phrase in ("in use or waiting for RECONFIGURE", "could not be read"):
+            self.assertIn(phrase, text)
+        for rows in (run(50, ct_cfg=5), run(setting=False), run(5, sched=0)):
+            self.assertEqual(len(rows), 1, rows)
+
+    def test_readme_scopes_unknown_scheduler_row(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = re.sub(r"\s+", " ", f.read())
+        self.assertIn("no visible online scheduler when either value is 5", readme)
+        self.assertEqual(run(50, sched=0), [])
 
     def test_compare_key_and_not_capped(self):
         self.assertEqual(KEY_COLS["S40"], [])

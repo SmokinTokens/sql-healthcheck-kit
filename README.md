@@ -255,8 +255,9 @@ says the default 5 is a starting point, not a recommendation: on modern systems 
 value can keep smaller OLTP queries on serial plans, changed in small steps and watched for a
 full business cycle. There is no single right value, so S40 suggests none. SQL Server ignores
 the setting when only one logical processor is available (also through the affinity mask)
-or when MAXDOP is 1, so S40 lists nothing then. A missing setting or no visible online
-scheduler shows as `unknown`, not as a pass. Boxed SQL Server and Managed Instance are judged
+or when MAXDOP is 1, so S40 lists nothing then. A missing setting shows as `unknown`, not as
+a pass; so does no visible online scheduler when either value is 5 (a raised value is not
+listed whatever the scheduler count). Boxed SQL Server and Managed Instance are judged
 (`EngineEdition` 2, 3, 4 or 8); Azure SQL Database cannot set it and returns no row. The Fix
 notes that `RECONFIGURE` of this option clears the plan cache
 ([DBCC FREEPROCCACHE](https://learn.microsoft.com/sql/t-sql/database-console-commands/dbcc-freeproccache-transact-sql)

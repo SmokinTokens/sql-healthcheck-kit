@@ -968,7 +968,8 @@ WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4)
         # listed. Schedulers = sys.dm_os_schedulers rows with status exactly 'VISIBLE ONLINE'
         # (user-query schedulers the affinity mask leaves online; the DAC scheduler and hidden
         # ones are left out). A configured value of 5 still waiting for RECONFIGURE is listed too.
-        # A missing CTFP row or no visible online scheduler is one 'unknown' row, never clean; a
+        # A missing CTFP row is one 'unknown' row, never clean; no visible online scheduler is an
+        # 'unknown' row when either CTFP value is 5 (a raised value needs no scheduler count); a
         # missing MAXDOP row counts as parallel plans possible. Boxed SQL Server and Managed
         # Instance only (EngineEdition 2, 3, 4, 8): Azure SQL Database cannot set CTFP. S07 lists
         # CTFP 5 among other defaults without this context; S40 is the context-aware check.
