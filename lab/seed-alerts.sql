@@ -45,13 +45,24 @@ EXEC msdb.dbo.sp_add_alert @name = N'lab_s32_err825_kw', @message_id = 825, @sev
   @event_description_keyword = N'lab';
 GO
 -- Zero-method association: set lab_s32_err824 -> lab_s32_on to notification_method 0 directly
--- as sa, so the row exists whatever values the Agent procedures accept. Lab only: never edit
--- msdb tables by hand on a real server.
+-- as sa. Lab only: never edit msdb tables by hand on a real server.
+-- msdb's own trigger trig_notification_ins_or_upd (FOR INSERT, UPDATE on sysnotifications,
+-- created by instmsdb.sql) first runs DELETE ... WHERE notification_method = 0, so a plain
+-- UPDATE or INSERT of a zero-method row is removed at once (that is why an earlier version of
+-- this seed failed THROW 50045 with 3 rows). Disable that trigger for this one UPDATE only and
+-- re-enable it in the same batch; THROW 50048 below fails the seed if it stays disabled.
+-- sysalerts.has_notification keeps the e-mail bit the trigger set earlier; S32 does not read it.
+DISABLE TRIGGER dbo.trig_notification_ins_or_upd ON msdb.dbo.sysnotifications;
 UPDATE n SET n.notification_method = 0
 FROM msdb.dbo.sysnotifications n
 JOIN msdb.dbo.sysalerts a ON a.id = n.alert_id
 JOIN msdb.dbo.sysoperators o ON o.id = n.operator_id
 WHERE a.name = N'lab_s32_err824' AND o.name = N'lab_s32_on';
+ENABLE TRIGGER dbo.trig_notification_ins_or_upd ON msdb.dbo.sysnotifications;
+GO
+IF NOT EXISTS (SELECT 1 FROM msdb.sys.triggers WHERE name = N'trig_notification_ins_or_upd'
+               AND parent_id = OBJECT_ID(N'msdb.dbo.sysnotifications') AND is_disabled = 0)
+  THROW 50048, 'seed-alerts: msdb trigger trig_notification_ins_or_upd is not enabled again.', 1;
 GO
 -- Fail loudly if the fixture is not what lab/assert-alerts.py expects.
 IF (SELECT COUNT(*) FROM msdb.dbo.sysalerts WHERE name LIKE N'lab[_]s32[_]%') <> 6

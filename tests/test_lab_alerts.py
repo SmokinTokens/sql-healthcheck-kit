@@ -154,8 +154,29 @@ class SeedAlertsTests(unittest.TestCase):
         # The zero-method row sits on an alert the gate already counts: counts stay unchanged.
         self.assertEqual(COUNTS["error 824"], "1")
 
+    def test_zero_method_update_bypasses_msdb_trigger_once(self):
+        # Lab rerun on 6a8dad9 failed THROW 50045: msdb's trig_notification_ins_or_upd runs
+        # DELETE ... WHERE notification_method = 0 on every INSERT/UPDATE of sysnotifications,
+        # so the UPDATE removed the row. The seed must disable that trigger right before the
+        # UPDATE, re-enable it right after in the same batch, and prove it is enabled again.
+        s = self.code
+        trig = "TRIGGER dbo.trig_notification_ins_or_upd ON msdb.dbo.sysnotifications;"
+        self.assertEqual(s.count("DISABLE " + trig), 1)
+        self.assertEqual(s.count("\nENABLE " + trig), 1)
+        dis = s.index("DISABLE " + trig)
+        upd = s.index("UPDATE n SET n.notification_method = 0")
+        en = s.index("\nENABLE " + trig)
+        self.assertLess(dis, upd)
+        self.assertLess(upd, en)
+        self.assertNotIn("\nGO", s[dis:en])  # one batch: no GO between disable and enable
+        self.assertNotIn("INSERT INTO msdb.dbo.sysnotifications", s)
+        chk = s.index("THROW 50048")
+        self.assertLess(en, chk)
+        self.assertLess(chk, s.index("THROW 50045"))
+        self.assertIn("is_disabled = 0", s[en:chk])
+
     def test_fails_loudly_and_no_secrets(self):
-        for n in range(50040, 50048):
+        for n in range(50040, 50049):
             self.assertIn(f"THROW {n},", self.sql)
         self.assertNotIn("PASSWORD", self.sql.upper())
         for addr in re.findall(r"@email_address = N'([^']*)'", self.sql):
