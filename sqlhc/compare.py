@@ -99,6 +99,7 @@ KEY_COLS = {
     # a rename or a later modify_date is changed. Dropped and recreated (new object_id) is
     # fixed plus new. S45 is info (context only), so compare never reads it.
     "S44": ["object_id"],
+    "S46": ["scope", "audit_id"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

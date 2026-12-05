@@ -137,7 +137,7 @@ class SeedAndWiringTests(unittest.TestCase):
         # After every seed that creates a database (the DDL trigger fires on CREATE_DATABASE),
         # before the reader is created and before the reader's run.
         for other in re.findall(r'as_sa "\$HERE/(seed-[a-z]+\.sql)"', sh):
-            if other != "seed-triggers.sql":
+            if other not in ("seed-triggers.sql", "seed-audits.sql"):
                 self.assertLess(sh.index(f'as_sa "$HERE/{other}"'), seed, other)
         self.assertLess(seed, sh.index('as_sa "$ROOT/sql/grant-reader.sql"'))
         reader_run = sh.index("python3 -m sqlhc --server localhost --user hc_reader")
