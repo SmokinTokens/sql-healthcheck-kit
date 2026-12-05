@@ -1018,6 +1018,66 @@ WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3, 4, 8)
                "MAXDOP, Resource Governor or query hints, and it does not measure parallelism waits or "
                "plan costs.",
     },
+    {
+        # Databases that are not ONLINE (sys.databases.state <> 0) or not MULTI_USER
+        # (user_access <> 0), system databases included. Each state gets its own note from
+        # Microsoft's database-states page; RESTORING can be normal (log shipping secondary,
+        # mirroring mirror, availability group replica, restore WITH NORECOVERY) and is labelled
+        # so, never called broken. Fail closed: sys.databases hides some rows from a login
+        # without VIEW ANY DATABASE (and the page says an OFFLINE row may be hidden from
+        # low-privileged users), so any database_id that has files in sys.master_files (visible
+        # through VIEW ANY DEFINITION) but no sys.databases row is one 'unknown' row with the count.
+        # Reads only; the error log is not read.
+        # https://learn.microsoft.com/sql/relational-databases/databases/database-states
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-master-files-transact-sql
+        # https://learn.microsoft.com/sql/t-sql/database-console-commands/dbcc-checkdb-transact-sql
+        "id": "S41", "title": "Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER)",
+        "area": "Recoverability",
+        "sql": """SELECT d.name, COALESCE(d.state_desc, 'unknown'), COALESCE(d.user_access_desc, 'unknown'),
+ CASE WHEN d.state = 1 AND d.replica_id IS NOT NULL
+   THEN 'RESTORING: availability group database; read sys.dm_hadr_database_replica_states before acting'
+  WHEN d.state = 1
+   THEN 'RESTORING: can be normal (log shipping secondary, mirroring mirror or restore WITH NORECOVERY); confirm with the owner'
+  WHEN d.state = 2 THEN 'RECOVERING: recovery is running; check again later and read the error log if it stays'
+  WHEN d.state = 3 THEN 'RECOVERY_PENDING: recovery could not start (missing files or resources); read the error log'
+  WHEN d.state = 4 THEN 'SUSPECT: the primary filegroup may be damaged; read the error log and plan with the owner'
+  WHEN d.state = 5 THEN 'EMERGENCY: set by a sysadmin for troubleshooting; find out who set it and why'
+  WHEN d.state = 6 THEN 'OFFLINE: taken offline by a user action; confirm it is intended'
+  WHEN COALESCE(d.state, -1) <> 0 THEN 'not ONLINE: state not described here; see the state column'
+  WHEN d.user_access = 1 THEN 'ONLINE but SINGLE_USER: one connection at a time; confirm maintenance is over'
+  WHEN d.user_access = 2 THEN 'ONLINE but RESTRICTED_USER: only db_owner, dbcreator and sysadmin can connect; confirm it is intended'
+  ELSE 'ONLINE but user access unknown' END
+FROM sys.databases d
+WHERE COALESCE(d.state, -1) <> 0 OR COALESCE(d.user_access, -1) <> 0
+UNION ALL
+SELECT '(not visible to this login)', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; state unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1""",
+        "cols": ["database", "state", "user_access", "note"],
+        "severity": "medium",
+        "fix": "Change nothing until the database's owner says whether this state is intended. RESTORING is "
+               "normal on a log shipping secondary, a database mirroring mirror, an availability group "
+               "replica, or while a restore WITH NORECOVERY is in progress; for availability group "
+               "databases read sys.dm_hadr_database_replica_states first. RECOVERING is transient: check "
+               "again later. For RECOVERY_PENDING, SUSPECT, or RECOVERING that does not end, read the SQL "
+               "Server error log for the cause first (missing or locked files, a full disk, I/O errors). "
+               "Microsoft says a RECOVERY_PENDING database is not damaged: fix the resource cause, not the "
+               "data. For SUSPECT, plan the next step with the owner around a restore from a known good "
+               "backup. Do not run DBCC CHECKDB with REPAIR_ALLOW_DATA_LOSS or set the database to "
+               "EMERGENCY as a first step: repair can lose data, and Microsoft calls it a last resort "
+               "after restoring from a backup. EMERGENCY and OFFLINE are set by a person: find out who "
+               "and why before changing them. A database left in SINGLE_USER or RESTRICTED_USER after "
+               "maintenance can lock the application out: confirm with the owner that the work is over "
+               "before ALTER DATABASE ... SET MULTI_USER, and do not force other connections off to do "
+               "it. '(not visible to this login)' means this login cannot see some databases in "
+               "sys.databases, so their state is unknown: check the login's VIEW ANY DATABASE "
+               "permission. This check reads sys.databases and sys.master_files only; it does not read "
+               "the error log or prove that a database can be restored.",
+    },
 ]
 
 DB_CHECKS = [

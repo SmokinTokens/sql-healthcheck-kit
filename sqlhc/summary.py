@@ -57,6 +57,7 @@ IMPACT = {
     "S38": "tempdb data files differ in size or growth, or use percent growth or no autogrow, so SQL Server may use some files more than others and lose part of the benefit of having several files.",
     "S39": "Locked pages are in use with max server memory at its default or unreadable, so SQL Server may leave too little memory for Windows and other processes, or the memory model could not be read.",
     "S40": "Cost threshold for parallelism is at the default 5 (in use or waiting for RECONFIGURE), so small queries may get parallel plans and use more CPU than needed, or the setting could not be read.",
+    "S41": "These databases are not ONLINE or not open to all users, so applications may not reach them; some states are normal (a restore or standby copy), and an unknown row means the state could not be read.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

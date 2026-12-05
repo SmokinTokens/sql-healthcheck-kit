@@ -50,6 +50,7 @@ as_sa "$HERE/seed-stats.sql"
 as_sa "$HERE/seed-owner.sql"
 as_sa "$HERE/seed-alerts.sql"
 as_sa "$HERE/seed-tempdb.sql"
+as_sa "$HERE/seed-dbstate.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -205,3 +206,9 @@ echo "ok: ctfp|ctfp configured|maxdop|schedulers|edition (sa, sys.configurations
 # Proof 17: the reader login ran S40 (cost threshold for parallelism) and its result is exactly
 # what sa's own read of the setting, MAXDOP, schedulers and engine edition predicts.
 python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"
+
+# Proof 18: the reader login ran S41 (database state): StateSingle listed as ONLINE but
+# SINGLE_USER, StateOffline listed as OFFLINE (or, if sys.databases hides that OFFLINE row
+# from the reader, counted by the single fail-closed not-visible row), StateOnline not listed.
+# seed-dbstate.sql already proved as sa that no other database is non-ONLINE or non-MULTI_USER.
+python3 "$HERE/assert-dbstate.py" "$OUT/results.json"

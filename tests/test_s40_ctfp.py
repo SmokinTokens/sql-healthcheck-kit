@@ -58,7 +58,7 @@ class S40CheckTests(unittest.TestCase):
                                        "visible_online_schedulers", "note"])
         self.assertNotIn("S40", [c["id"] for c in DB_CHECKS])
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S40")
+        self.assertIn("S40", [c["id"] for c in SERVER_CHECKS])
 
     def test_default_on_parallel_server_is_one_row(self):
         for sched in (2, 4, 64):

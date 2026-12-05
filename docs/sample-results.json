@@ -524,6 +524,9 @@
       "default 5 in use"
      ]
     ]
+   },
+   "S41": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
