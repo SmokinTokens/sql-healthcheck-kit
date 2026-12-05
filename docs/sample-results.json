@@ -548,7 +548,16 @@
     ]
    },
    "S42": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "VIEW SERVER STATE",
+      "GRANT",
+      "SERVER",
+      "0",
+      "(server)",
+      "granted to public; every login is a member of public"
+     ]
+    ]
    }
   },
   "db": {

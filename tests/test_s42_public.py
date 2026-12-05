@@ -219,5 +219,14 @@ class S42TextTests(unittest.TestCase):
             self.assertIn("GRANT VIEW SERVER STATE TO hc_reader;", f.read())
 
 
+    def test_sample_has_real_s42_result(self):
+        # Lab run 2026-12-05: only the planted GRANT VIEW SERVER STATE TO public is listed.
+        import json
+        with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
+            sample = json.load(f)
+        s42 = sample["results"]["server"]["S42"]
+        self.assertNotIn("error", s42)
+        self.assertEqual([r[0] for r in s42["rows"]], ["VIEW SERVER STATE"])
+
 if __name__ == "__main__":
     unittest.main()

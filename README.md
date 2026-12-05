@@ -330,7 +330,8 @@ option with `CASCADE` also removes grants made from it. Lab proof 19 (`lab/seed-
 and checks that the reader's S42 result is exactly that one row (the defaults are not
 listed). The reader login already holds `VIEW SERVER STATE`, so the seed does not widen what
 the reader can do, and the reader's privilege guard still passes. The grant-option, other
-class, unnamed securable and not-judged branches have offline tests only.
+class, unnamed securable and not-judged branches have offline tests only. The sample report
+shows the lab result: that one row.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

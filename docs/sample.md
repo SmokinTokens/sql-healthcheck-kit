@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 13 medium, 11 low** findings.
+**4 high, 14 medium, 11 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -37,6 +37,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S26 Last full backup without CHECKSUM, damaged, or copy-only only - \(instance\): 2 item(s)
 - **MEDIUM** S32 No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825 - \(instance\): 10 item(s)
 - **MEDIUM** S41 Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER) - \(instance\): 3 item(s)
+- **MEDIUM** S42 Server permissions granted to the public server role beyond Microsoft's defaults - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -208,6 +209,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Change nothing until the database's owner says whether this state is intended. RESTORING is normal on a log shipping secondary, a database mirroring mirror, an availability group replica, or while a restore WITH NORECOVERY is in progress; for availability group databases read sys.dm_hadr_database_replica_states first. RECOVERING is transient: check again later. For RECOVERY_PENDING, SUSPECT, or RECOVERING that does not end, read the SQL Server error log for the cause first (missing or locked files, a full disk, I/O errors). Microsoft says a RECOVERY_PENDING database is not damaged: fix the resource cause, not the data. For SUSPECT, plan the next step with the owner around a restore from a known good backup. Do not run DBCC CHECKDB with REPAIR_ALLOW_DATA_LOSS or set the database to EMERGENCY as a first step: repair can lose data, and Microsoft calls it a last resort after restoring from a backup. EMERGENCY and OFFLINE are set by a person: find out who and why before changing them. A database left in SINGLE_USER or RESTRICTED_USER after maintenance can lock the application out: confirm with the owner that the work is over before ALTER DATABASE ... SET MULTI_USER, and do not force other connections off to do it. '(not visible to this login)' means this login cannot see some databases in sys.databases, so their state is unknown: check the login's VIEW ANY DATABASE permission. This check reads sys.databases and sys.master_files only; it does not read the error log or prove that a database can be restored.
 
+### S42 [MEDIUM] Server permissions granted to the public server role beyond Microsoft's defaults (Security, \(instance\))
+
+| permission | state | class | securable_id | securable | note |
+|---|---|---|---|---|---|
+| VIEW SERVER STATE | GRANT | SERVER | 0 | \(server\) | granted to public; every login is a member of public |
+
+**Fix:** Do not revoke at once: every login is a member of public, so a REVOKE ... FROM public removes the permission from every login that has no other grant of it, and applications, monitoring or jobs that rely on it can stop working. First record the current rows from sys.server_permissions for public so they can be granted back, and find with the owners which logins really need each permission. For an extra permission (state GRANT, or GRANT_WITH_GRANT_OPTION on a permission that is not a default): grant it to those named logins or to a user-defined server role that holds them, then revoke it from public in an agreed window and test the applications. For a default (VIEW ANY DATABASE, or CONNECT on a default TSQL endpoint) held WITH GRANT OPTION: keep the plain GRANT and review removing only the grant option (REVOKE GRANT OPTION FOR) in an agreed window. Before removing any grant option, check whether logins have granted the permission on to others: revoking it with CASCADE also removes those grants. Microsoft says not to grant server permissions to public; leave its default VIEW ANY DATABASE and CONNECT on the default TSQL endpoints in place. This check reads sys.server_permissions only: it does not work out each login's effective permissions (a DENY to a login still wins), and it does not list DENY rows or database-level grants to the public database role.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -346,7 +355,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S42: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
