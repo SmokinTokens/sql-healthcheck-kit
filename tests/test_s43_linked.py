@@ -121,16 +121,23 @@ class S43TextTests(unittest.TestCase):
         fix = S43["fix"]
         for phrase in ("Do not drop the linked server or its mapping at once", "record the current mappings",
                        "sp_helplinkedsrvlogin", "find with the owners", "On the remote server",
-                       "agreed window", "@locallogin set", "@useself", "test those jobs and applications",
+                       "agreed window", "@locallogin set", "@useself", "test the approved jobs and applications",
                        "also hides the linked server", "only after confirming nothing calls procedures",
                        "Never put the remote password", "does not read the stored password",
                        "does not connect to the remote server", "whether the remote login works",
                        "@server = N'<linked server>', @optname = N'rpc out'",
+                       "then remove the fixed catch-all", "leaves every other login on the catch-all",
+                       "no longer reaches the link as the fixed remote login",
+                       "the stored mapping stays configured",
                        "rpc out and data access are both off"):
             self.assertIn(phrase, fix)
         self.assertLess(fix.index("Do not drop"), fix.index("record the current mappings"))
         self.assertLess(fix.index("record the current mappings"), fix.index("agreed window"))
         self.assertLess(fix.index("agreed window"), fix.index("sp_droplinkedsrvlogin"))
+        # Per-login path: add mappings first, then drop the catch-all, then test.
+        self.assertLess(fix.index("@locallogin set"), fix.index("then remove the fixed catch-all"))
+        self.assertLess(fix.index("then remove the fixed catch-all"), fix.index("Then test the"))
+        self.assertNotIn("unused until", fix)
         for bad in ("sp_dropserver", "DROP LOGIN", "droplogins"):
             self.assertNotIn(bad, fix)
 
@@ -197,7 +204,7 @@ class S43TextTests(unittest.TestCase):
                        "Lab proof 20", "the reader's privilege guard still passes",
                        "stored as a check error", "`VIEW SERVER SECURITY STATE` on SQL Server 2022",
                        "cannot see whether the remote login works",
-                       "a row is listed even when both are off"):
+                       "a row is listed even when both are off", "removes the fixed catch-all"):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 

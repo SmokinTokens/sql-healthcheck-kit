@@ -1179,18 +1179,22 @@ ORDER BY 1, 2""",
                "the current mappings (EXEC sp_helplinkedsrvlogin N'<linked server>') and find with the owners "
                "which logins, jobs and code use this linked server. On the remote server, check what the "
                "listed remote login can do there and cut it down to the least it needs. Then, in an agreed "
-               "window, give only the local logins that need the link their own mapping (sp_addlinkedsrvlogin "
-               "with @locallogin set), or make the catch-all use each login's own credentials (@useself = "
-               "'TRUE'; Windows logins may need Kerberos delegation), and test those jobs and applications. "
-               "Removing the catch-all (sp_droplinkedsrvlogin with @locallogin = NULL) also hides the "
-               "linked server from logins with no mapping of their own. rpc_out on means logins can also "
+               "window, take one of two paths. Either give each local login that needs the link its own "
+               "mapping (sp_addlinkedsrvlogin with @locallogin set), then remove the fixed catch-all "
+               "(sp_droplinkedsrvlogin with @locallogin = NULL), because adding per-login mappings alone "
+               "leaves every other login on the catch-all; removing it also hides the linked server from "
+               "logins with no mapping of their own. Or make the catch-all use each login's own "
+               "credentials (@useself = 'TRUE'; Windows logins may need Kerberos delegation). Then test the "
+               "approved jobs and applications, and confirm that a login with no mapping of its own no "
+               "longer reaches the link as the fixed remote login. rpc_out on means logins can also "
                "run remote procedures as the remote login; turn it off (EXEC master.dbo.sp_serveroption "
                "@server = N'<linked server>', @optname = N'rpc out', @optvalue = N'false') only after confirming nothing calls procedures through the link. Never put the "
                "remote password in a ticket or report. This check reads sys.servers and sys.linked_logins "
                "only: it does not list per-login mappings, does not read the stored password, and does "
                "not connect to the remote server, so it cannot tell whether the remote login works or what "
                "it is allowed to do there. A row is listed even when rpc out and data access are both "
-               "off (then the mapping is unused until someone turns them on).",
+               "off: those options turn off distributed queries and outgoing remote procedure calls, "
+               "but the stored mapping stays configured.",
     },
 ]
 

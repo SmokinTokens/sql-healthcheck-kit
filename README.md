@@ -351,9 +351,11 @@ check error (not judged), never a pass, and compare reads that run as unknown. S
 connect to the remote server, so it cannot see whether the remote login works or what
 it may do there. The Fix
 never drops anything at once: it records the current mappings, finds the jobs and code that
-use the link with their owners, cuts the remote login down to what it needs, then gives only
-the logins that need the link their own mapping (or switches the catch-all to each login's
-own credentials) in an agreed window. Lab proof 20 (`lab/seed-linked.sql`,
+use the link with their owners, cuts the remote login down to what it needs, then in an
+agreed window either gives the logins that need the link their own mapping and removes the
+fixed catch-all (per-login mappings alone leave every other login on it), or switches the
+catch-all to each login's own credentials, and confirms that a login with no mapping of its
+own no longer reaches the link as the fixed remote login. Lab proof 20 (`lab/seed-linked.sql`,
 `lab/assert-linked.py`) creates three loopback linked servers on the throwaway container
 (no query runs through them): `LabLinkFixed` with a catch-all mapping to the disabled,
 permissionless login `lab_link_remote` and `rpc out` on, `LabLinkSelf` with the default
