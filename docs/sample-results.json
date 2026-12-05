@@ -526,7 +526,20 @@
     ]
    },
    "S41": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "StateOffline",
+      "OFFLINE",
+      "MULTI_USER",
+      "OFFLINE: taken offline by a user action; confirm it is intended"
+     ],
+     [
+      "StateSingle",
+      "ONLINE",
+      "SINGLE_USER",
+      "ONLINE but SINGLE_USER: one connection at a time; confirm maintenance is over"
+     ]
+    ]
    }
   },
   "db": {

@@ -289,12 +289,13 @@ users, so S41 fails closed: databases that have files in `sys.master_files` (vis
 the granted `VIEW ANY DEFINITION`) but no visible `sys.databases` row are counted in one
 `(not visible to this login)` row with state `unknown`, never reported clean. The per-database
 checks (D01-D12) skip every database that is not `ONLINE` or that the reader cannot open; S41
-is where those show. Lab proof 18 (`lab/seed-dbstate.sql`, `lab/assert-dbstate.py`) plants
+shows the ones that are not `ONLINE` or not `MULTI_USER` (an `ONLINE` `MULTI_USER` database the
+reader is denied gets no S41 row). Lab proof 18 (`lab/seed-dbstate.sql`, `lab/assert-dbstate.py`) plants
 an `OFFLINE` database, a `SINGLE_USER` database and an `ONLINE` `MULTI_USER` control, and
 checks the reader's S41 rows column by column. `RESTRICTED_USER`, `RESTORING`, `RECOVERING`,
 `RECOVERY_PENDING`, `SUSPECT`, `EMERGENCY`, availability group and unknown branches have
-offline tests only. The sample report shows S41 as not run until the lab sample is
-regenerated.
+offline tests only. The sample report shows the lab result: the `OFFLINE` and `SINGLE_USER`
+databases are listed and the control is not.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

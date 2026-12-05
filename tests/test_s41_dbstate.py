@@ -218,11 +218,14 @@ class S41AdviceTests(unittest.TestCase):
                        "learn.microsoft.com/sql/relational-databases/databases/database-states"):
             self.assertIn(phrase, readme)
 
-    def test_sample_marks_s41_not_run(self):
+    def test_sample_has_real_s41_result(self):
+        # Lab run 2026-12-05: OFFLINE and SINGLE_USER databases listed, ONLINE control not.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             sample = json.load(f)
-        self.assertIn("not run", sample["results"]["server"]["S41"]["error"])
+        s41 = sample["results"]["server"]["S41"]
+        self.assertNotIn("error", s41)
+        self.assertEqual(sorted(r[0] for r in s41["rows"]), ["StateOffline", "StateSingle"])
 
 
 if __name__ == "__main__":
