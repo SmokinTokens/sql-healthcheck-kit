@@ -230,7 +230,7 @@ class S41AdviceTests(unittest.TestCase):
             sample = json.load(f)
         s41 = sample["results"]["server"]["S41"]
         self.assertNotIn("error", s41)
-        self.assertEqual(sorted(r[0] for r in s41["rows"]), ["StateOffline", "StateSingle"])
+        self.assertEqual(sorted(r[0] for r in s41["rows"]), ["StateOffline", "StateRestricted", "StateSingle"])
 
 
 if __name__ == "__main__":

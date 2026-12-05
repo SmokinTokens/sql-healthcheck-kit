@@ -36,7 +36,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S23 DBCC CHECKDB overdue or unverifiable (7 days) - \(instance\): 3 item(s)
 - **MEDIUM** S26 Last full backup without CHECKSUM, damaged, or copy-only only - \(instance\): 2 item(s)
 - **MEDIUM** S32 No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825 - \(instance\): 10 item(s)
-- **MEDIUM** S41 Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER) - \(instance\): 2 item(s)
+- **MEDIUM** S41 Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER) - \(instance\): 3 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -203,6 +203,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | database | state | user_access | note |
 |---|---|---|---|
 | StateOffline | OFFLINE | MULTI\_USER | OFFLINE: taken offline by a user action; confirm it is intended |
+| StateRestricted | ONLINE | RESTRICTED\_USER | ONLINE but RESTRICTED\_USER: only db\_owner, dbcreator and sysadmin can connect; confirm it is intended |
 | StateSingle | ONLINE | SINGLE\_USER | ONLINE but SINGLE\_USER: one connection at a time; confirm maintenance is over |
 
 **Fix:** Change nothing until the database's owner says whether this state is intended. RESTORING is normal on a log shipping secondary, a database mirroring mirror, an availability group replica, or while a restore WITH NORECOVERY is in progress; for availability group databases read sys.dm_hadr_database_replica_states first. RECOVERING is transient: check again later. For RECOVERY_PENDING, SUSPECT, or RECOVERING that does not end, read the SQL Server error log for the cause first (missing or locked files, a full disk, I/O errors). Microsoft says a RECOVERY_PENDING database is not damaged: fix the resource cause, not the data. For SUSPECT, plan the next step with the owner around a restore from a known good backup. Do not run DBCC CHECKDB with REPAIR_ALLOW_DATA_LOSS or set the database to EMERGENCY as a first step: repair can lose data, and Microsoft calls it a last resort after restoring from a backup. EMERGENCY and OFFLINE are set by a person: find out who and why before changing them. A database left in SINGLE_USER or RESTRICTED_USER after maintenance can lock the application out: confirm with the owner that the work is over before ALTER DATABASE ... SET MULTI_USER, and do not force other connections off to do it. '(not visible to this login)' means this login cannot see some databases in sys.databases, so their state is unknown: check the login's VIEW ANY DATABASE permission. This check reads sys.databases and sys.master_files only; it does not read the error log or prove that a database can be restored.

@@ -304,8 +304,8 @@ Lab proof 18 (`lab/seed-dbstate.sql`, `lab/assert-dbstate.py`) plants an `OFFLIN
 checks that the reader's run completes without opening the `RESTRICTED_USER` database and that
 its S41 rows match column by column. `RESTORING`, `RECOVERING`, `RECOVERY_PENDING`, `SUSPECT`,
 `EMERGENCY`, availability group and unknown branches have offline tests only. The sample report
-shows an earlier lab result (before the `RESTRICTED_USER` fixture): the `OFFLINE` and
-`SINGLE_USER` databases are listed and the control is not.
+shows the lab result: the `OFFLINE`, `SINGLE_USER` and `RESTRICTED_USER` databases are listed
+and the control is not.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

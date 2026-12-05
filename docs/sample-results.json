@@ -534,6 +534,12 @@
       "OFFLINE: taken offline by a user action; confirm it is intended"
      ],
      [
+      "StateRestricted",
+      "ONLINE",
+      "RESTRICTED_USER",
+      "ONLINE but RESTRICTED_USER: only db_owner, dbcreator and sysadmin can connect; confirm it is intended"
+     ],
+     [
       "StateSingle",
       "ONLINE",
       "SINGLE_USER",
