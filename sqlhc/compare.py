@@ -56,8 +56,10 @@ KEY_COLS = {
     # S29: one row per certificate name (unique in master); counts and dates are details.
     "S29": ["certificate"],
     # S31: one row per volume, keyed by its label: a resized mounted volume is a changed
-    # detail. Linux reports no mount point, so the label there already holds the size
-    # ("(not reported, 100.0 GB)"); a resize then shows as new + unknown, never as fixed.
+    # detail. Linux reports no mount point, so the label there already holds the exact
+    # size the query groups by ("(not reported, 100.0 GB, 107374182400 bytes)"): two
+    # sizes that round to the same GB stay apart, and a resize shows as new + unknown,
+    # never as fixed.
     "S31": ["volume"],
     # S34: one row per setting name; values and the note are details.
     "S34": ["setting"],

@@ -102,10 +102,14 @@ class S31CheckTests(unittest.TestCase):
 
     def test_linux_null_mount_point_labelled_with_size(self):
         # Microsoft Learn: volume_mount_point returns NULL on Linux and can be an empty string.
-        # The label carries the size so two Linux volumes of different size stay apart.
+        # The label carries the size so two Linux volumes of different size stay apart:
+        # rounded GB for reading, plus the exact total_bytes the query groups by.
         self.assertIn("ISNULL(NULLIF(vs.volume_mount_point, N''),\n  N'(not reported, ' + "
-                      "CAST(CAST(vs.total_bytes / 1073741824.0 AS decimal(12,1)) AS nvarchar(20)) + N' GB)')",
+                      "CAST(CAST(vs.total_bytes / 1073741824.0 AS decimal(12,1)) AS nvarchar(20)) + N' GB, '\n"
+                      "  + CAST(vs.total_bytes AS nvarchar(20)) + N' bytes)')",
                       S31["sql"])
+        # bigint max has 19 digits (20 with a sign), so nvarchar(20) never truncates it.
+        self.assertLessEqual(len(str(-(2 ** 63))), 20)
         # vs.total_bytes is in GROUP BY, so the label may use it without an aggregate.
         self.assertIn("vs.total_bytes", S31["sql"].split("GROUP BY", 1)[1].split("HAVING", 1)[0])
 
@@ -166,22 +170,54 @@ class S31CheckTests(unittest.TestCase):
         items = [x for x in compare(run([ROW]), run([resized]))["items"] if x["check"] == "S31"]
         self.assertEqual([x["status"] for x in items], ["changed"])
         # Two Linux volumes (no mount point) stay apart by the size in their label.
-        a = ["(not reported, 100.0 GB)", "100.0", "5.0", "5.0", "1", "1", "1"]
-        b = ["(not reported, 250.0 GB)", "250.0", "10.0", "4.0", "2", "0", "1"]
+        a = ["(not reported, 100.0 GB, 107374182400 bytes)", "100.0", "5.0", "5.0", "1", "1", "1"]
+        b = ["(not reported, 250.0 GB, 268435456000 bytes)", "250.0", "10.0", "4.0", "2", "0", "1"]
         items = [x for x in compare(run([a, b]), run([a, b]))["items"] if x["check"] == "S31"]
         self.assertEqual(sorted(x["status"] for x in items), ["unchanged", "unchanged"])
         # A resized Linux volume is new + unknown, never fixed.
-        a2 = ["(not reported, 120.0 GB)", "120.0", "6.0", "5.0", "1", "1", "1"]
+        a2 = ["(not reported, 120.0 GB, 128849018880 bytes)", "120.0", "6.0", "5.0", "1", "1", "1"]
         items = [x for x in compare(run([a]), run([a2]))["items"] if x["check"] == "S31"]
+        self.assertEqual(sorted(x["status"] for x in items), ["new", "unknown"])
+
+    def test_linux_sizes_that_round_alike_keep_separate_identity(self):
+        # SQL groups by exact total_bytes; two volumes of 100.04 GB and 100.01 GB both
+        # display as 100.0 GB, so the compare identity must carry the exact bytes too.
+        gib = 1073741824
+        size_a, size_b = int(100.04 * gib), int(100.01 * gib)
+        self.assertNotEqual(size_a, size_b)
+        self.assertEqual(f"{size_a / gib:.1f}", f"{size_b / gib:.1f}")  # same rounded label
+
+        # The SQL label (the compare key) must carry the exact, unrounded GROUP BY value.
+        label_sql = S31["sql"].split("CAST(MAX(vs.total_bytes)", 1)[0]
+        self.assertIn("CAST(vs.total_bytes AS nvarchar(20)) + N' bytes)'", label_sql)
+
+        def label(n):  # mirror of the SQL fallback label
+            return f"(not reported, {n / gib:.1f} GB, {n} bytes)"
+
+        a = [label(size_a), "100.0", "5.0", "5.0", "1", "1", "1"]
+        b = [label(size_b), "100.0", "12.0", "12.0", "1", "0", "1"]
+        self.assertNotEqual(a[0], b[0])
+        # Both present in both runs: two unchanged items, not one conflated row.
+        items = [x for x in compare(run([a, b]), run([a, b]))["items"] if x["check"] == "S31"]
+        self.assertEqual(sorted(x["status"] for x in items), ["unchanged", "unchanged"])
+        # Volume a recovers, b stays: a is unknown (windowed), b unchanged; b's reading is
+        # never attributed to a as a "changed" detail.
+        items = [x for x in compare(run([a, b]), run([b]))["items"] if x["check"] == "S31"]
+        self.assertEqual(sorted(x["status"] for x in items), ["unchanged", "unknown"])
+        self.assertNotIn("changed", [x["status"] for x in items])
+        # Only b appears later: new, not a change to a.
+        items = [x for x in compare(run([a]), run([b]))["items"] if x["check"] == "S31"]
         self.assertEqual(sorted(x["status"] for x in items), ["new", "unknown"])
 
     def test_sqlcmd_output_parses_to_seven_columns(self):
         out = ("/var/opt/mssql/\x1f120.0\x1f12.5\x1f10.4\x1f6\x1f6\x1f6\n"
-               "(not reported, 50.0 GB)\x1f50.0\x1f2.0\x1f4.0\x1f1\x1f0\x1f1\n\n(2 rows affected)\n")
+               "(not reported, 50.0 GB, 53687091200 bytes)\x1f50.0\x1f2.0\x1f4.0\x1f1\x1f0\x1f1\n"
+               "\n(2 rows affected)\n")
         d = [0]
         rows = rows_of(out, len(S31["cols"]), d)
         self.assertEqual(d[0], 0)
-        self.assertEqual(rows[1], ["(not reported, 50.0 GB)", "50.0", "2.0", "4.0", "1", "0", "1"])
+        self.assertEqual(rows[1], ["(not reported, 50.0 GB, 53687091200 bytes)", "50.0", "2.0", "4.0",
+                                   "1", "0", "1"])
 
     def test_sample_has_real_s31_result(self):
         # Lab run 2026-12-04 on the DemoShop container: S31 ran and found no low-space volume.

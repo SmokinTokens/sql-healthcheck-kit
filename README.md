@@ -102,7 +102,7 @@ never file paths
 ([sys.dm_os_volume_stats](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-volume-stats-transact-sql)).
 It is one reading at one moment: free space moves with growth, backups and other files on the
 volume, so `sqlhc.compare` reports a row that disappears as unknown, not fixed. On Linux the
-DMV returns no mount point or volume id, so a volume shows as `(not reported, <size> GB)`.
+DMV returns no mount point or volume id, so a volume shows as `(not reported, <size> GB, <exact size> bytes)`.
 Volumes of the same size then share one row, which shows the lowest free space among them
 and their combined file counts: a low reading is never hidden, but check each volume's free
 space on the host. Volumes that hold only FILESTREAM or full-text files are not checked.
