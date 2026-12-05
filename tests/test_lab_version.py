@@ -97,7 +97,10 @@ class AssertVersionTests(unittest.TestCase):
 
     def test_malformed_inputs_fail_cleanly(self):
         for seen in ("", "16.0.4135.4", "16.0.4135.4|2026120", "x.0.1|20261204", "\u00b9\u2076.0.1|20261204",
-                     "1" * 5000 + ".0|20261204", "16.0.4135.4|20261204|x", None):
+                     "1" * 5000 + ".0|20261204", "16.0.4135.4|20261204|x", None,
+                     "16.0|20261204", "16.0.4135|20261204", "16.0.4135.4.1|20261204",
+                     "16.0.4135.4|20260000", "16.0.4135.4|20260230", "16.0.4135.4|20261300",
+                     "16.0.4135.4|20261232", "16.0.4135.4|20250229"):
             rc, out = self.run_on({"rows": []}, seen=seen)
             self.assertEqual(rc, 1, seen)
             self.assertEqual(out.count("FAIL"), 1, seen)
@@ -108,6 +111,25 @@ class AssertVersionTests(unittest.TestCase):
             self.assertEqual(rc, 1, raw[:40])
             self.assertEqual(out.count("FAIL"), 1, raw[:40])
         self.assertEqual(self.run_on(None)[0], 1)
+
+    def test_cli_rejects_short_version_and_impossible_date(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "results.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"results": {"server": {"S35": {"rows": []}}, "db": {}}}, f)
+            script = os.path.join(ROOT, "lab", "assert-version.py")
+            for seen in ("16.0|20261204", "16.0.4135|20261204", "16.0.4135.4|20260000",
+                         "16.0.4135.4|20260230"):
+                r = subprocess.run([sys.executable, "-I", script, p, seen], capture_output=True,
+                                   text=True, timeout=30)
+                self.assertEqual(r.returncode, 1, seen)
+                self.assertEqual(r.stdout.count("FAIL:"), 1, seen)
+                self.assertNotIn("proof:", r.stdout, seen)
+                self.assertNotIn("Traceback", r.stderr, seen)
+            r = subprocess.run([sys.executable, "-I", script, p, "16.0.4135.4|20240229"],
+                               capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_run_lab_wires_proof_12(self):
         sh = read("lab", "run-lab.sh")

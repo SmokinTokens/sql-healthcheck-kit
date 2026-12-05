@@ -10,6 +10,7 @@ past-mainstream, past-extended and not-judged branches then stay proven offline 
 the proof line says so. Exit 0 = proof holds; 1 = invalid input, S35 errored, or S35 did
 not match the prediction.
 """
+import datetime
 import json
 import re
 import sys
@@ -29,8 +30,19 @@ LIFECYCLE = {
     17: ("SQL Server 2025", "2031-01-07", "2036-01-07"),
 }
 # ASCII digits only (str.isdigit() accepts superscripts that int() rejects), bounded length.
-VERSION_RE = re.compile(r"[0-9]{1,3}(\.[0-9]{1,9}){1,3}", re.ASCII)
+# Exactly four parts: S35 reads the major with PARSENAME(..., 4), so a 2- or 3-part string
+# is unreadable to S35 and must not be accepted here as a judged version.
+VERSION_RE = re.compile(r"[0-9]{1,3}(\.[0-9]{1,9}){3}", re.ASCII)
 DATE_RE = re.compile(r"20[0-9]{6}", re.ASCII)
+
+
+def real_date(text):
+    """True only for a real calendar date (rejects 20260230, 20261300, 20260000)."""
+    try:
+        datetime.date(int(text[:4]), int(text[4:6]), int(text[6:]))
+    except ValueError:
+        return False
+    return True
 
 
 def expected(version, today):
@@ -48,7 +60,8 @@ def expected(version, today):
 
 def main(path, sa_seen):
     parts = sa_seen.split("|") if isinstance(sa_seen, str) else []
-    if len(parts) != 2 or not VERSION_RE.fullmatch(parts[0]) or not DATE_RE.fullmatch(parts[1]):
+    if len(parts) != 2 or not VERSION_RE.fullmatch(parts[0]) or not DATE_RE.fullmatch(parts[1]) \
+            or not real_date(parts[1]):
         print("FAIL: SA_SEEN must be '<ProductVersion>|<YYYYMMDD>' as read by sa")
         return 1
     version, today = parts[0], int(parts[1])
