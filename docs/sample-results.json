@@ -599,7 +599,14 @@
     "rows": []
    },
    "S47": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "SQL Server Agent (MSSQLSERVER)",
+      "Stopped",
+      "Automatic",
+      "reported state is not Running: scheduled jobs (backups, maintenance) and alerts may not run until it is"
+     ]
+    ]
    }
   },
   "db": {
