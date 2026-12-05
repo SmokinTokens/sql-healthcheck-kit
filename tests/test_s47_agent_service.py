@@ -205,7 +205,7 @@ class S47CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
             source = f.read()
         self.assertIn("| S47 |", readme)
-        self.assertIn("S47 has offline tests only so far", readme)
+        self.assertIn("The sample report shows the lab result: in the Linux container Agent is not started", readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
         for slug in ("sys-dm-server-services-transact-sql",
                      "start-stop-pause-resume-restart-sql-server-services",
@@ -213,11 +213,13 @@ class S47CheckTests(unittest.TestCase):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s47_not_run(self):
+    def test_sample_has_real_s47_result(self):
+        # Lab run 2026-12-05 (Linux container): Agent is not started, so S47 lists it as Stopped.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
-            sample = json.load(f)
-        self.assertIn("not run", sample["results"]["server"]["S47"]["error"])
+            s47 = json.load(f)["results"]["server"]["S47"]
+        self.assertNotIn("error", s47)
+        self.assertEqual([r[1] for r in s47["rows"]], ["Stopped"])
 
 
 if __name__ == "__main__":

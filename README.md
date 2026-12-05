@@ -437,7 +437,8 @@ a missing Agent row or status is not judged, never clean. A pending state (start
 stopping) is listed as reported; the check does not see whether jobs ran. Fix advice uses SQL Server Configuration Manager
 ([Start, stop, pause, resume, and restart SQL Server services](https://learn.microsoft.com/sql/database-engine/configure-windows/start-stop-pause-resume-restart-sql-server-services)),
 confirms with the owner that Agent is meant to run, and checks for missed jobs and backups
-afterwards. S47 has offline tests only so far; the sample report lists it as not run.
+afterwards. The sample report shows the lab result: in the
+Linux container Agent is not started, so S47 lists it as `Stopped`.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
