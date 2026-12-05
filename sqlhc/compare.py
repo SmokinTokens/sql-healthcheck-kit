@@ -103,6 +103,7 @@ KEY_COLS = {
     # S47: at most one row (the Agent service); status, start mode and note are details,
     # so Stopped -> Manual-but-running is changed, not fixed plus new.
     "S47": [],
+    "S48": ["database", "file"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
@@ -118,10 +119,10 @@ PARTIAL_READ = {"D12": {"marker": "statistics not readable by this login",
 # record of their state. master and tempdb cannot be set OFFLINE and the instance does
 # not run without them, so they are always covered. model and msdb have no state
 # evidence in a run: a vanished row for them is unknown, except in checks that list
-# files whatever the database state (S06 reads sys.master_files).
+# files whatever the database state (S06 and S48 read sys.master_files).
 SYSTEM_DBS = {"master", "model", "msdb", "tempdb"}
 ALWAYS_ONLINE = {"master", "tempdb"}
-STATE_FREE_CHECKS = {"S06"}
+STATE_FREE_CHECKS = {"S06", "S48"}
 # Checks over a time window of history that can also be purged (S24: SQL Agent keeps
 # 1,000 rows / 100 per job by default). A row that drops out may only have aged out of
 # the window or been deleted, so it is unknown, never fixed.

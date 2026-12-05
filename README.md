@@ -75,6 +75,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D10 | Log space held: `log_reuse_wait_desc` is not `NOTHING` or `CHECKPOINT` | medium |
 | S46 | Server audit runtime and unfiltered failed-login specification gaps (metadata only) | low |
 | S06 | Percent-based file growth | low |
+| S48 | Fixed autogrowth under 64 MB on a data or log file of 1 GB or more (not tempdb) | low |
 | S10 | `sa` login enabled | low |
 | S11 | tempdb data files vs CPUs | low |
 | S25 | Enabled SQL Agent jobs with no enabled schedule (top 50) | low |
@@ -440,6 +441,31 @@ confirms with the owner that Agent is meant to run, and checks for missed jobs a
 afterwards. The sample report shows the lab result: in the
 Linux container Agent is not started, so S47 lists it as `Stopped`.
 
+S48 (low) reads
+[`sys.master_files`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-master-files-transact-sql)
+and lists data (`ROWS`) and log files, outside tempdb, that are 1 GB or larger and grow by a
+fixed step above 0 and under 64 MB, unless the file has already reached its maximum size
+(for a log file, also the 2 TB log limit, even when `max_size` shows unlimited).
+64 MB is the documented `FILEGROWTH` default since SQL Server 2016. Microsoft's
+[autogrow guidance](https://learn.microsoft.com/troubleshoot/sql/database-engine/database-file-operations/considerations-autogrow-autoshrink)
+says small growth increments can fragment the disk and reduce performance, each growth can
+make the waiting transaction slower, and many log growths can leave many virtual log files.
+It gives about one-eighth of the file size as a rule of thumb to test, not a fixed value.
+Percent growth is S06's job and tempdb is S38's; growth 0 (no autogrow) is not judged here.
+S48 reads settings only: it does not measure how often a file actually grew, so a pre-sized
+or idle file can be listed. Log files are zero-filled when they grow, except that SQL Server
+2022 and later can use instant file initialization for log growths of up to 64 MB, so the
+advice asks for a tested log step rather than assuming larger is better.
+Sizes are current sizes, read whatever the database state. Like S06, it relies on
+`VIEW ANY DEFINITION` to see every database's files. Lab proof 22 (`lab/seed-growth.sql`,
+`lab/assert-growth.py`) plants a database with 1 GB files: a data file with 1 MB growth, a
+data file with 63 MB growth and a log with 1 MB growth, plus controls with 64 MB growth, 10%
+growth, a 1023 MB size, growth 0, and data and log files already at their max size. The
+assert reads `sys.master_files` as sa and checks that the reader's S48 rows are exactly
+what the rule predicts, every column compared. The 2 TB log limit branch has offline tests
+only. The sample report shows the lab result: S48 lists exactly the 1 MB data file, the
+63 MB data file and the 1 MB log in `GrowthSmall`, and none of the controls.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -784,7 +810,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 51 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 52 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

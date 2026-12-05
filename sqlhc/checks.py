@@ -1363,6 +1363,34 @@ WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) IN (2, 3)
                "do that only in an agreed window. This check reads the service state once; it does "
                "not prove that jobs ran or succeeded.",
     },
+    {
+        # Thresholds: 64 MB is the documented FILEGROWTH default since SQL Server 2016; Microsoft's
+        # autogrow guidance says small increments can fragment disks and slow the system.
+        # https://learn.microsoft.com/troubleshoot/sql/database-engine/database-file-operations/considerations-autogrow-autoshrink
+        "id": "S48", "title": "Small fixed autogrowth on large data or log files", "area": "Configuration",
+        "sql": """SELECT DB_NAME(database_id), name, type_desc, CAST(growth AS bigint) * 8, CAST(size AS bigint) / 128
+FROM sys.master_files
+WHERE database_id <> 2 AND type IN (0, 1) AND is_percent_growth = 0
+  AND growth > 0 AND growth < 8192 AND size >= 131072
+  AND (max_size = -1 OR max_size > size)
+  AND (type <> 1 OR size < 268435456)
+ORDER BY 1, 2""",
+        "cols": ["database", "file", "type", "growth_kb", "size_mb"], "severity": "low",
+        "fix": "Review with the database owner before changing anything. This check reads settings only and "
+               "does not measure how often a file grew: a pre-sized or idle file may never grow. If a file "
+               "of 1 GB or more needs substantial extra space, a fixed step under 64 MB can cause repeated "
+               "small growth events: each can pause the sessions that need the space, small steps can fragment the disk, and "
+               "on a log file every growth adds virtual log files (VLFs). Microsoft gives about one-eighth "
+               "of the file size as a starting point to test, not a fixed rule. Data files: check free "
+               "disk space and instant file initialization first (without it each growth zero-fills the "
+               "new space, so a larger step takes longer). Log files are always zero-filled, except that "
+               "on SQL Server 2022 and later growths of up to 64 MB can use instant file initialization, "
+               "so a log step above 64 MB can make each growth slower there: test the log step against "
+               "the workload rather than assuming larger is better. Then set a fixed FILEGROWTH in MB "
+               "with ALTER DATABASE ... MODIFY FILE in an approved change window. Changing the growth "
+               "step does not move data, shrink the file or remove existing VLFs. Better still, pre-size "
+               "files so autogrowth is a safety net, not routine.",
+    },
 ]
 
 DB_CHECKS = [

@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 39 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 40 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 17 medium, 11 low** findings.
+**4 high, 17 medium, 12 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -52,6 +52,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S37 Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout - \(instance\): 1 item(s)
 - **LOW** S38 tempdb data files differ in size or growth (or use percent growth / no autogrow) - \(instance\): 9 item(s)
 - **LOW** S40 Cost threshold for parallelism at the default 5 where parallel plans are possible - \(instance\): 1 item(s)
+- **LOW** S48 Small fixed autogrowth on large data or log files - \(instance\): 3 item(s)
 
 ## Findings
 
@@ -347,6 +348,16 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | 5 | 5 | 0 | 16 | default 5 in use |
 
 **Fix:** Treat this as a tuning question for the workload owner, not a setting to change at once: Microsoft says the default 5 is a starting point, not a recommendation, and that on modern systems a higher value can keep smaller OLTP queries on serial plans. There is no single right value: cost is the optimizer's estimated relative cost, not seconds. Agree a test with the owner first and measure before and after, because a higher value can also slow larger queries that gain from parallel plans. Record the current value so it can be set back, then raise it in small steps with sp_configure 'cost threshold for parallelism' and RECONFIGURE (an advanced option) in an agreed window: no restart is needed, but RECONFIGURE of this option clears the plan cache, so expect extra compiles for a while. Observe a full business cycle before each further step, and set the recorded value back if the workload gets slower. Review max degree of parallelism (S37) with it. A configured value that differs from the value in use is waiting for RECONFIGURE. This check reads server settings only; it does not read database scoped MAXDOP, Resource Governor or query hints, and it does not measure parallelism waits or plan costs.
+
+### S48 [LOW] Small fixed autogrowth on large data or log files (Configuration, \(instance\))
+
+| database | file | type | growth_kb | size_mb |
+|---|---|---|---|---|
+| GrowthSmall | GrowthSmall | ROWS | 1024 | 1024 |
+| GrowthSmall | GrowthSmall\_log | LOG | 1024 | 1024 |
+| GrowthSmall | gs\_63mb | ROWS | 64512 | 1024 |
+
+**Fix:** Review with the database owner before changing anything. This check reads settings only and does not measure how often a file grew: a pre-sized or idle file may never grow. If a file of 1 GB or more needs substantial extra space, a fixed step under 64 MB can cause repeated small growth events: each can pause the sessions that need the space, small steps can fragment the disk, and on a log file every growth adds virtual log files (VLFs). Microsoft gives about one-eighth of the file size as a starting point to test, not a fixed rule. Data files: check free disk space and instant file initialization first (without it each growth zero-fills the new space, so a larger step takes longer). Log files are always zero-filled, except that on SQL Server 2022 and later growths of up to 64 MB can use instant file initialization, so a log step above 64 MB can make each growth slower there: test the log step against the workload rather than assuming larger is better. Then set a fixed FILEGROWTH in MB with ALTER DATABASE ... MODIFY FILE in an approved change window. Changing the growth step does not move data, shrink the file or remove existing VLFs. Better still, pre-size files so autogrowth is a safety net, not routine.
 
 ## Context (no action implied)
 
