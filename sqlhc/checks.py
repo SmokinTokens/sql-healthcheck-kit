@@ -598,6 +598,70 @@ ORDER BY x.name""",
                "is waiting for RECONFIGURE. This check reads settings only; it does not show whether "
                "a feature is in use.",
     },
+    {
+        # SQL Agent alerts for the errors a DBA must hear about at once: severity 19-25
+        # (written to the error log; 20+ are fatal) and errors 823/824 (I/O and logical
+        # consistency) and 825 (read retry, disk trouble). A condition is covered only by an
+        # ENABLED alert with no database or keyword filter that notifies at least one ENABLED
+        # operator (msdb.dbo.sysnotifications joined to sysoperators). Column-level SELECT
+        # only (sql/grant-reader.sql): no alert names, operator names or e-mail addresses.
+        # If the reader cannot read these tables the check errors (Msg 229/230) and the
+        # report lists it as not run: unknown, never clean. Express (EngineEdition 4) has
+        # no Agent and returns nothing. Agent on Linux does not support alerts at all, so
+        # there every condition is listed with that reason, whatever msdb holds. Linux is read
+        # from the @@VERSION banner ('... on Linux (...)'), not sys.dm_os_host_info: that DMV
+        # exists only from SQL Server 2017, and the kit still runs on 2016, where it would
+        # make the whole check error. A severity alert has message_id 0; sp_add_alert sets
+        # severity 0 for an error-number alert, so each alert matches one kind only.
+        # https://learn.microsoft.com/sql/linux/sql-server-linux-editions-and-components-2022
+        # https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysalerts-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysnotifications-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/errors-events/database-engine-error-severities
+        "id": "S32", "title": "No SQL Agent alert with an operator for severity 19-25 or errors 823/824/825",
+        "area": "Configuration",
+        "sql": """;WITH c AS (
+ SELECT v.kind, v.num FROM (VALUES ('severity', 19), ('severity', 20), ('severity', 21), ('severity', 22),
+  ('severity', 23), ('severity', 24), ('severity', 25), ('error', 823), ('error', 824), ('error', 825)) v (kind, num)),
+m AS (
+ SELECT c.kind, c.num, a.id, a.enabled,
+  CASE WHEN ISNULL(a.database_name, N'') = N'' AND ISNULL(a.event_description_keyword, N'') = N''
+       THEN 1 ELSE 0 END AS unfiltered,
+  CASE WHEN EXISTS (SELECT n.alert_id FROM msdb.dbo.sysnotifications n
+                    JOIN msdb.dbo.sysoperators o ON o.id = n.operator_id
+                    WHERE n.alert_id = a.id AND o.enabled = 1) THEN 1 ELSE 0 END AS notifies
+ FROM c JOIN msdb.dbo.sysalerts a
+  ON (c.kind = 'severity' AND a.message_id = 0 AND a.severity = c.num)
+  OR (c.kind = 'error' AND a.message_id = c.num))
+SELECT c.kind + ' ' + CAST(c.num AS varchar(3)),
+ CASE WHEN @@VERSION LIKE N'%on Linux%' THEN 'Linux: Agent alerts are not supported'
+      WHEN NOT EXISTS (SELECT m.id FROM m WHERE m.kind = c.kind AND m.num = c.num AND m.enabled = 1)
+      THEN 'no enabled alert'
+      WHEN NOT EXISTS (SELECT m.id FROM m WHERE m.kind = c.kind AND m.num = c.num AND m.enabled = 1
+                       AND m.unfiltered = 1)
+      THEN 'only database- or keyword-filtered alerts'
+      ELSE 'enabled alert notifies no enabled operator' END,
+ (SELECT COUNT(m.id) FROM m WHERE m.kind = c.kind AND m.num = c.num AND m.enabled = 1)
+FROM c
+WHERE CAST(SERVERPROPERTY('EngineEdition') AS int) <> 4
+  AND (@@VERSION LIKE N'%on Linux%' OR NOT EXISTS (SELECT m.id FROM m WHERE m.kind = c.kind
+       AND m.num = c.num AND m.enabled = 1 AND m.unfiltered = 1 AND m.notifies = 1))
+ORDER BY c.kind DESC, c.num""",
+        "cols": ["condition", "issue", "enabled_alerts"], "severity": "medium",
+        "fix": "Agree with the server's owner who must hear about these errors, then add one alert per "
+               "listed condition (SSMS: SQL Server Agent > Alerts > New Alert, or msdb.dbo.sp_add_alert) "
+               "with no database or keyword filter, and attach an operator with sp_add_notification. "
+               "E-mail also needs Database Mail and an Agent mail profile; send a test message. Set a delay "
+               "between responses so one fault does not flood the inbox. Each condition is listed on its "
+               "own: a severity 24 alert also fires for error 824, but a dedicated alert keeps the "
+               "message clear, and the owner may decide the overlap is enough. Filtered alerts, alerts "
+               "that only run a job, and outside monitoring tools may still reach a person: confirm "
+               "that with the owner before adding anything. On Windows, Agent fires an event alert only "
+               "for messages written to the Windows application log (severity 19-25 are by default); "
+               "this check does not verify that logging, Database Mail or the operator's address, and "
+               "does not prove that any alert fires, so test the whole path in an approved window. On "
+               "Linux every condition is listed: Agent alerts are not supported there and never fire, "
+               "even if defined. Watch the error log with another monitoring tool there instead.",
+    },
 ]
 
 DB_CHECKS = [
