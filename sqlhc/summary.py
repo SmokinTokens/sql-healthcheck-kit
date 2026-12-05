@@ -47,6 +47,7 @@ IMPACT = {
     "S21": "These files have averaged slow disk reads or writes since startup, which may make the application feel slow when it must go to disk; measure again under normal load.",
     "S24": "These SQL Agent jobs recorded a failed run in the last 7 days; if any of them does backups, integrity checks or data loads, that work may not have happened, so read each job's history to see what failed.",
     "S25": "These enabled SQL Agent jobs have no enabled schedule, so they run only when something else starts them; if any is meant to run on a timetable, it may have silently stopped.",
+    "S31": "A disk holding database files had under 15% free space when checked; if it fills, the databases on it can stop accepting changes, so find what uses the space with its owner before deleting or shrinking anything.",
     "S34": "These settings allow, now or after RECONFIGURE, OS commands, OLE objects, ad hoc provider access, CLR without strict security or remote admin connections; confirm with their owners before changing anything.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",

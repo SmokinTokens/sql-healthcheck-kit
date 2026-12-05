@@ -451,6 +451,48 @@ ORDER BY j.name""",
                "its end date) is not detected here.",
     },
     {
+        # Free space on each volume that holds a data (ROWS) or log file, from
+        # sys.dm_os_volume_stats per file in sys.master_files. One row per volume: files
+        # on one volume repeat the same totals, so the key is mount point + volume id +
+        # size. Mount point and volume id are NULL on Linux, which leaves size as the only
+        # key: same-size Linux volumes then share one row, with the LOWEST free space and
+        # the combined file counts (never hides a low reading; README says so). The volume
+        # label carries the size when the mount point is missing, rounded GB for reading
+        # plus the exact total_bytes the query groups by, so compare.py can key on the
+        # label alone and two sizes that round alike stay apart (bigint fits nvarchar(20)).
+        # Threshold math is in decimal(38,0): bigint * 100 can overflow.
+        # MIN(available_bytes) is the most cautious reading if space moved between calls.
+        # Mount point only, never physical_name: full paths would leak the folder layout.
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-volume-stats-transact-sql
+        "id": "S31", "title": "Volumes holding data or log files with under 15% free space",
+        "area": "Configuration",
+        "sql": """SELECT TOP (20) ISNULL(NULLIF(vs.volume_mount_point, N''),
+  N'(not reported, ' + CAST(CAST(vs.total_bytes / 1073741824.0 AS decimal(12,1)) AS nvarchar(20)) + N' GB, '
+  + CAST(vs.total_bytes AS nvarchar(20)) + N' bytes)'),
+ CAST(MAX(vs.total_bytes) / 1073741824.0 AS decimal(12,1)),
+ CAST(MIN(vs.available_bytes) / 1073741824.0 AS decimal(12,1)),
+ CAST(100.0 * MIN(vs.available_bytes) / MAX(vs.total_bytes) AS decimal(5,1)),
+ SUM(CASE WHEN mf.type = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN mf.type = 1 THEN 1 ELSE 0 END),
+ COUNT(DISTINCT mf.database_id)
+FROM sys.master_files mf
+CROSS APPLY sys.dm_os_volume_stats(mf.database_id, mf.file_id) vs
+WHERE mf.type IN (0, 1) AND vs.total_bytes > 0
+GROUP BY vs.volume_mount_point, vs.volume_id, vs.total_bytes
+HAVING CAST(MIN(vs.available_bytes) AS decimal(38,0)) * 100 < CAST(MAX(vs.total_bytes) AS decimal(38,0)) * 15
+ORDER BY 100.0 * MIN(vs.available_bytes) / MAX(vs.total_bytes)""",
+        "cols": ["volume", "total_gb", "free_gb", "free_pct", "data_files", "log_files", "databases"],
+        "severity": "medium",
+        "fix": "Do not free space by deleting files, shrinking data files or switching databases to "
+               "SIMPLE recovery: deleted backups or log files can make a restore impossible, and "
+               "shrinking fragments indexes and usually regrows. This is one reading at one moment; "
+               "first ask the volume's owner what is using the space (database growth in D06, "
+               "a log held by D10, backup or other non-SQL files on the same volume), then add "
+               "capacity, or move files to another volume in an owner-approved, tested maintenance "
+               "window. Add a free-space alert so the next drop is not a surprise. On Linux the mount "
+               "point is not reported and volumes of the same size share one row (lowest free space "
+               "shown), so check each volume's free space on the host itself.",
+    },
+    {
         # Surface-area settings in sys.configurations (public role; VIEW SERVER PERFORMANCE
         # STATE on SQL Server 2022+, which the kit's reader holds via VIEW SERVER STATE). Each listed
         # feature widens what SQL code can reach: the OS (xp_cmdshell), OLE/COM objects in
