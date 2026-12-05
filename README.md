@@ -61,6 +61,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
 | S31 | Volumes holding data or log files with under 15% free space (one reading, top 20) | medium |
+| S32 | No enabled, unfiltered SQL Agent alert that notifies an enabled operator for severity 19-25 or errors 823/824/825 | medium |
 | S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
@@ -238,6 +239,32 @@ so on a busy server an empty S24 can mean the failures were already purged. S25 
 detect a schedule that is enabled but already ended. Express edition has no Agent: both
 checks then return nothing.
 
+S32 lists each of ten conditions (severity 19 to 25, errors 823, 824 and 825) that has no
+enabled SQL Agent alert without a database or keyword filter that notifies at least one
+enabled operator by at least one method (a notification with `notification_method` 0 has
+every method turned off and does not count)
+([dbo.sysalerts](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysalerts-transact-sql),
+[dbo.sysnotifications](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysnotifications-transact-sql),
+[error severities](https://learn.microsoft.com/sql/relational-databases/errors-events/database-engine-error-severities)).
+The reader gets column-level `SELECT` on `sysalerts` (id, message_id, severity, enabled,
+database_name, event_description_keyword), `sysnotifications` (alert_id, operator_id,
+notification_method) and
+`sysoperators` (id, enabled) only: the report never reads alert or operator names or e-mail
+addresses. If those grants are missing the check fails and the report lists it as not run,
+never as clean. S32 checks alert definitions, not delivery: on Windows, Agent fires an event
+alert only for messages written to the Windows application log (severity 19 to 25 are written
+by default; [Monitor and respond to events](https://learn.microsoft.com/ssms/agent/monitor-and-respond-to-events)),
+and S32 does not verify that logging, Database Mail, the operator's address or that any
+alert fires. Each condition is listed on its own, so a server with only severity alerts still
+shows errors 823, 824 and 825 (a severity 24 alert also fires for error 824); filtered alerts,
+alerts that only start a job and outside monitoring may still reach a person, which the owner
+should confirm. Express edition has no Agent, so S32 returns nothing there. SQL Server on Linux does not support Agent alerts
+([Linux unsupported features](https://learn.microsoft.com/sql/linux/sql-server-linux-editions-and-components-2022#unsupported-features-and-services)),
+so on Linux every condition is listed with that reason. S32 has run in the Linux lab (see
+below) and the sample report shows that Linux result. The Windows issue labels and the
+coverage logic (enabled alert, filters, enabled operator, notification method) are tested
+offline only, because Linux lists every condition whatever msdb holds.
+
 D07 and D08 run in each user database and read catalog views only (`VIEW ANY DEFINITION`).
 D07 uses Microsoft's own orphan test: a user with `authentication_type_desc = 'INSTANCE'`
 whose SID has no row in `sys.server_principals`
@@ -366,7 +393,12 @@ than `sa`) but not the disabled-owner, snapshot and `sa`-owned controls with
 `lab/assert-owner.py`. `DROP LOGIN` on a database owner fails (Msg 15174), so
 `lab/seed-owner.sql` detaches `OwnerGone`, drops its owner login and attaches it again; the
 script reads the resulting owner as `sa` and S33 must list `OwnerGone` as `owner has no
-login` only if `sa` saw no owner login. Passwords are random and are never put on
+login` only if `sa` saw no owner login. `lab/seed-alerts.sql` plants SQL Agent operators and
+alerts in msdb, and `lab/assert-alerts.py` checks that S32 lists all ten conditions with the
+Linux reason (the lab container runs SQL Server on Linux, where Agent alerts are not
+supported) and the planted enabled-alert counts, which proves the reader's msdb reads
+(including `sysnotifications.notification_method`, set to 0 on one planted notification);
+the Windows issue labels and coverage logic are tested offline only. Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
@@ -435,7 +467,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 37 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 38 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

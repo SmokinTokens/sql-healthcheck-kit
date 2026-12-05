@@ -65,6 +65,9 @@ KEY_COLS = {
     "S34": ["setting"],
     # S33: one row per database; a new owner or issue is a changed detail.
     "S33": ["database"],
+    # S32: one row per uncovered condition (fixed list of 10); the issue and alert count
+    # are details, so 'no enabled alert' -> 'notifies no operator' is changed, not fixed.
+    "S32": ["condition"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

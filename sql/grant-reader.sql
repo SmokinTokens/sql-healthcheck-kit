@@ -38,5 +38,8 @@ EXEC (N'USE msdb; CREATE USER hc_reader FOR LOGIN hc_reader; GRANT SELECT ON dbo
 GRANT SELECT (job_id, name, enabled) ON dbo.sysjobs TO hc_reader;
 GRANT SELECT (instance_id, job_id, step_id, run_status, run_date, run_time) ON dbo.sysjobhistory TO hc_reader;
 GRANT SELECT (job_id, schedule_id) ON dbo.sysjobschedules TO hc_reader;
-GRANT SELECT (schedule_id, enabled) ON dbo.sysschedules TO hc_reader;');
+GRANT SELECT (schedule_id, enabled) ON dbo.sysschedules TO hc_reader;
+GRANT SELECT (id, message_id, severity, enabled, database_name, event_description_keyword) ON dbo.sysalerts TO hc_reader;
+GRANT SELECT (alert_id, operator_id, notification_method) ON dbo.sysnotifications TO hc_reader;
+GRANT SELECT (id, enabled) ON dbo.sysoperators TO hc_reader;');
 GO
