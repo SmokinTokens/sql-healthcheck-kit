@@ -5,13 +5,17 @@
 --   lab_s32_sev19      severity 19, enabled, unfiltered, notifies lab_s32_on    -> covered
 --   lab_s32_sev20_off  severity 20, DISABLED                                    -> 'no enabled alert'
 --   lab_s32_err823_db  error 823, enabled, filtered to database DemoShop        -> 'only ... filtered'
---   lab_s32_err824     error 824, enabled, unfiltered, notifies only lab_s32_off -> 'notifies no enabled operator'
+--   lab_s32_err824     error 824, enabled, unfiltered, notifies lab_s32_off by e-mail and
+--                      lab_s32_on with notification_method 0 (every method off)
+--                                                                               -> 'notifies no enabled operator'
 --   lab_s32_err825     error 825, enabled, unfiltered, notifies lab_s32_on      -> covered
 --   lab_s32_err825_kw  error 825, enabled, keyword-filtered (second 825 alert, count 2)
 -- Severity 21-25 get no alert. Enabled alert counts S32 must report: severity 19 = 1, 20-25 = 0,
 -- error 823 = 1, 824 = 1, 825 = 2. The lab container runs SQL Server on Linux, where Agent
 -- alerts are not supported, so S32 lists all ten conditions with that reason and only the
--- counts prove the reader's msdb reads; the Windows issue labels are tested offline.
+-- counts prove the reader's msdb reads (S32 reads sysnotifications.notification_method too,
+-- so a missing column grant makes it error); the Windows issue labels and coverage logic,
+-- including the zero-method row, are tested offline.
 -- The operator addresses use the reserved .invalid domain; S32 never reads them.
 -- Run it as sa on a disposable container after seed-demo.sql (lab/run-lab.sh does this).
 SET NOCOUNT ON;
@@ -34,10 +38,20 @@ EXEC msdb.dbo.sp_add_alert @name = N'lab_s32_err823_db', @message_id = 823, @sev
   @database_name = N'DemoShop';
 EXEC msdb.dbo.sp_add_alert @name = N'lab_s32_err824', @message_id = 824, @severity = 0, @enabled = 1;
 EXEC msdb.dbo.sp_add_notification @alert_name = N'lab_s32_err824', @operator_name = N'lab_s32_off', @notification_method = 1;
+EXEC msdb.dbo.sp_add_notification @alert_name = N'lab_s32_err824', @operator_name = N'lab_s32_on', @notification_method = 1;
 EXEC msdb.dbo.sp_add_alert @name = N'lab_s32_err825', @message_id = 825, @severity = 0, @enabled = 1;
 EXEC msdb.dbo.sp_add_notification @alert_name = N'lab_s32_err825', @operator_name = N'lab_s32_on', @notification_method = 1;
 EXEC msdb.dbo.sp_add_alert @name = N'lab_s32_err825_kw', @message_id = 825, @severity = 0, @enabled = 1,
   @event_description_keyword = N'lab';
+GO
+-- Zero-method association: set lab_s32_err824 -> lab_s32_on to notification_method 0 directly
+-- as sa, so the row exists whatever values the Agent procedures accept. Lab only: never edit
+-- msdb tables by hand on a real server.
+UPDATE n SET n.notification_method = 0
+FROM msdb.dbo.sysnotifications n
+JOIN msdb.dbo.sysalerts a ON a.id = n.alert_id
+JOIN msdb.dbo.sysoperators o ON o.id = n.operator_id
+WHERE a.name = N'lab_s32_err824' AND o.name = N'lab_s32_on';
 GO
 -- Fail loudly if the fixture is not what lab/assert-alerts.py expects.
 IF (SELECT COUNT(*) FROM msdb.dbo.sysalerts WHERE name LIKE N'lab[_]s32[_]%') <> 6
@@ -45,10 +59,18 @@ IF (SELECT COUNT(*) FROM msdb.dbo.sysalerts WHERE name LIKE N'lab[_]s32[_]%') <>
 IF (SELECT COUNT(*) FROM msdb.dbo.sysoperators WHERE name = N'lab_s32_off' AND enabled = 0) <> 1
   THROW 50044, 'seed-alerts: lab_s32_off is not a disabled operator.', 1;
 IF (SELECT COUNT(*) FROM msdb.dbo.sysnotifications n JOIN msdb.dbo.sysalerts a ON a.id = n.alert_id
-    WHERE a.name LIKE N'lab[_]s32[_]%') <> 3
-  THROW 50045, 'seed-alerts: expected 3 lab_s32 notifications.', 1;
+    WHERE a.name LIKE N'lab[_]s32[_]%') <> 4
+  THROW 50045, 'seed-alerts: expected 4 lab_s32 notifications.', 1;
 IF EXISTS (SELECT 1 FROM msdb.dbo.sysalerts WHERE name NOT LIKE N'lab[_]s32[_]%'
            AND (severity BETWEEN 19 AND 25 OR message_id IN (823, 824, 825)))
   THROW 50046, 'seed-alerts: msdb holds other alerts on the S32 conditions; use a fresh container.', 1;
-PRINT 'seed-alerts: lab_s32 operators (on, off) and 6 alerts planted';
+IF (SELECT COUNT(*) FROM msdb.dbo.sysnotifications n JOIN msdb.dbo.sysalerts a ON a.id = n.alert_id
+    WHERE a.name LIKE N'lab[_]s32[_]%' AND n.notification_method = 0) <> 1
+   OR NOT EXISTS (SELECT 1 FROM msdb.dbo.sysnotifications n
+    JOIN msdb.dbo.sysalerts a ON a.id = n.alert_id
+    JOIN msdb.dbo.sysoperators o ON o.id = n.operator_id
+    WHERE a.name = N'lab_s32_err824' AND o.name = N'lab_s32_on' AND o.enabled = 1
+      AND n.notification_method = 0)
+  THROW 50047, 'seed-alerts: expected one zero-method notification (lab_s32_err824 to lab_s32_on).', 1;
+PRINT 'seed-alerts: lab_s32 operators (on, off), 6 alerts and one zero-method notification planted';
 GO

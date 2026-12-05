@@ -241,12 +241,14 @@ checks then return nothing.
 
 S32 lists each of ten conditions (severity 19 to 25, errors 823, 824 and 825) that has no
 enabled SQL Agent alert without a database or keyword filter that notifies at least one
-enabled operator
+enabled operator by at least one method (a notification with `notification_method` 0 has
+every method turned off and does not count)
 ([dbo.sysalerts](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysalerts-transact-sql),
 [dbo.sysnotifications](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysnotifications-transact-sql),
 [error severities](https://learn.microsoft.com/sql/relational-databases/errors-events/database-engine-error-severities)).
 The reader gets column-level `SELECT` on `sysalerts` (id, message_id, severity, enabled,
-database_name, event_description_keyword), `sysnotifications` (alert_id, operator_id) and
+database_name, event_description_keyword), `sysnotifications` (alert_id, operator_id,
+notification_method) and
 `sysoperators` (id, enabled) only: the report never reads alert or operator names or e-mail
 addresses. If those grants are missing the check fails and the report lists it as not run,
 never as clean. S32 checks alert definitions, not delivery: on Windows, Agent fires an event
@@ -258,8 +260,10 @@ shows errors 823, 824 and 825 (a severity 24 alert also fires for error 824); fi
 alerts that only start a job and outside monitoring may still reach a person, which the owner
 should confirm. Express edition has no Agent, so S32 returns nothing there. SQL Server on Linux does not support Agent alerts
 ([Linux unsupported features](https://learn.microsoft.com/sql/linux/sql-server-linux-editions-and-components-2022#unsupported-features-and-services)),
-so on Linux every condition is listed with that reason. S32 has offline tests only so far;
-the sample report shows it as not run until the lab sample is regenerated.
+so on Linux every condition is listed with that reason. S32 has run in the Linux lab (see
+below) and the sample report shows that Linux result. The Windows issue labels and the
+coverage logic (enabled alert, filters, enabled operator, notification method) are tested
+offline only, because Linux lists every condition whatever msdb holds.
 
 D07 and D08 run in each user database and read catalog views only (`VIEW ANY DEFINITION`).
 D07 uses Microsoft's own orphan test: a user with `authentication_type_desc = 'INSTANCE'`
@@ -392,8 +396,9 @@ script reads the resulting owner as `sa` and S33 must list `OwnerGone` as `owner
 login` only if `sa` saw no owner login. `lab/seed-alerts.sql` plants SQL Agent operators and
 alerts in msdb, and `lab/assert-alerts.py` checks that S32 lists all ten conditions with the
 Linux reason (the lab container runs SQL Server on Linux, where Agent alerts are not
-supported) and the planted enabled-alert counts, which proves the reader's msdb reads; the
-Windows issue labels are tested offline only. Passwords are random and are never put on
+supported) and the planted enabled-alert counts, which proves the reader's msdb reads
+(including `sysnotifications.notification_method`, set to 0 on one planted notification);
+the Windows issue labels and coverage logic are tested offline only. Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.

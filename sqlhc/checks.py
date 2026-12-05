@@ -603,7 +603,9 @@ ORDER BY x.name""",
         # (written to the error log; 20+ are fatal) and errors 823/824 (I/O and logical
         # consistency) and 825 (read retry, disk trouble). A condition is covered only by an
         # ENABLED alert with no database or keyword filter that notifies at least one ENABLED
-        # operator (msdb.dbo.sysnotifications joined to sysoperators). Column-level SELECT
+        # operator (msdb.dbo.sysnotifications joined to sysoperators) by at least one method:
+        # a notification row with notification_method 0 (every method turned off) does not
+        # count (documented values 1 e-mail, 2 pager, 4 net send, 7 all). Column-level SELECT
         # only (sql/grant-reader.sql): no alert names, operator names or e-mail addresses.
         # If the reader cannot read these tables the check errors (Msg 229/230) and the
         # report lists it as not run: unknown, never clean. Express (EngineEdition 4) has
@@ -628,7 +630,8 @@ m AS (
        THEN 1 ELSE 0 END AS unfiltered,
   CASE WHEN EXISTS (SELECT n.alert_id FROM msdb.dbo.sysnotifications n
                     JOIN msdb.dbo.sysoperators o ON o.id = n.operator_id
-                    WHERE n.alert_id = a.id AND o.enabled = 1) THEN 1 ELSE 0 END AS notifies
+                    WHERE n.alert_id = a.id AND n.notification_method <> 0
+                     AND o.enabled = 1) THEN 1 ELSE 0 END AS notifies
  FROM c JOIN msdb.dbo.sysalerts a
   ON (c.kind = 'severity' AND a.message_id = 0 AND a.severity = c.num)
   OR (c.kind = 'error' AND a.message_id = c.num))

@@ -22,7 +22,7 @@ from sqlhc.summary import IMPACT  # noqa: E402
 S32 = next(c for c in SERVER_CHECKS if c["id"] == "S32")
 GRANTED = {
     "sysalerts": {"id", "message_id", "severity", "enabled", "database_name", "event_description_keyword"},
-    "sysnotifications": {"alert_id", "operator_id"},
+    "sysnotifications": {"alert_id", "operator_id", "notification_method"},
     "sysoperators": {"id", "enabled"},
 }
 ALIAS = {"a": "sysalerts", "n": "sysnotifications", "o": "sysoperators"}
@@ -60,16 +60,16 @@ class S32Db:
         self.db.executescript(
             "CREATE TABLE sysalerts (id int, message_id int, severity int, enabled int,"
             " database_name text, event_description_keyword text);"
-            "CREATE TABLE sysnotifications (alert_id int, operator_id int);"
+            "CREATE TABLE sysnotifications (alert_id int, operator_id int, notification_method int);"
             "CREATE TABLE sysoperators (id int, enabled int);")
         self.next_id = 1
 
-    def alert(self, msg=0, sev=0, enabled=1, db=None, kw=None, ops=()):
+    def alert(self, msg=0, sev=0, enabled=1, db=None, kw=None, ops=(), method=1):
         aid = self.next_id
         self.next_id += 1
         self.db.execute("INSERT INTO sysalerts VALUES (?,?,?,?,?,?)", (aid, msg, sev, enabled, db, kw))
         for op in ops:
-            self.db.execute("INSERT INTO sysnotifications VALUES (?,?)", (aid, op))
+            self.db.execute("INSERT INTO sysnotifications VALUES (?,?,?)", (aid, op, method))
         return aid
 
     def operator(self, oid, enabled=1):
@@ -191,6 +191,45 @@ class S32RelationalTests(unittest.TestCase):
         self.assertEqual(t.run(), [["severity 19", "enabled alert notifies no enabled operator", "1"],
                                    ["severity 20", "enabled alert notifies no enabled operator", "1"],
                                    ["severity 21", "enabled alert notifies no enabled operator", "1"]])
+
+    def test_zero_method_notification_does_not_cover(self):
+        # Warden r1 on PR #27: notification_method 0 means every method is off, so an
+        # association to an enabled operator with method 0 must not count as coverage.
+        t = S32Db()
+        t.operator(1)
+        full_cover(t)
+        t.db.execute("UPDATE sysnotifications SET notification_method = 0 WHERE alert_id = 1")  # sev 19
+        self.assertEqual(t.run(), [["severity 19", "enabled alert notifies no enabled operator", "1"]])
+
+    def test_zero_method_beside_a_real_method_still_covers(self):
+        t = S32Db()
+        t.operator(1)
+        t.operator(2)
+        full_cover(t)
+        t.db.execute("INSERT INTO sysnotifications VALUES (1, 2, 0)")
+        self.assertEqual(t.run(), [])
+
+    def test_every_documented_method_covers(self):
+        for method in (1, 2, 4, 7):
+            t = S32Db()
+            t.operator(1)
+            full_cover(t)
+            t.db.execute("UPDATE sysnotifications SET notification_method = ?", (method,))
+            self.assertEqual(t.run(), [], method)
+
+    def test_lab_shape_zero_method_plus_disabled_operator(self):
+        # Mirrors lab/seed-alerts.sql error 824: disabled operator by e-mail, enabled operator
+        # with method 0 -> not covered (the lab itself is Linux, so only offline proves this).
+        t = S32Db()
+        t.operator(1)
+        t.operator(2, enabled=0)
+        full_cover(t)
+        t.db.execute("UPDATE sysnotifications SET operator_id = 2 WHERE alert_id = 9")  # error 824
+        t.db.execute("INSERT INTO sysnotifications VALUES (9, 1, 0)")
+        self.assertEqual(t.run(), [["error 824", "enabled alert notifies no enabled operator", "1"]])
+
+    def test_sql_requires_nonzero_method(self):
+        self.assertIn("n.notification_method <> 0", S32["sql"])
 
     def test_filtered_alert_does_not_cover(self):
         t = S32Db()

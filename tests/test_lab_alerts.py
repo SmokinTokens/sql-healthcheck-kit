@@ -137,10 +137,25 @@ class SeedAlertsTests(unittest.TestCase):
         self.assertIn("@database_name = N'DemoShop'", s)
         self.assertIn("@event_description_keyword = N'lab'", s)
         self.assertIn("@alert_name = N'lab_s32_err824', @operator_name = N'lab_s32_off'", s)
-        self.assertEqual(s.count("sp_add_notification"), 3)
+        self.assertIn("@alert_name = N'lab_s32_err824', @operator_name = N'lab_s32_on'", s)
+        self.assertEqual(s.count("sp_add_notification"), 4)
+        self.assertIn("expected 4 lab_s32 notifications", s)
+
+    def test_zero_method_notification_planted_and_checked(self):
+        # Warden r1 on PR #27: the lab plants one notification_method 0 row (err824 -> the
+        # enabled operator) and the seed fails loudly unless exactly that row exists.
+        s = self.code
+        self.assertRegex(s, r"UPDATE n SET n\.notification_method = 0\s+FROM msdb\.dbo\.sysnotifications n")
+        upd = s[s.index("UPDATE n SET n.notification_method = 0"):]
+        upd = upd[:upd.index("GO")]
+        self.assertIn("a.name = N'lab_s32_err824' AND o.name = N'lab_s32_on'", upd)
+        self.assertIn("THROW 50047", s)
+        self.assertLess(s.index("UPDATE n SET n.notification_method = 0"), s.index("THROW 50047"))
+        # The zero-method row sits on an alert the gate already counts: counts stay unchanged.
+        self.assertEqual(COUNTS["error 824"], "1")
 
     def test_fails_loudly_and_no_secrets(self):
-        for n in range(50040, 50047):
+        for n in range(50040, 50048):
             self.assertIn(f"THROW {n},", self.sql)
         self.assertNotIn("PASSWORD", self.sql.upper())
         for addr in re.findall(r"@email_address = N'([^']*)'", self.sql):

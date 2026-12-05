@@ -2,13 +2,16 @@
 
 lab/seed-alerts.sql plants in msdb: an enabled and a disabled operator, and alerts for
 severity 19 (enabled, notifies the enabled operator), severity 20 (disabled), error 823
-(enabled, database-filtered), error 824 (enabled, notifies only the disabled operator) and
-error 825 (two enabled alerts: one notifies the enabled operator, one keyword-filtered).
+(enabled, database-filtered), error 824 (enabled, notifies the disabled operator and the
+enabled operator with notification_method 0, i.e. every method off) and error 825 (two
+enabled alerts: one notifies the enabled operator, one keyword-filtered).
 
 The lab runs SQL Server on Linux, where Agent alerts are not supported, so S32 must list
 all ten conditions with the Linux reason. The enabled_alerts counts then prove that the
-reader read msdb.dbo.sysalerts (an unreadable table makes S32 error instead). The Windows
-issue labels and the operator join are tested offline only; this proof says so.
+reader read msdb.dbo.sysalerts, and a successful run proves it could read the granted
+sysnotifications/sysoperators columns, notification_method included (an unreadable table or
+column makes S32 error instead). The Windows issue labels and the coverage logic (operator
+join, zero-method row) are tested offline only; this proof says so.
 
 Usage: python3 lab/assert-alerts.py OUT_DIR/results.json
 Exit 0 = proof holds; 1 = invalid input, S32 errored, or a condition was misjudged.
@@ -68,9 +71,10 @@ def main(path):
         if count != EXPECT[cond]:
             print(f"FAIL: S32 {cond} enabled_alerts is not {EXPECT[cond]}")
             return 1
-    print("proof: hc_reader read msdb sysalerts/sysnotifications/sysoperators (S32): all ten "
-          "conditions listed with the Linux reason and the planted enabled-alert counts "
-          "(19=1, 20-25=0, 823=1, 824=1, 825=2); Windows issue labels tested offline only")
+    print("proof: hc_reader read msdb sysalerts/sysnotifications (incl. notification_method)/"
+          "sysoperators (S32): all ten conditions listed with the Linux reason and the planted "
+          "enabled-alert counts (19=1, 20-25=0, 823=1, 824=1, 825=2); Windows issue labels and "
+          "coverage logic (incl. zero-method notification) tested offline only")
     return 0
 
 
