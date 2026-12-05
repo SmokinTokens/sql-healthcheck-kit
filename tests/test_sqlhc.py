@@ -509,7 +509,8 @@ class ProbeTests(unittest.TestCase):
                 if sql == DB_PRIV_PROBE["sql"] and db in probe_fails:
                     guard(sql)
                     self.seen.append((db, sql[:30]))
-                    return 1, "", "Msg 916, cannot open database"
+                    return 1, "", (f'Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Cannot open database '
+                                   f'"{db}" requested by the login. The login failed..\n')
                 if sql == RESTRICTED_SQL:
                     guard(sql)
                     self.seen.append((db, "RESTRICTED"))
@@ -532,13 +533,40 @@ class ProbeTests(unittest.TestCase):
         # The state is read from master after the failed probe, not before it.
         order = [s for d, s in conn.seen]
         self.assertLess(order.index(DB_PRIV_PROBE["sql"][:30]), order.index("RESTRICTED"))
+        note = "the assessment is INCOMPLETE: 1 RESTRICTED_USER database(s) could not be opened"
         md, _, _ = render_markdown(data)
         self.assertIn("- Not opened: Locked (RESTRICTED_USER;", md)
-        self.assertIn("Note: 1 RESTRICTED_USER database(s) could not be opened and were not checked", md)
-        self.assertIn("INCOMPLETE", md)
+        self.assertIn(note, md)
         page, _, _ = render_html(data)
         self.assertIn("Not opened: Locked (RESTRICTED_USER;", page)
-        self.assertIn("INCOMPLETE", page)
+        self.assertIn(note, page)
+
+    def test_restricted_incomplete_shown_when_s41_has_findings(self):
+        data = collect(self.restricted_conn([["Locked"]]))
+        data["results"]["server"]["S41"] = {"rows": [["Locked", "ONLINE", "RESTRICTED_USER", "x"]]}
+        md, _, _ = render_markdown(data)
+        page, _, _ = render_html(data)
+        self.assertIn("Top ", md)
+        for text in (md, page):
+            self.assertIn("the assessment is INCOMPLETE: 1 RESTRICTED_USER database(s)", text)
+
+    def test_other_probe_errors_on_restricted_db_still_refused(self):
+        # Only the connect-time 4060 refusal is excused: a probe that ran and failed (deadlock,
+        # timeout, unusable output) on a RESTRICTED_USER database still refuses the run.
+        for rc, err in ((1, "Msg 1205, Level 13: Transaction was deadlocked"), (1, "Timeout expired"),
+                        (0, ""), (1, 'Cannot open database "Other" requested by the login')):
+            class Conn(FakeConn):
+                def query(self, sql, db="master", rc=rc, err=err):
+                    if sql == DB_PRIV_PROBE["sql"] and db == "Locked":
+                        guard(sql)
+                        return rc, "", err
+                    if sql == RESTRICTED_SQL:
+                        guard(sql)
+                        return 0, "Locked\n(1 row affected)\n", ""
+                    return super().query(sql, db)
+            with self.assertRaises(SystemExit, msg=err) as cm:
+                collect(Conn(self.ok_server(), self.ok_db(), ("Shop", "Locked")))
+            self.assertIn("Locked (probe failed)", str(cm.exception))
 
     def test_no_restricted_read_when_every_probe_passes(self):
         conn = self.restricted_conn([], probe_fails=())
@@ -549,23 +577,23 @@ class ProbeTests(unittest.TestCase):
     def test_failed_probe_on_multi_user_db_still_refused(self):
         with self.assertRaises(SystemExit) as cm:
             collect(self.restricted_conn([[]]))
-        self.assertIn("Locked (probe failed)", str(cm.exception))
+        self.assertIn("Locked (cannot open)", str(cm.exception))
 
     def test_failed_probe_refused_when_restricted_read_fails(self):
         with self.assertRaises(SystemExit) as cm:
             collect(self.restricted_conn([None]))
-        self.assertIn("Locked (probe failed)", str(cm.exception))
+        self.assertIn("Locked (cannot open)", str(cm.exception))
 
     def test_failed_probe_refused_when_other_db_is_the_restricted_one(self):
         with self.assertRaises(SystemExit) as cm:
             collect(self.restricted_conn([["Other"]]))
-        self.assertIn("Locked (probe failed)", str(cm.exception))
+        self.assertIn("Locked (cannot open)", str(cm.exception))
 
     def test_failed_probe_in_system_db_never_excused(self):
         for sysdb in ("master", "msdb", "model"):
             with self.assertRaises(SystemExit) as cm:
                 collect(self.restricted_conn([[sysdb]], probe_fails=(sysdb,)))
-            self.assertIn(f"{sysdb} (probe failed)", str(cm.exception))
+            self.assertIn(f"{sysdb} (cannot open)", str(cm.exception))
 
     def test_restricted_db_with_real_power_still_refused(self):
         # A login that CAN open a RESTRICTED_USER database (it is db_owner there) answers the

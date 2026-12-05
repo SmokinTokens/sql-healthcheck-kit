@@ -291,12 +291,14 @@ the granted `VIEW ANY DEFINITION`) but no visible `sys.databases` row are counte
 checks (D01-D12) skip every database that is not `ONLINE` or that the reader cannot open; S41
 shows the ones that are not `ONLINE` or not `MULTI_USER` (an `ONLINE` `MULTI_USER` database the
 reader is denied gets no S41 row). A `RESTRICTED_USER` database admits only `db_owner`,
-`dbcreator` and `sysadmin`, so the reader cannot open it and its per-database privilege probe
-there fails. The run still refuses on any other failed probe; it skips only a user database
-whose probe failed AND that a read from `master` made after the failure still shows as `ONLINE`
-and `RESTRICTED_USER`. A login that can open such a database answers the probe and is judged as
+`dbcreator` and `sysadmin`, so the server refuses to open it for the reader (error 4060,
+`Cannot open database ... requested by the login`) and its per-database privilege probe never
+runs there. The run still refuses on any other failed probe (SQL errors, timeouts, unusable
+output); it skips only a user database whose connection was refused that way AND that a read
+from `master` made after the failure still shows as `ONLINE` and `RESTRICTED_USER`. A login that can open such a database answers the probe and is judged as
 usual, and `dbcreator`/`sysadmin` are refused by the server-level probe. The report names each
-skipped database (`restricted_dbs` in `results.json`) and marks the assessment incomplete.
+skipped database (`restricted_dbs` in `results.json`) and marks the assessment `INCOMPLETE`,
+with or without findings.
 Lab proof 18 (`lab/seed-dbstate.sql`, `lab/assert-dbstate.py`) plants an `OFFLINE` database, a
 `SINGLE_USER` database, a `RESTRICTED_USER` database and an `ONLINE` `MULTI_USER` control, and
 checks that the reader's run completes without opening the `RESTRICTED_USER` database and that

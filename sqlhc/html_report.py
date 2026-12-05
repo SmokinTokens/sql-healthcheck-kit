@@ -135,8 +135,8 @@ def render_html(data, title="SQL Server Health Check"):
         P.append(f"<p>Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                  "so this summary may miss risks in them.</p>")
     if restricted:
-        P.append(f"<p>Note: {len(restricted)} RESTRICTED_USER database(s) could not be opened and were not "
-                 "checked, so this summary may miss risks in them.</p>")
+        P.append(f"<p>Note: the assessment is INCOMPLETE: {len(restricted)} RESTRICTED_USER database(s) "
+                 "could not be opened and were not checked, so this summary may miss risks in them.</p>")
     if partial:
         where = "; ".join(f"{h(cid)} {h(db)}: {h(n)} skipped" for cid, db, n in partial)
         P.append(f'<p class="note">Note: this login could not read some statistics, so those were skipped, '
