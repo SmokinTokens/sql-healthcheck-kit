@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 28 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 29 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 12 medium, 8 low** findings.
+**4 high, 12 medium, 9 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -44,6 +44,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S10 'sa' login enabled - \(instance\): 1 item(s)
 - **LOW** S27 Last full backup: native backup encryption not recorded - \(instance\): 3 item(s)
 - **LOW** S36 Instant file initialization off or unconfirmed (Database Engine service) - \(instance\): 1 item(s)
+- **LOW** S37 Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -265,6 +266,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | \(engine service row not found\) | unknown | sys.dm\_server\_services has no row for this engine process; check the error log startup line Database Instant File Initialization |
 
 **Fix:** Decide with the server owner first: with instant file initialization, deleted disk content is overwritten only as new data is written, so old data on the volume may stay readable inside a data file until then; Microsoft recommends it because the benefit usually outweighs that risk, and also advises restrictive permissions on detached data and backup files. If approved, in a planned change grant the Perform volume maintenance tasks right (SE_MANAGE_VOLUME_NAME) to the Database Engine service SID (Microsoft's advice, so the grant survives a service account change) or its service account in Local Security Policy (secpol.msc), then restart the Database Engine service in an agreed window and confirm the error log startup line Database Instant File Initialization: enabled, or run this check again. Limits: data files of databases with transparent data encryption (TDE) cannot use it; log files are always zeroed, except that from SQL Server 2022 log growths up to 64 MB use it without the right. These steps are for Windows; on Linux there is no Local Security Policy, so follow Microsoft's SQL Server on Linux documentation. This check reads the service setting only; it does not measure growth or restore times.
+
+### S37 [LOW] Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout (Configuration, \(instance\))
+
+| maxdop_in_use | maxdop_configured | numa_nodes | smallest_node_schedulers | largest_node_schedulers | schedulers | recommended_max | note |
+|---|---|---|---|---|---|---|---|
+| 0 | 0 | 2 | 8 | 8 | 16 | 8 | 0: one parallel query may use every scheduler up to 64, across NUMA nodes |
+
+**Fix:** Treat Microsoft's value as a starting point to test, not a rule: agree any change with the workload owner first and measure before and after, because a lower MAXDOP can slow some large queries while it frees schedulers for other work. Check what already overrides the server value: the MAXDOP database scoped configuration, Resource Governor workload groups, MAXDOP query hints and Query Store hints, and cost threshold for parallelism (S07). If approved, record the current value so it can be set back, then set it with sp_configure 'max degree of parallelism' and RECONFIGURE in an agreed window: no restart is needed, but it clears the plan cache, so expect extra compiles for a while. It also limits parallelism for index rebuilds and DBCC CHECKDB. A configured value that differs from the value in use is waiting for RECONFIGURE. The recommended value uses online schedulers per NUMA node (soft-NUMA nodes on SQL Server 2016 and later), leaves out the DAC node and, when nodes differ, applies the guidance to each node and uses the smallest result. This check reads settings only; it does not measure parallelism waits.
 
 ## Context (no action implied)
 

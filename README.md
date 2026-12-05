@@ -75,6 +75,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S27 | Last full backup: native backup encryption not recorded in msdb (skipped on Express/Web) | low |
 | S33 | Database owner has no login on this server, or is an enabled login other than `sa` | low |
 | S36 | Instant file initialization off or unconfirmed for the Database Engine service | low |
+| S37 | Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -178,6 +179,29 @@ seed (the setting belongs to the service); the lab compares the reader's S36 res
 what `sa` reads from the same DMV, which proves only the branch the lab server is on. In the
 lab the engine row was not found, so the sample report shows S36 as unknown; the other
 branches have offline tests only.
+S37 compares `max degree of parallelism` in `sys.configurations` with Microsoft's
+[MAXDOP recommendations](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-degree-of-parallelism-server-configuration-option)
+for the CPU and NUMA layout that SQL Server reports in
+[`sys.dm_os_nodes`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-nodes-transact-sql)
+(soft-NUMA nodes on SQL Server 2016 and later). Processors per node are the node's online
+schedulers, so an affinity mask is respected; the DAC node and offline nodes are left out.
+The recommended value is: one node, the schedulers up to 8; several nodes, the schedulers
+per node up to 16, else half of them with a maximum of 16 (SQL Server 2014 and earlier, or
+an unknown version: 8 per node at most). When nodes differ in size, the guidance is applied
+to each node and the smallest result is used, so a parallel query fits inside every node.
+A value of 0 counts as every scheduler up to 64; a value above the scheduler count counts
+as the scheduler count. A missing setting or no usable node row shows as `unknown`, not as
+a pass.
+S07 still lists MAXDOP 0 on more than 8 CPUs as a default left in place; S37 is the
+layout-aware check. Overrides (database scoped configuration, Resource Governor, query and
+Query Store hints) are not read. The DMV needs `VIEW SERVER STATE` (2019 and earlier) or
+`VIEW SERVER PERFORMANCE STATE` (2022 and later), which the granted `VIEW SERVER STATE`
+covers. S37 needs no lab seed (MAXDOP and the CPU layout belong to the server); lab proof 14
+compares the reader's S37 result with what Microsoft's table predicts for `sa`'s own read of
+the setting and the usable NUMA nodes, which proves only the branch the lab server is on
+(the lab container has 2 NUMA nodes, 16 schedulers and MAXDOP 0, so the sample report lists
+one row with a recommended 8). The other branches, uneven nodes and the 64-scheduler cap have
+offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -521,7 +545,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 40 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 41 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
