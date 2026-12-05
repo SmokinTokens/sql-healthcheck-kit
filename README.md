@@ -373,7 +373,8 @@ and
 [`sys.server_trigger_events`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-server-trigger-events-transact-sql).
 S44 lists each enabled server trigger that fires on the `LOGON` event. A
 [logon trigger](https://learn.microsoft.com/sql/relational-databases/triggers/logon-triggers)
-runs at every login after authentication; an error or `ROLLBACK` in it fails the login
+runs at every login after authentication; a `ROLLBACK`, or an error that dooms its
+transaction, rejects the login
 (error 17892), for `sysadmin` members too, and its messages go to the error log, not the user.
 S45 lists each other enabled server-level
 [DDL trigger](https://learn.microsoft.com/sql/relational-databases/triggers/ddl-triggers)

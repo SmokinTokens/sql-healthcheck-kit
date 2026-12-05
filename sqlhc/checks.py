@@ -1199,8 +1199,8 @@ ORDER BY 1, 2""",
     {
         # Enabled server-scoped LOGON triggers (sys.server_triggers with a LOGON row in
         # sys.server_trigger_events, is_disabled = 0). A logon trigger runs at every login after
-        # authentication; an error or ROLLBACK in it fails the login (Msg 17892), sysadmin members
-        # included. The trigger body is never read (no OBJECT_DEFINITION, no sys.server_sql_modules),
+        # authentication; a ROLLBACK, or an error that dooms its transaction, rejects the login
+        # (Msg 17892), sysadmin members included. The trigger body is never read (no OBJECT_DEFINITION, no sys.server_sql_modules),
         # so the check cannot tell whether it blocks anyone. Disabled triggers are not listed.
         # Fail closed: without VIEW ANY DEFINITION the catalog view hides server triggers, so one
         # 'unknown' row is returned and stored as a check error.
@@ -1210,7 +1210,7 @@ ORDER BY 1, 2""",
         "id": "S44", "title": "Enabled logon triggers (run at every login)", "area": "Security",
         "sql": """SELECT t.name, CONCAT(t.object_id, ''), t.type_desc,
  CONVERT(varchar(19), t.create_date, 120), CONVERT(varchar(19), t.modify_date, 120),
- 'enabled LOGON trigger: runs at every login; an error or ROLLBACK in it fails the login, sysadmin too'
+ 'enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too'
 FROM sys.server_triggers t
 WHERE t.is_disabled = 0
  AND EXISTS (SELECT 1 FROM sys.server_trigger_events e WHERE e.object_id = t.object_id AND e.type_desc = 'LOGON')
@@ -1230,8 +1230,8 @@ ORDER BY 1, 2""",
                "in SSMS; this report never reads it) and find its owner and purpose. Review its code for "
                "anything that can fail or slow down a login: tables it writes to, permissions of the "
                "logins it runs as (or its EXECUTE AS), ROLLBACK paths, slow queries and distributed "
-               "transactions (error 3969). An error or ROLLBACK in a logon trigger fails the login "
-               "(error 17892), for sysadmin members too, and its messages go to the SQL Server error log, "
+               "transactions (error 3969). A ROLLBACK in a logon trigger, or an error that dooms its "
+               "transaction, rejects the login (error 17892), for sysadmin members too, and its messages go to the SQL Server error log, "
                "not to the user. Before any change, confirm that an administrator can open the dedicated "
                "administrator connection (DAC) on this server: DAC, or starting the Database Engine in "
                "minimal configuration (-f), is the documented way back in when a logon trigger blocks "

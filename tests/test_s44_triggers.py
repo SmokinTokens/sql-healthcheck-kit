@@ -23,7 +23,7 @@ from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S44 = next(c for c in SERVER_CHECKS if c["id"] == "S44")
 S45 = next(c for c in SERVER_CHECKS if c["id"] == "S45")
-NOTE = "enabled LOGON trigger: runs at every login; an error or ROLLBACK in it fails the login, sysadmin too"
+NOTE = "enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too"
 UNKNOWN44 = ["(server triggers)", "unknown", "unknown", "unknown", "unknown",
              "unknown: this login lacks VIEW ANY DEFINITION, so server triggers are hidden"]
 UNKNOWN45 = ["(server triggers)", "unknown", "unknown", "unknown", "unknown", "unknown"]

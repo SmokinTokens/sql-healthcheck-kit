@@ -21,7 +21,7 @@ import sys
 
 S44_COLS = ["trigger", "object_id", "type", "created", "modified", "note"]
 S45_COLS = ["trigger", "object_id", "type", "ddl_events", "created", "modified"]
-NOTE = "enabled LOGON trigger: runs at every login; an error or ROLLBACK in it fails the login, sysadmin too"
+NOTE = "enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too"
 OFFLINE = ("the not-judged, CLR trigger and multi-event branches are proven offline only; the lab "
            "logon trigger is a no-op, so this does not prove what a blocking trigger looks like")
 SA_RE = re.compile(r"([1-9][0-9]{0,9})\|([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})"
