@@ -431,7 +431,18 @@
     ]
    },
    "S37": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "0",
+      "0",
+      "2",
+      "8",
+      "8",
+      "16",
+      "8",
+      "0: one parallel query may use every scheduler up to 64, across NUMA nodes"
+     ]
+    ]
    }
   },
   "db": {

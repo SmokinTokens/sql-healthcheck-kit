@@ -199,9 +199,9 @@ Query Store hints) are not read. The DMV needs `VIEW SERVER STATE` (2019 and ear
 covers. S37 needs no lab seed (MAXDOP and the CPU layout belong to the server); lab proof 14
 compares the reader's S37 result with what Microsoft's table predicts for `sa`'s own read of
 the setting and the usable NUMA nodes, which proves only the branch the lab server is on
-(a small lab container is normally within guidance, so no row). The other branches, uneven
-nodes and the 64-scheduler cap have offline tests only. The sample report shows S37 as not
-run until the lab sample is regenerated.
+(the lab container has 2 NUMA nodes, 16 schedulers and MAXDOP 0, so the sample report lists
+one row with a recommended 8). The other branches, uneven nodes and the 64-scheduler cap have
+offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

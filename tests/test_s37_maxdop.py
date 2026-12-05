@@ -243,10 +243,15 @@ class S37CheckTests(unittest.TestCase):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s37_not_run(self):
-        with open(os.path.join(ROOT, "docs", "sample.md"), encoding="utf-8") as f:
-            sample = f.read()
-        self.assertIn("- S37: not run: check added after this sample was generated", sample)
+    def test_sample_has_real_s37_result(self):
+        # Lab run 2026-12-04: 2 NUMA nodes, 16 schedulers, MAXDOP 0 -> one row, recommended 8.
+        import json
+        with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
+            sample = json.load(f)
+        s37 = sample["results"]["server"]["S37"]
+        self.assertNotIn("error", s37)
+        self.assertEqual(len(s37["rows"]), 1)
+        self.assertEqual(s37["rows"][0][3], "8")
 
 
 if __name__ == "__main__":
