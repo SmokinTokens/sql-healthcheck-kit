@@ -78,6 +78,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S37 | Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout | low |
 | S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
 | S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
+| S40 | Cost threshold for parallelism at the default 5 where parallel plans are possible | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -243,6 +244,31 @@ initialization (S36). S39 needs no lab seed: lab proof 16 compares the reader's 
 column by column, with what `sa` reads from the same DMV and setting. The lab container runs
 `CONVENTIONAL`, so that proves only the no-row branch; the locked-pages and unknown branches
 have offline tests only. The sample report shows the lab result: no S39 row.
+S40 reads `cost threshold for parallelism` and `max degree of parallelism` from
+`sys.configurations` and counts the `VISIBLE ONLINE` schedulers in
+[`sys.dm_os_schedulers`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-os-schedulers-transact-sql)
+(the user-query schedulers the affinity mask leaves online). It lists one row when the
+value in use, or the configured value waiting for `RECONFIGURE`, is still the default 5.
+Microsoft's
+[cost threshold guidance](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-cost-threshold-for-parallelism-server-configuration-option)
+says the default 5 is a starting point, not a recommendation: on modern systems a higher
+value can keep smaller OLTP queries on serial plans, changed in small steps and watched for a
+full business cycle. There is no single right value, so S40 suggests none. SQL Server ignores
+the setting when only one logical processor is available (also through the affinity mask)
+or when MAXDOP is 1, so S40 lists nothing then. A missing setting or no visible online
+scheduler shows as `unknown`, not as a pass. Boxed SQL Server and Managed Instance are judged
+(`EngineEdition` 2, 3, 4 or 8); Azure SQL Database cannot set it and returns no row. The Fix
+notes that `RECONFIGURE` of this option clears the plan cache
+([DBCC FREEPROCCACHE](https://learn.microsoft.com/sql/t-sql/database-console-commands/dbcc-freeproccache-transact-sql)
+lists it). S07 still lists cost threshold 5 among other defaults; S40 is the context-aware
+check. Database scoped MAXDOP, Resource Governor and query hints are not read. The DMV needs
+`VIEW SERVER STATE` (2019 and earlier) or `VIEW SERVER PERFORMANCE STATE` (2022 and later),
+which the granted `VIEW SERVER STATE` covers. S40 needs no lab seed (the setting belongs to
+the server): lab proof 17 (`lab/assert-ctfp.py`) compares the reader's S40 result, column by
+column, with what `sa` reads from the same settings, DMV and engine edition. A fresh lab
+container keeps the default 5 with MAXDOP 0 on several schedulers, so it proves the
+`default 5 in use` row; the raised-value, ignored (one scheduler, MAXDOP 1), pending
+`RECONFIGURE`, unknown and edition branches have offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -588,7 +614,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 43 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 44 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

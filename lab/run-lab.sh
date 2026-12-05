@@ -191,3 +191,17 @@ echo "ok: model|max server memory MB|physical MB|edition (sa, sys.dm_os_sys_info
 # Proof 16: the reader login ran S39 (lock pages in memory) and its result is exactly what
 # sa's own read of the memory model, max server memory and engine edition predicts.
 python3 "$HERE/assert-lpim.py" "$OUT/results.json" "$LPIM"
+
+# Read, as sa and independent of S40, cost threshold for parallelism in use and configured,
+# MAXDOP in use, the visible online schedulers and the engine edition
+# ('<ctfp>|<ctfp configured>|<maxdop>|<schedulers>|<edition>').
+# S40 needs no seed: the cost threshold belongs to the server; the lab does not change it.
+CTFP=$(echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'cost threshold for parallelism'), 'NULL|NULL') + '|' + COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'max degree of parallelism'), 'NULL') + '|' + CAST((SELECT COUNT(*) FROM sys.dm_os_schedulers WHERE status = 'VISIBLE ONLINE') AS varchar(11)) + '|' + COALESCE(CAST(CAST(SERVERPROPERTY('EngineEdition') AS int) AS varchar(3)), 'NULL');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || CTFP=""
+case "$CTFP" in ''|*[!0-9NUL\|]*) echo "FAIL: could not read the cost threshold, MAXDOP and schedulers as sa"; exit 1;; esac
+echo "ok: ctfp|ctfp configured|maxdop|schedulers|edition (sa, sys.configurations/sys.dm_os_schedulers) = $CTFP"
+
+# Proof 17: the reader login ran S40 (cost threshold for parallelism) and its result is exactly
+# what sa's own read of the setting, MAXDOP, schedulers and engine edition predicts.
+python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"

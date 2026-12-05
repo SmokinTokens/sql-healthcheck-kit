@@ -82,6 +82,9 @@ KEY_COLS = {
     # S39: at most one row (the instance's memory model); model, cap and note are
     # details, so unknown model -> LOCK_PAGES at the default cap is changed, not fixed plus new.
     "S39": [],
+    # S40: at most one row (the instance's cost threshold); values, schedulers and note
+    # are details, so 5 in use -> 5 waiting for RECONFIGURE is changed, not fixed plus new.
+    "S40": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
