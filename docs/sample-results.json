@@ -443,6 +443,9 @@
       "0: one parallel query may use every scheduler up to 64, across NUMA nodes"
      ]
     ]
+   },
+   "S38": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

@@ -76,6 +76,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S33 | Database owner has no login on this server, or is an enabled login other than `sa` | low |
 | S36 | Instant file initialization off or unconfirmed for the Database Engine service | low |
 | S37 | Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout | low |
+| S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -202,6 +203,22 @@ the setting and the usable NUMA nodes, which proves only the branch the lab serv
 (the lab container has 2 NUMA nodes, 16 schedulers and MAXDOP 0, so the sample report lists
 one row with a recommended 8). The other branches, uneven nodes and the 64-scheduler cap have
 offline tests only.
+S38 reads
+[`tempdb.sys.database_files`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-database-files-transact-sql)
+(public; every login can use `tempdb`) and lists every tempdb data file when their current
+sizes differ, their growth settings (increment, percent or MB, and max size) differ, any file
+uses percent growth, or any file cannot grow (growth 0 or max size 0). Sizes are shown in KB
+so a one-page difference is visible. The log file is not judged. Microsoft's
+[tempdb guidance](https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database)
+says all tempdb data files should have the same initial size and growth parameters, because
+proportional fill favours files with more free space. S06 skips tempdb, so percent growth on
+tempdb shows here. Sizes are current sizes, which can include autogrowth since the last start.
+S38 has offline tests only so far; the sample report shows it as not run until the lab sample
+is regenerated. For lab proof 15, `lab/seed-tempdb.sql` adds one 24 MB tempdb data file with
+10% growth to the throwaway container, and `lab/assert-tempdb.py` checks that the reader's S38
+rows match, column by column, what `sa`'s own read of `tempdb.sys.database_files` predicts.
+That proves only the percent-growth branch (plus the size and growth mismatch the container's
+own files give); the no-growth, max-size and clean branches have offline tests only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -476,7 +493,9 @@ the Windows issue labels and coverage logic are tested offline only. S35 needs n
 script reads the server's `ProductVersion` and date as `sa`, and `lab/assert-version.py`
 checks that the reader's S35 result is exactly what the date table predicts for them
 (normally no row, since the lab image is a supported release, so the past-support and
-not-judged branches stay tested offline only). Passwords are random and are never put on
+not-judged branches stay tested offline only). `lab/seed-tempdb.sql` adds a 10% growth data
+file to the container's tempdb, and `lab/assert-tempdb.py` checks that S38 lists every tempdb
+data file exactly as `sa`'s own read predicts (lab proof 15). Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
@@ -545,7 +564,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 41 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 42 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

@@ -76,6 +76,9 @@ KEY_COLS = {
     "S36": [],
     # S37: at most one row (the server's MAXDOP); values, layout and note are details.
     "S37": [],
+    # S38: one row per tempdb data file (logical name); sizes, growth and issues are
+    # details, so a regrown file is changed, not fixed plus new.
+    "S38": ["file"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
