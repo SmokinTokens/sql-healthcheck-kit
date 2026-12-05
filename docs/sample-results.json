@@ -596,8 +596,7 @@
     ]
    },
    "S46": {
-    "rows": [],
-    "error": "not run: S46 has offline tests only; SQL Server lab execution is pending"
+    "rows": []
    }
   },
   "db": {

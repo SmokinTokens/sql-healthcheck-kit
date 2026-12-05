@@ -113,3 +113,15 @@ def run(audits=(), statuses=(), specs=(), details=(), perms=1):
         con.create_function('HAS_PERMS_BY_NAME', 3, lambda a, b, p: perms)
         con.create_function('CONCAT', 2, lambda a, b: str(a)+str(b))
         return [list(r) for r in con.execute(check()['sql'])]
+
+
+class S46SampleTests(unittest.TestCase):
+    def test_sample_has_real_s46_result(self):
+        # Lab run 2026-12-05: after the seeded file audit with a failed-login specification, no S46 rows.
+        import json
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "docs", "sample-results.json"), encoding="utf-8") as f:
+            s46 = json.load(f)["results"]["server"]["S46"]
+        self.assertNotIn("error", s46)
+        self.assertEqual(s46["rows"], [])

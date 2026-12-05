@@ -416,7 +416,9 @@ owner. Other logging may meet local requirements. No rows does not prove events 
 retained or reviewed, nor compliance. Offline relational controls cover disabled, filtered,
 failed and missing-runtime cases. The prepared lab first asserts both missing-audit findings,
 then creates a bounded file audit with an enabled failed-login specification and expects no
-S46 rows. These new lab steps have not been run on SQL Server; the sample marks S46 not run.
+S46 rows. In the lab run both missing-audit findings matched before the seed, and S46 listed
+no rows after it; the sample report shows that seeded result. This does not prove that audit
+events are written to the file.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
