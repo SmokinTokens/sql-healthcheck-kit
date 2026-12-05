@@ -48,6 +48,7 @@ as_sa "$HERE/seed-qs.sql"
 as_sa "$HERE/seed-certs.sql"
 as_sa "$HERE/seed-stats.sql"
 as_sa "$HERE/seed-owner.sql"
+as_sa "$HERE/seed-alerts.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -120,3 +121,8 @@ echo "ok: OwnerGone owner after attach (sa, sys.databases) = $GONE"
 # listed, and OwnerGone as 'owner has no login' when sa saw NOLOGIN; the disabled-owner,
 # snapshot and sa-owned controls are not listed.
 python3 "$HERE/assert-owner.py" "$OUT/results.json" "$GONE"
+
+# Proof 11: the reader login ran S32 (Agent alerts) against the alerts seed-alerts.sql planted.
+# This container is SQL Server on Linux, where Agent alerts are not supported, so S32 lists
+# all ten conditions with that reason; the enabled-alert counts prove the msdb reads.
+python3 "$HERE/assert-alerts.py" "$OUT/results.json"

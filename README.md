@@ -389,7 +389,11 @@ than `sa`) but not the disabled-owner, snapshot and `sa`-owned controls with
 `lab/assert-owner.py`. `DROP LOGIN` on a database owner fails (Msg 15174), so
 `lab/seed-owner.sql` detaches `OwnerGone`, drops its owner login and attaches it again; the
 script reads the resulting owner as `sa` and S33 must list `OwnerGone` as `owner has no
-login` only if `sa` saw no owner login. Passwords are random and are never put on
+login` only if `sa` saw no owner login. `lab/seed-alerts.sql` plants SQL Agent operators and
+alerts in msdb, and `lab/assert-alerts.py` checks that S32 lists all ten conditions with the
+Linux reason (the lab container runs SQL Server on Linux, where Agent alerts are not
+supported) and the planted enabled-alert counts, which proves the reader's msdb reads; the
+Windows issue labels are tested offline only. Passwords are random and are never put on
 a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker inspect`)
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
