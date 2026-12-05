@@ -166,18 +166,21 @@ class S39CheckTests(unittest.TestCase):
             source = f.read()
         self.assertIn("| S39 |", readme)
         self.assertIn("`CONVENTIONAL` is never listed", readme)
-        self.assertIn("the sample report shows S39 as not run", readme)
+        self.assertIn("The sample report shows the lab result: no S39 row.", readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
         for slug in ("enable-the-lock-pages-in-memory-option-windows",
                      "server-memory-server-configuration-options", "sys-dm-os-sys-info-transact-sql"):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s39_not_run(self):
+    def test_sample_has_real_s39_result(self):
+        # Lab run 2026-12-04: the container runs CONVENTIONAL, so S39 lists no row.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             sample = json.load(f)
-        self.assertIn("not run", sample["results"]["server"]["S39"]["error"])
+        s39 = sample["results"]["server"]["S39"]
+        self.assertNotIn("error", s39)
+        self.assertEqual(s39["rows"], [])
 
 
 if __name__ == "__main__":

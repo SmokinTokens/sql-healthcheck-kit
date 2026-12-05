@@ -242,8 +242,7 @@ covers. The companion Windows right, Perform volume maintenance tasks, is instan
 initialization (S36). S39 needs no lab seed: lab proof 16 compares the reader's S39 result,
 column by column, with what `sa` reads from the same DMV and setting. The lab container runs
 `CONVENTIONAL`, so that proves only the no-row branch; the locked-pages and unknown branches
-have offline tests only, and the sample report shows S39 as not run until the lab sample is
-regenerated.
+have offline tests only. The sample report shows the lab result: no S39 row.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
