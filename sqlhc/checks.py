@@ -857,6 +857,54 @@ WHERE x.in_use IS NULL OR x.recommended_max IS NULL
                "each node and uses the smallest result. "
                "This check reads settings only; it does not measure parallelism waits.",
     },
+    {
+        # tempdb data files with unequal size or growth settings. Microsoft: all tempdb data
+        # files should have the same initial size and growth parameters, because proportional
+        # fill favours files with more free space; set a fixed growth increment, the same for
+        # all data files; tempdb files should be set to autogrow. S06 skips tempdb, so percent
+        # growth on tempdb is reported here. Reads tempdb.sys.database_files, which Microsoft
+        # names for the CURRENT size and growth of tempdb files (public role; every login can
+        # use tempdb as guest). Data files only (type 0); the log is not judged. Every data file
+        # is listed when any issue is found, so the DBA sees the spread. Sizes are compared
+        # exactly in 8-KB pages and shown in KB, so a one-page difference stays visible. max_size
+        # is part of the growth key: a file capped earlier stops growing first. growth = 0 or
+        # max_size = 0 both mean no growth is allowed (sys.database_files docs). Bit columns are CAST before MAX (T-SQL has no MAX on bit).
+        # https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-database-files-transact-sql
+        "id": "S38", "title": "tempdb data files differ in size or growth (or use percent growth / no autogrow)",
+        "area": "Configuration",
+        "sql": """SELECT f.name, CAST(f.size AS bigint) * 8,
+ CASE WHEN f.growth = 0 OR f.max_size = 0 THEN 'none'
+  WHEN f.is_percent_growth = 1 THEN CONCAT(f.growth, '%')
+  WHEN f.growth % 128 = 0 THEN CONCAT(f.growth / 128, ' MB')
+  ELSE CONCAT(f.growth * 8, ' KB') END,
+ CASE WHEN f.max_size = -1 THEN 'unlimited' ELSE CONCAT(CAST(f.max_size AS bigint) * 8, ' KB') END,
+ CONCAT(CASE WHEN a.min_size <> a.max_size THEN 'sizes differ; ' ELSE '' END,
+  CASE WHEN a.growth_kinds > 1 THEN 'growth settings differ (increment or max size); ' ELSE '' END,
+  CASE WHEN a.any_pct = 1 THEN 'percent growth; ' ELSE '' END,
+  CASE WHEN a.any_off = 1 THEN 'autogrow off on some file; ' ELSE '' END)
+FROM tempdb.sys.database_files f
+CROSS JOIN (SELECT MIN(size) AS min_size, MAX(size) AS max_size,
+  COUNT(DISTINCT CONCAT(CAST(is_percent_growth AS int), ':', growth, ':', max_size)) AS growth_kinds,
+  MAX(CAST(is_percent_growth AS int)) AS any_pct,
+  MAX(CASE WHEN growth = 0 OR max_size = 0 THEN 1 ELSE 0 END) AS any_off
+ FROM tempdb.sys.database_files WHERE type = 0) a
+WHERE f.type = 0
+  AND (a.min_size <> a.max_size OR a.growth_kinds > 1 OR a.any_pct = 1 OR a.any_off = 1)
+ORDER BY f.file_id""",
+        "cols": ["file", "size_kb", "growth", "max_size", "issues"], "severity": "low",
+        "fix": "Plan this with the server owner as a normal change. Microsoft advises that all tempdb "
+               "data files have the same initial size and the same fixed growth increment (for example "
+               "64 MB) and are set to autogrow, because SQL Server fills files in proportion to their "
+               "free space, so uneven files get uneven use. Sizes shown are current sizes and can include "
+               "autogrowth since the last start; the size tempdb gets at startup is in "
+               "sys.master_files (database_id 2), so compare both before you change anything. The safe "
+               "direction is to grow the smaller files to match the largest with ALTER DATABASE tempdb "
+               "MODIFY FILE (SIZE, FILEGROWTH, MAXSIZE) after checking free disk space on each volume. "
+               "Do not shrink tempdb files as routine cleanup: if a file is too large, agree a tested "
+               "plan and window with the owner first. This check reads file settings only; it does not "
+               "measure tempdb contention or use.",
+    },
 ]
 
 DB_CHECKS = [

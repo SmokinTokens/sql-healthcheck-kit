@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 29 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 30 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 12 medium, 9 low** findings.
+**4 high, 12 medium, 10 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -45,6 +45,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S27 Last full backup: native backup encryption not recorded - \(instance\): 3 item(s)
 - **LOW** S36 Instant file initialization off or unconfirmed (Database Engine service) - \(instance\): 1 item(s)
 - **LOW** S37 Max degree of parallelism (MAXDOP) above Microsoft's guidance for this CPU and NUMA layout - \(instance\): 1 item(s)
+- **LOW** S38 tempdb data files differ in size or growth (or use percent growth / no autogrow) - \(instance\): 9 item(s)
 
 ## Findings
 
@@ -274,6 +275,22 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | 0 | 0 | 2 | 8 | 8 | 16 | 8 | 0: one parallel query may use every scheduler up to 64, across NUMA nodes |
 
 **Fix:** Treat Microsoft's value as a starting point to test, not a rule: agree any change with the workload owner first and measure before and after, because a lower MAXDOP can slow some large queries while it frees schedulers for other work. Check what already overrides the server value: the MAXDOP database scoped configuration, Resource Governor workload groups, MAXDOP query hints and Query Store hints, and cost threshold for parallelism (S07). If approved, record the current value so it can be set back, then set it with sp_configure 'max degree of parallelism' and RECONFIGURE in an agreed window: no restart is needed, but it clears the plan cache, so expect extra compiles for a while. It also limits parallelism for index rebuilds and DBCC CHECKDB. A configured value that differs from the value in use is waiting for RECONFIGURE. The recommended value uses online schedulers per NUMA node (soft-NUMA nodes on SQL Server 2016 and later), leaves out the DAC node and, when nodes differ, applies the guidance to each node and uses the smallest result. This check reads settings only; it does not measure parallelism waits.
+
+### S38 [LOW] tempdb data files differ in size or growth (or use percent growth / no autogrow) (Configuration, \(instance\))
+
+| file | size_kb | growth | max_size | issues |
+|---|---|---|---|---|
+| tempdev | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev2 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev3 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev4 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev5 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev6 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev7 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| tempdev8 | 8192 | 64 MB | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+| lab\_s38\_pct | 24576 | 10% | unlimited | sizes differ; growth settings differ \(increment or max size\); percent growth; |
+
+**Fix:** Plan this with the server owner as a normal change. Microsoft advises that all tempdb data files have the same initial size and the same fixed growth increment (for example 64 MB) and are set to autogrow, because SQL Server fills files in proportion to their free space, so uneven files get uneven use. Sizes shown are current sizes and can include autogrowth since the last start; the size tempdb gets at startup is in sys.master_files (database_id 2), so compare both before you change anything. The safe direction is to grow the smaller files to match the largest with ALTER DATABASE tempdb MODIFY FILE (SIZE, FILEGROWTH, MAXSIZE) after checking free disk space on each volume. Do not shrink tempdb files as routine cleanup: if a file is too large, agree a tested plan and window with the owner first. This check reads file settings only; it does not measure tempdb contention or use.
 
 ## Context (no action implied)
 

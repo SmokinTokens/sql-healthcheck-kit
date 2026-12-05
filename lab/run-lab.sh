@@ -49,6 +49,7 @@ as_sa "$HERE/seed-certs.sql"
 as_sa "$HERE/seed-stats.sql"
 as_sa "$HERE/seed-owner.sql"
 as_sa "$HERE/seed-alerts.sql"
+as_sa "$HERE/seed-tempdb.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -164,3 +165,16 @@ echo "ok: major|MAXDOP|schedulers per node (sa, sys.configurations/sys.dm_os_nod
 # Proof 14: the reader login ran S37 (MAXDOP vs CPU and NUMA layout) and its result is
 # exactly what Microsoft's table predicts for sa's own read of the setting and layout.
 python3 "$HERE/assert-maxdop.py" "$OUT/results.json" "$MAXDOP"
+
+# Read, as sa and independent of S38, every tempdb data file in file_id order as
+# '<name>:<size pages>:<growth>:<is_percent_growth>:<max_size>' joined by ';'.
+# seed-tempdb.sql added lab_s38_pct (24 MB, 10% growth) before the reader's run.
+TEMPDB=$(echo "SET NOCOUNT ON; SELECT STRING_AGG(CONCAT(name, ':', size, ':', growth, ':', CAST(is_percent_growth AS int), ':', max_size), ';') WITHIN GROUP (ORDER BY file_id) FROM tempdb.sys.database_files WHERE type = 0;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || TEMPDB=""
+case "$TEMPDB" in ''|*[!A-Za-z0-9_:\;-]*) echo "FAIL: could not read the tempdb data files as sa"; exit 1;; esac
+echo "ok: tempdb data files name:size:growth:pct:max (sa, tempdb.sys.database_files) = $TEMPDB"
+
+# Proof 15: the reader login ran S38 (tempdb file size and growth) and listed every tempdb
+# data file exactly as sa's own read predicts, with the seeded percent-growth file.
+python3 "$HERE/assert-tempdb.py" "$OUT/results.json" "$TEMPDB"

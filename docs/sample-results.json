@@ -443,6 +443,73 @@
       "0: one parallel query may use every scheduler up to 64, across NUMA nodes"
      ]
     ]
+   },
+   "S38": {
+    "rows": [
+     [
+      "tempdev",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev2",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev3",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev4",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev5",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev6",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev7",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "tempdev8",
+      "8192",
+      "64 MB",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ],
+     [
+      "lab_s38_pct",
+      "24576",
+      "10%",
+      "unlimited",
+      "sizes differ; growth settings differ (increment or max size); percent growth;"
+     ]
+    ]
    }
   },
   "db": {
