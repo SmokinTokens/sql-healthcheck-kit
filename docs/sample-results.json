@@ -515,7 +515,15 @@
     "rows": []
    },
    "S40": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "5",
+      "5",
+      "0",
+      "16",
+      "default 5 in use"
+     ]
+    ]
    }
   },
   "db": {

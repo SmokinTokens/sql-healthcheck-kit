@@ -206,12 +206,13 @@ class S40CheckTests(unittest.TestCase):
             self.assertIn(slug, readme)
             self.assertIn(slug, source)
 
-    def test_sample_marks_s40_not_run(self):
-        # Until the Lead's lab run, the sample carries a placeholder; flip this test with the lab.
+    def test_sample_has_real_s40_result(self):
+        # Lab run 2026-12-05: fresh container keeps the default 5 -> one 'default 5 in use' row.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             sample = json.load(f)
-        self.assertEqual(sample["results"]["server"]["S40"],
-                         {"error": "not run: check added after this sample was generated"})
+        s40 = sample["results"]["server"]["S40"]
+        self.assertNotIn("error", s40)
+        self.assertEqual([r[-1] for r in s40["rows"]], ["default 5 in use"])
 
 
 if __name__ == "__main__":
