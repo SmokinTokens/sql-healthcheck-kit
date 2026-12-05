@@ -572,10 +572,28 @@
     ]
    },
    "S44": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "lab_logon_allow",
+      "535672956",
+      "SQL_TRIGGER",
+      "2026-12-05 20:42:09",
+      "2026-12-05 20:42:09",
+      "enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too"
+     ]
+    ]
    },
    "S45": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "lab_ddl_createdb",
+      "551673013",
+      "SQL_TRIGGER",
+      "1",
+      "2026-12-05 20:42:09",
+      "2026-12-05 20:42:09"
+     ]
+    ]
    }
   },
   "db": {

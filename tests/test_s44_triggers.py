@@ -246,16 +246,19 @@ class S44TextTests(unittest.TestCase):
         for phrase in ("S44 and S45 read", "error 17892", "Neither reads the trigger body",
                        "Disabled triggers are not listed", "stored as a check error",
                        "dedicated administrator connection (DAC)", "Lab proof 21",
-                       "it cannot block a login", "S44 and S45 have offline tests only so far"):
+                       "it cannot block a login", "The sample report shows the lab result: S44 lists"):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 
-    def test_sample_marks_s44_s45_not_run(self):
+    def test_sample_has_real_s44_s45_result(self):
+        # Lab run 2026-12-05: enabled logon trigger in S44, DDL trigger in S45, disabled one in neither.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             server = json.load(f)["results"]["server"]
         for cid in ("S44", "S45"):
-            self.assertIn("not run", server[cid]["error"])
+            self.assertNotIn("error", server[cid])
+        self.assertEqual([r[0] for r in server["S44"]["rows"]], ["lab_logon_allow"])
+        self.assertEqual([r[0] for r in server["S45"]["rows"]], ["lab_ddl_createdb"])
         self.assertNotIn({}, list(server.values()))
 
 

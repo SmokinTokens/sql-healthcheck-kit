@@ -393,8 +393,8 @@ later lab login passes through it), an enabled DDL trigger `lab_ddl_createdb` on
 `CREATE_DATABASE`, and a disabled logon trigger `lab_logon_disabled` as the control. The
 assert checks that the reader's S44 result is exactly `lab_logon_allow` and S45 exactly
 `lab_ddl_createdb`, with the `object_id` and dates sa read. The not-judged, CLR and
-multi-event branches have offline tests only. S44 and S45 have offline tests only so far;
-the sample report marks them not run.
+multi-event branches have offline tests only. The sample report shows the lab result:
+S44 lists `lab_logon_allow`, S45 lists `lab_ddl_createdb`, and the disabled trigger is in neither.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

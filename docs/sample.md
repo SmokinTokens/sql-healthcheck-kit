@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 3 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 15 medium, 11 low** findings.
+**4 high, 16 medium, 11 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -39,6 +39,7 @@ Note: 3 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S41 Databases not ONLINE, or not open to all users (SINGLE_USER or RESTRICTED_USER) - \(instance\): 3 item(s)
 - **MEDIUM** S42 Server permissions granted to the public server role beyond Microsoft's defaults - \(instance\): 1 item(s)
 - **MEDIUM** S43 Linked servers with a catch-all mapping to one fixed remote login - \(instance\): 1 item(s)
+- **MEDIUM** S44 Enabled logon triggers (run at every login) - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -226,6 +227,14 @@ Note: 3 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Do not drop the linked server or its mapping at once: jobs, procedures, reports and applications may rely on it, and they stop working when the mapping changes. First record the current mappings (EXEC sp_helplinkedsrvlogin N'<linked server>') and find with the owners which logins, jobs and code use this linked server. On the remote server, check what the listed remote login can do there and cut it down to the least it needs. Then, in an agreed window, take one of two paths. Either give each local login that needs the link its own mapping (sp_addlinkedsrvlogin with @locallogin set), then remove the fixed catch-all (sp_droplinkedsrvlogin with @locallogin = NULL), because adding per-login mappings alone leaves every other login on the catch-all; removing it also hides the linked server from logins with no mapping of their own. Or make the catch-all use each login's own credentials (@useself = 'TRUE'; Windows logins may need Kerberos delegation). Then test the approved jobs and applications, and confirm that a login with no mapping of its own no longer reaches the link as the fixed remote login. rpc_out on means logins can also run remote procedures as the remote login; turn it off (EXEC master.dbo.sp_serveroption @server = N'<linked server>', @optname = N'rpc out', @optvalue = N'false') only after confirming nothing calls procedures through the link. Never put the remote password in a ticket or report. This check reads sys.servers and sys.linked_logins only: it does not list per-login mappings, does not read the stored password, and does not connect to the remote server, so it cannot tell whether the remote login works or what it is allowed to do there. A row is listed even when rpc out and data access are both off: those options turn off distributed queries and outgoing remote procedure calls, but the stored mapping stays configured.
 
+### S44 [MEDIUM] Enabled logon triggers (run at every login) (Security, \(instance\))
+
+| trigger | object_id | type | created | modified | note |
+|---|---|---|---|---|---|
+| lab\_logon\_allow | 535672956 | SQL\_TRIGGER | 2026\-12\-05 20:42:09 | 2026\-12\-05 20:42:09 | enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too |
+
+**Fix:** Do not drop or disable a listed logon trigger at once: it may enforce a login rule or an audit that the owners rely on. First record its definition (an administrator can script it in SSMS; this report never reads it) and find its owner and purpose. Review its code for anything that can fail or slow down a login: tables it writes to, permissions of the logins it runs as (or its EXECUTE AS), ROLLBACK paths, slow queries and distributed transactions (error 3969). A ROLLBACK in a logon trigger, or an error that dooms its transaction, rejects the login (error 17892), for sysadmin members too, and its messages go to the SQL Server error log, not to the user. Before any change, confirm that an administrator can open the dedicated administrator connection (DAC) on this server: DAC, or starting the Database Engine in minimal configuration (-f), is the documented way back in when a logon trigger blocks every connection. Test the change on a non-production server, then apply it in an agreed window with an administrator session kept open, and confirm normal logins still work. This check reads sys.server_triggers and sys.server_trigger_events only: it never reads the trigger body, so it cannot tell whether the trigger blocks anyone or how long it takes. Disabled logon triggers are not listed.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -357,7 +366,9 @@ Note: 3 check(s) could not run, so this summary may miss risks. See Check errors
 
 ### S45 Enabled server-level DDL triggers (context)
 
-Not available: not run: check added after this sample was generated (see Check errors).
+| trigger | object_id | type | ddl_events | created | modified |
+|---|---|---|---|---|---|
+| lab\_ddl\_createdb | 551673013 | SQL\_TRIGGER | 1 | 2026\-12\-05 20:42:09 | 2026\-12\-05 20:42:09 |
 
 ### D06 File sizes - DemoShop
 
@@ -368,8 +379,6 @@ Not available: not run: check added after this sample was generated (see Check e
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S44: not run: check added after this sample was generated
-- S45: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
