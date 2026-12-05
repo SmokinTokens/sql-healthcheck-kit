@@ -58,6 +58,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S22 | Suspect pages (823/824 errors, bad checksum, torn page) in `msdb.dbo.suspect_pages` | high |
 | S23 | `DBCC CHECKDB` overdue or unverifiable (7 days) | medium |
 | S24 | SQL Agent jobs with a failed run in the last 7 days (top 20) | medium |
+| S47 | SQL Server Agent service not reported `Running`, or not set to start automatically (EngineEdition 2 and 3; not judged when the Agent row is missing) | medium |
 | S26 | Last full backup taken without CHECKSUM, flagged damaged, or only copy-only fulls on record | medium |
 | S29 | Certificates protecting TDE or encrypted backups: private key export not recorded, or (backup encryption) expired or expiring within 30 days | medium |
 | S31 | Volumes holding data or log files with under 15% free space (one reading, top 20) | medium |
@@ -420,6 +421,25 @@ S46 rows. In the lab run both missing-audit findings matched before the seed, an
 no rows after it; the sample report shows that seeded result. This does not prove that audit
 events are written to the file.
 
+S47 (medium) reads the SQL Server Agent row of
+[`sys.dm_server_services`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql)
+(`VIEW SERVER STATE`, which the reader already holds). S24, S25 and S32 read Agent jobs and
+alerts, but if Agent itself is stopped none of them run. S47 lists the Agent service when
+`status_desc` is not `Running`, or when `startup_type_desc` is not `Automatic` on a
+non-clustered instance (a clustered Agent is a cluster resource and its Windows start mode is
+Manual by design). The row is matched by the `SQLAGENT.EXE` executable or the
+`SQL Server Agent` service name; the executable path and service account are never returned.
+Only `SERVERPROPERTY('EngineEdition')` 2 (Standard, Web, Business Intelligence) and 3
+(Enterprise, Developer, Evaluation) are judged: Express has no Agent. An Agent row may be
+absent on SQL Server on Linux, where Agent is turned on with
+[`mssql-conf`](https://learn.microsoft.com/sql/linux/sql-server-linux-setup-sql-agent);
+a missing Agent row or status is not judged, never clean. A pending state (starting,
+stopping) is listed as reported; the check does not see whether jobs ran. Fix advice uses SQL Server Configuration Manager
+([Start, stop, pause, resume, and restart SQL Server services](https://learn.microsoft.com/sql/database-engine/configure-windows/start-stop-pause-resume-restart-sql-server-services)),
+confirms with the owner that Agent is meant to run, and checks for missed jobs and backups
+afterwards. The sample report shows the lab result: in the
+Linux container Agent is not started, so S47 lists it as `Stopped`.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -764,7 +784,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 50 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 51 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

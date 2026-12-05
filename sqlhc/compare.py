@@ -100,6 +100,9 @@ KEY_COLS = {
     # fixed plus new. S45 is info (context only), so compare never reads it.
     "S44": ["object_id"],
     "S46": ["scope", "audit_id"],
+    # S47: at most one row (the Agent service); status, start mode and note are details,
+    # so Stopped -> Manual-but-running is changed, not fixed plus new.
+    "S47": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
