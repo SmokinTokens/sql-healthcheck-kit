@@ -750,6 +750,47 @@ WHERE l.major IS NULL OR v.today > l.ms_end""",
                "the Microsoft Lifecycle pages as of this kit "
                "version and use the server's own clock.",
     },
+    {
+        # Instant file initialization (IFI) for the Database Engine service, read from
+        # sys.dm_server_services.instant_file_initialization_enabled (Y/N, nullable; SQL Server
+        # 2012 SP4, 2014 SP3, 2016 SP1 and later; VIEW SERVER STATE, or VIEW SERVER SECURITY
+        # STATE on 2022+, which VIEW SERVER STATE covers). The engine row is matched by
+        # process_id = SERVERPROPERTY('ProcessID'), not by the (localizable) service name, so the
+        # Agent and Full-text rows are never judged. A one-row anchor with a LEFT JOIN makes a
+        # missing engine row or a NULL value show as 'unknown' instead of a clean result. On an
+        # older build the column does not exist: the query fails, the run lists S36 under Check
+        # errors and the report is never clean (not judged, never a pass).
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/databases/database-instant-file-initialization
+        "id": "S36", "title": "Instant file initialization off or unconfirmed (Database Engine service)",
+        "area": "Performance",
+        "sql": """SELECT COALESCE(s.servicename, '(engine service row not found)'),
+ COALESCE(s.instant_file_initialization_enabled, 'unknown'),
+ CASE WHEN s.servicename IS NULL
+  THEN 'sys.dm_server_services has no row for this engine process; check the error log startup line Database Instant File Initialization'
+  WHEN s.instant_file_initialization_enabled IS NULL
+  THEN 'the service does not report a value; check the error log startup line Database Instant File Initialization'
+  ELSE 'off: creating, growing or restoring data files writes zeros first' END
+FROM (SELECT CAST(SERVERPROPERTY('ProcessID') AS int) AS pid) o
+LEFT JOIN sys.dm_server_services s ON s.process_id = o.pid
+WHERE s.instant_file_initialization_enabled IS NULL OR s.instant_file_initialization_enabled <> 'Y'""",
+        "cols": ["service", "ifi_enabled", "note"], "severity": "low",
+        "fix": "Decide with the server owner first: with instant file initialization, deleted disk "
+               "content is overwritten only as new data is written, so old data on the volume may stay "
+               "readable inside a data file until then; Microsoft recommends it because the benefit "
+               "usually outweighs that risk, and also advises restrictive permissions on detached "
+               "data and backup files. If approved, in a planned change grant the Perform volume "
+               "maintenance tasks right (SE_MANAGE_VOLUME_NAME) to the Database Engine service SID "
+               "(Microsoft's advice, so the grant survives a service account change) or its service "
+               "account in Local Security Policy (secpol.msc), then restart the Database Engine "
+               "service in an agreed window and confirm the error log startup line Database Instant "
+               "File Initialization: enabled, or run this check again. Limits: data files of "
+               "databases with transparent data encryption (TDE) cannot use it; log files are always "
+               "zeroed, except that from SQL Server 2022 log growths up to 64 MB use it without the "
+               "right. These steps are for Windows; on Linux there is no Local Security Policy, so "
+               "follow Microsoft's SQL Server on Linux documentation. This check reads the service "
+               "setting only; it does not measure growth or restore times.",
+    },
 ]
 
 DB_CHECKS = [

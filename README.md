@@ -74,6 +74,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S25 | Enabled SQL Agent jobs with no enabled schedule (top 50) | low |
 | S27 | Last full backup: native backup encryption not recorded in msdb (skipped on Express/Web) | low |
 | S33 | Database owner has no login on this server, or is an enabled login other than `sa` | low |
+| S36 | Instant file initialization off or unconfirmed for the Database Engine service | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -158,6 +159,23 @@ collector records S35 as a check error starting `not judged:`, so the report say
 assessment is incomplete (never clean, and not a finding), and the re-check comparison treats
 S35 as unknown, never fixed, new or unchanged, for that run. Look that release up on the
 Microsoft Lifecycle site. S35 has offline tests only so far.
+S36 reads `instant_file_initialization_enabled` from
+[`sys.dm_server_services`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-server-services-transact-sql)
+for the Database Engine service only (matched by process ID, so SQL Server Agent and
+Full-text rows are not judged). The column exists from SQL Server 2012 SP4, 2014 SP3 and
+2016 SP1; on an older build the query fails and S36 is listed under Check errors, so the
+run is never reported clean. A missing engine row or a NULL value shows as `unknown`, not
+as a pass. The DMV needs `VIEW SERVER STATE` (2019 and earlier) or `VIEW SERVER SECURITY STATE`
+(2022 and later), which the granted `VIEW SERVER STATE` covers. Without
+[instant file initialization](https://learn.microsoft.com/sql/relational-databases/databases/database-instant-file-initialization),
+SQL Server writes zeros before it uses new data-file space (create, grow, restore). It is a
+security trade-off: deleted disk content can stay readable inside a data file until it is
+overwritten, so the Fix asks the server owner to decide first. TDE databases cannot use it
+for data files, and log files are zeroed except growths up to 64 MB from SQL Server 2022.
+The Fix steps (Local Security Policy, service restart) are for Windows. S36 needs no lab
+seed (the setting belongs to the service); the lab compares the reader's S36 result with
+what `sa` reads from the same DMV, which proves only the branch the lab server is on. S36 has
+offline tests only so far; the sample report shows it as not run until the lab sample is regenerated.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -501,7 +519,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 39 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 40 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

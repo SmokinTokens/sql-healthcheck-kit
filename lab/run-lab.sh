@@ -138,3 +138,16 @@ echo "ok: ProductVersion|date (sa, SERVERPROPERTY/GETDATE) = $VER"
 # Proof 12: the reader login ran S35 (support dates) and its result is exactly what the date
 # table predicts for sa's version and date (normally no row: the lab image is supported).
 python3 "$HERE/assert-version.py" "$OUT/results.json" "$VER"
+
+# Read, as sa and independent of S36, how many sys.dm_server_services rows belong to this
+# engine process and that row's instant_file_initialization_enabled ('<rows>|<Y|N|NULL>').
+# S36 needs no seed: IFI is a service setting a lab seed cannot change.
+IFI=$(echo "SET NOCOUNT ON; SELECT CAST(COUNT(*) AS varchar(3)) + '|' + CASE WHEN MAX(instant_file_initialization_enabled) IS NULL THEN 'NULL' ELSE CAST(MAX(instant_file_initialization_enabled) AS varchar(1)) END FROM sys.dm_server_services WHERE process_id = CAST(SERVERPROPERTY('ProcessID') AS int);" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || IFI=""
+case "$IFI" in ''|*[!0-9NULY\|]*) echo "FAIL: could not read the engine service IFI value as sa"; exit 1;; esac
+echo "ok: engine rows|IFI (sa, sys.dm_server_services) = $IFI"
+
+# Proof 13: the reader login ran S36 (instant file initialization) and its result is exactly
+# what sa's own read of the engine service row predicts.
+python3 "$HERE/assert-ifi.py" "$OUT/results.json" "$IFI"
