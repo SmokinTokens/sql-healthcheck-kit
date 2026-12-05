@@ -64,6 +64,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S32 | No enabled, unfiltered SQL Agent alert that notifies an enabled operator for severity 19-25 or errors 823/824/825 | medium |
 | S34 | Surface-area features on, or configured on and waiting for `RECONFIGURE`: `xp_cmdshell`, `Ole Automation Procedures`, `Ad Hoc Distributed Queries`, `clr enabled` with `clr strict security` off, `remote admin connections` | medium |
 | S35 | SQL Server version past Microsoft mainstream or extended support (fixed date table, no network) | medium |
+| S41 | Databases not `ONLINE` (`RESTORING` labelled as possibly normal), or `ONLINE` but `SINGLE_USER` / `RESTRICTED_USER` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -270,6 +271,41 @@ column, with what `sa` reads from the same settings, DMV and engine edition. A f
 container keeps the default 5 with MAXDOP 0 on several schedulers, so it proves the
 `default 5 in use` row; the raised-value, ignored (one scheduler, MAXDOP 1), pending
 `RECONFIGURE`, unknown and edition branches have offline tests only.
+S41 reads `state` and `user_access` from
+[`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+and lists every database, system databases included, that is not `ONLINE`, or is `ONLINE` but
+`SINGLE_USER` or `RESTRICTED_USER`. Each state gets a note based on Microsoft's
+[database states](https://learn.microsoft.com/sql/relational-databases/databases/database-states)
+page. `RESTORING` is not called broken: it is normal on a log shipping secondary, a
+mirroring mirror or during a restore `WITH NORECOVERY`, and an availability group database
+(`replica_id` set) points to `sys.dm_hadr_database_replica_states`. A state the note list
+does not describe is still listed (`not ONLINE`). The Fix never suggests `DBCC CHECKDB`
+`REPAIR_ALLOW_DATA_LOSS` or `EMERGENCY` as a first step (the
+[DBCC CHECKDB](https://learn.microsoft.com/sql/t-sql/database-console-commands/dbcc-checkdb-transact-sql)
+page calls repair a last resort after restoring from a backup), and starts from the owner and
+the error log, which S41 does not read. `sys.databases` can hide a row from a login without
+`VIEW ANY DATABASE`, and Microsoft says an `OFFLINE` row can be hidden from low-privileged
+users, so S41 fails closed: databases that have files in `sys.master_files` (visible through
+the granted `VIEW ANY DEFINITION`) but no visible `sys.databases` row are counted in one
+`(not visible to this login)` row with state `unknown`, never reported clean. The per-database
+checks (D01-D12) skip every database that is not `ONLINE` or that the reader cannot open; S41
+shows the ones that are not `ONLINE` or not `MULTI_USER` (an `ONLINE` `MULTI_USER` database the
+reader is denied gets no S41 row). A `RESTRICTED_USER` database admits only `db_owner`,
+`dbcreator` and `sysadmin`, so the server refuses to open it for the reader (error 4060,
+`Cannot open database ... requested by the login`) and its per-database privilege probe never
+runs there. The run still refuses on any other failed probe (SQL errors, timeouts, unusable
+output); it skips only a user database whose connection was refused that way AND that a read
+from `master` made after the failure still shows as `ONLINE` and `RESTRICTED_USER`. A login that can open such a database answers the probe and is judged as
+usual, and `dbcreator`/`sysadmin` are refused by the server-level probe. The report names each
+skipped database (`restricted_dbs` in `results.json`) and marks the assessment `INCOMPLETE`,
+with or without findings.
+Lab proof 18 (`lab/seed-dbstate.sql`, `lab/assert-dbstate.py`) plants an `OFFLINE` database, a
+`SINGLE_USER` database, a `RESTRICTED_USER` database and an `ONLINE` `MULTI_USER` control, and
+checks that the reader's run completes without opening the `RESTRICTED_USER` database and that
+its S41 rows match column by column. `RESTORING`, `RECOVERING`, `RECOVERY_PENDING`, `SUSPECT`,
+`EMERGENCY`, availability group and unknown branches have offline tests only. The sample report
+shows the lab result: the `OFFLINE`, `SINGLE_USER` and `RESTRICTED_USER` databases are listed
+and the control is not.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -615,7 +651,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 44 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 45 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

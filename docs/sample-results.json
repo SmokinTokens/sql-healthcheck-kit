@@ -524,6 +524,28 @@
       "default 5 in use"
      ]
     ]
+   },
+   "S41": {
+    "rows": [
+     [
+      "StateOffline",
+      "OFFLINE",
+      "MULTI_USER",
+      "OFFLINE: taken offline by a user action; confirm it is intended"
+     ],
+     [
+      "StateRestricted",
+      "ONLINE",
+      "RESTRICTED_USER",
+      "ONLINE but RESTRICTED_USER: only db_owner, dbcreator and sysadmin can connect; confirm it is intended"
+     ],
+     [
+      "StateSingle",
+      "ONLINE",
+      "SINGLE_USER",
+      "ONLINE but SINGLE_USER: one connection at a time; confirm maintenance is over"
+     ]
+    ]
    }
   },
   "db": {

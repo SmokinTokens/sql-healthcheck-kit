@@ -193,12 +193,27 @@ def md_table(cols, rows, limit=15):
     return "\n".join(lines)
 
 
+# Read from master after a failed per-database probe: which user databases are ONLINE and
+# RESTRICTED_USER right now (see collect).
+RESTRICTED_SQL = "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 AND user_access = 2"
+
+
+def _open_refused(out, err, db):
+    """True only when sqlcmd reports that the server refused to open this database at connect
+    time (error 4060: 'Cannot open database "<db>" requested by the login'). No SQL ran then."""
+    pat = re.compile(r'Cannot open database "' + re.escape(db) + r'" requested by the login')
+    return bool(pat.search(err or "") or pat.search(out or ""))
+
+
 def db_probe(conn, db):
     """Return the write-capable roles/permissions the login has in one database ([] = fine).
-    Fails closed: an unreadable probe counts as powerful."""
+    Fails closed: an unreadable probe counts as powerful. A connect-time refusal to open the
+    database is reported as ["cannot open"], still powerful unless collect() excuses it."""
     rc, out, err = conn.query(DB_PRIV_PROBE["sql"], db)
     rows = rows_of(out, len(DB_PRIV_PROBE["cols"])) if not rc else []
     if not rows or any(v not in ("0", "1") for v in rows[0]):
+        if rc and _open_refused(out, err, db):
+            return ["cannot open"]
         return ["probe failed"]
     return [k for k, v in zip(DB_PRIV_PROBE["cols"], rows[0]) if v == "1"]
 
@@ -236,6 +251,23 @@ def collect(conn, full_text=False, allow_powerful=False):
         dp = db_probe(conn, db)
         if dp:
             db_powerful[db] = dp
+    # A RESTRICTED_USER database admits only db_owner, dbcreator and sysadmin, so the server
+    # refuses to open it for a least-privilege reader (error 4060) and no probe SQL runs. That
+    # refusal is not a sign of power: a reader that IS db_owner there can connect, so its probe
+    # answers and is judged as usual, and dbcreator/sysadmin are refused by the server probe
+    # above. So only a connect-time refusal ("cannot open") is excused, and only for a user
+    # database that a read from master, made AFTER the refusal, still shows as ONLINE and
+    # RESTRICTED_USER. It is skipped by D01-D12 (listed in restricted_dbs) and S41 lists it.
+    # Every other failure (SQL errors, deadlocks, unusable output, system databases) still refuses.
+    failed = [d for d, p in db_powerful.items() if p == ["cannot open"] and d in dbs]
+    restricted = []
+    if failed:
+        rc, out, err = conn.query(RESTRICTED_SQL)
+        still = {r[0] for r in rows_of(out, 1)} if not rc else set()
+        restricted = [d for d in failed if d in still]
+        for d in restricted:
+            del db_powerful[d]
+        dbs = [d for d in dbs if d not in restricted]
     if db_powerful and not allow_powerful:
         raise SystemExit("refusing to run: login can change " + "; ".join(
             f"{d} ({', '.join(p)})" for d, p in db_powerful.items()) +
@@ -244,7 +276,8 @@ def collect(conn, full_text=False, allow_powerful=False):
         results["db"][db] = {chk["id"]: run_check(conn, chk, db, full_text) for chk in DB_CHECKS}
     secs = (datetime.datetime.now() - started).total_seconds()
     return {"started": started.isoformat(timespec="seconds"), "secs": round(secs, 1), "probe": probe,
-            "powerful": powerful, "dbs": dbs, "skipped_dbs": skipped, "results": results,
+            "powerful": powerful, "dbs": dbs, "skipped_dbs": skipped, "restricted_dbs": restricted,
+            "results": results,
             "full_query_text": full_text}
 
 
@@ -317,10 +350,14 @@ def render_markdown(data, title="SQL Server Health Check"):
                  "emptied each time they close, so performance sections are blind for them.")
     if data["skipped_dbs"]:
         L.append(f"- Skipped {len(data['skipped_dbs'])} database(s) with unusual names.")
+    restricted = data.get("restricted_dbs", [])
+    if restricted:
+        L.append(f"- Not opened: {', '.join(esc(d) for d in restricted)} (RESTRICTED_USER; this login cannot "
+                 "connect, so per-database checks and its rights there were not checked; S41 lists them).")
     L += ["", "## Executive summary", ""]
     top = top_findings(findings)
     partial = partial_reads(data)
-    incomplete = bool(errors or data["skipped_dbs"] or partial)
+    incomplete = bool(errors or data["skipped_dbs"] or partial or restricted)
     if not top and incomplete:
         L.append("No findings from the checks that completed, but the assessment is INCOMPLETE: "
                  "do not treat this as a clean result.")
@@ -340,6 +377,9 @@ def render_markdown(data, title="SQL Server Health Check"):
     if data["skipped_dbs"]:
         L += ["", f"Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                   "so this summary may miss risks in them."]
+    if restricted:
+        L += ["", f"Note: the assessment is INCOMPLETE: {len(restricted)} RESTRICTED_USER database(s) could "
+                  "not be opened and were not checked, so this summary may miss risks in them."]
     if partial:
         where = "; ".join(f"{cid} {esc(db)}: {n} skipped" for cid, db, n in partial)
         L += ["", f"Note: this login could not read some statistics, so those were skipped, not "

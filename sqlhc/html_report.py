@@ -104,6 +104,10 @@ def render_html(data, title="SQL Server Health Check"):
                  "databases are emptied each time they close, so performance sections are blind for them.</p>")
     if data["skipped_dbs"]:
         P.append(f'<p class="note">Skipped {len(data["skipped_dbs"])} database(s) with unusual names.</p>')
+    restricted = data.get("restricted_dbs", [])
+    if restricted:
+        P.append(f'<p class="note">Not opened: {h(", ".join(restricted))} (RESTRICTED_USER; this login cannot '
+                 "connect, so per-database checks and its rights there were not checked; S41 lists them).</p>")
 
     from .summary import IMPACT, top_findings
 
@@ -119,7 +123,7 @@ def render_html(data, title="SQL Server Health Check"):
             P.append(f"<li><b>{h(chk['title'])}</b> ({h(chk['area'])}, {h(chk['severity'])}, "
                      f"{h(scope)}): {h(IMPACT[chk['id']])}</li>")
         P.append("</ol>")
-    elif errors or data["skipped_dbs"] or partial:
+    elif errors or data["skipped_dbs"] or partial or restricted:
         P.append("<p>No findings from the checks that completed, but the assessment is INCOMPLETE: "
                  "do not treat this as a clean result.</p>")
     else:
@@ -130,6 +134,9 @@ def render_html(data, title="SQL Server Health Check"):
     if data["skipped_dbs"]:
         P.append(f"<p>Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                  "so this summary may miss risks in them.</p>")
+    if restricted:
+        P.append(f"<p>Note: the assessment is INCOMPLETE: {len(restricted)} RESTRICTED_USER database(s) "
+                 "could not be opened and were not checked, so this summary may miss risks in them.</p>")
     if partial:
         where = "; ".join(f"{h(cid)} {h(db)}: {h(n)} skipped" for cid, db, n in partial)
         P.append(f'<p class="note">Note: this login could not read some statistics, so those were skipped, '
