@@ -208,7 +208,9 @@ echo "ok: ctfp|ctfp configured|maxdop|schedulers|edition (sa, sys.configurations
 python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"
 
 # Proof 18: the reader login ran S41 (database state): StateSingle listed as ONLINE but
-# SINGLE_USER, StateOffline listed as OFFLINE (or, if sys.databases hides that OFFLINE row
-# from the reader, counted by the single fail-closed not-visible row), StateOnline not listed.
+# SINGLE_USER, StateRestricted listed as ONLINE but RESTRICTED_USER (the reader's run still
+# completed and never opened it), StateOffline listed as OFFLINE (or, if sys.databases hides
+# that OFFLINE row from the reader, counted by the single fail-closed not-visible row),
+# StateOnline not listed.
 # seed-dbstate.sql already proved as sa that no other database is non-ONLINE or non-MULTI_USER.
 python3 "$HERE/assert-dbstate.py" "$OUT/results.json"

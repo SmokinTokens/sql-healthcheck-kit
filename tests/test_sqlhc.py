@@ -9,6 +9,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlhc.checks import DB_CHECKS, DB_PRIV_PROBE, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
 from sqlhc.redact import redact  # noqa: E402
 from sqlhc.summary import AREA_RANK, IMPACT, top_findings  # noqa: E402
+from sqlhc.html_report import render_html  # noqa: E402
+from sqlhc.runner import RESTRICTED_SQL  # noqa: E402
 from sqlhc.runner import GuardError, collect, esc, findings_of, guard, md_table, partial_reads, render_markdown, rows_of  # noqa: E402
 
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
@@ -495,6 +497,103 @@ class ProbeTests(unittest.TestCase):
         collect(conn)
         probed = [d for d, s in conn.seen if s == DB_PRIV_PROBE["sql"][:30]]
         self.assertEqual(probed, ["master", "msdb", "model", "Shop"])
+
+    def restricted_conn(self, restricted_reads, probe_fails=("Locked",), dbs=("Shop", "Locked")):
+        """FakeConn whose per-database probe fails in probe_fails; each read of RESTRICTED_SQL
+        returns the next entry of restricted_reads (database names, or None = query error)."""
+        ok_db = self.ok_db()
+        reads = list(restricted_reads)
+
+        class Conn(FakeConn):
+            def query(self, sql, db="master"):
+                if sql == DB_PRIV_PROBE["sql"] and db in probe_fails:
+                    guard(sql)
+                    self.seen.append((db, sql[:30]))
+                    return 1, "", "Msg 916, cannot open database"
+                if sql == RESTRICTED_SQL:
+                    guard(sql)
+                    self.seen.append((db, "RESTRICTED"))
+                    names = reads.pop(0)
+                    if names is None:
+                        return 1, "", "boom"
+                    return 0, "".join(n + "\n" for n in names) + f"({len(names)} rows affected)\n", ""
+                return super().query(sql, db)
+        return Conn(self.ok_server(), ok_db, dbs)
+
+    def test_restricted_user_db_skipped_and_run_completes(self):
+        conn = self.restricted_conn([["Locked"]])
+        data = collect(conn)
+        self.assertEqual(data["dbs"], ["Shop"])
+        self.assertEqual(data["restricted_dbs"], ["Locked"])
+        self.assertNotIn("Locked", data["results"]["db"])
+        self.assertIn("S41", data["results"]["server"])
+        # No per-database check ran in the skipped database; only its probe did.
+        self.assertEqual([s for d, s in conn.seen if d == "Locked"], [DB_PRIV_PROBE["sql"][:30]])
+        # The state is read from master after the failed probe, not before it.
+        order = [s for d, s in conn.seen]
+        self.assertLess(order.index(DB_PRIV_PROBE["sql"][:30]), order.index("RESTRICTED"))
+        md, _, _ = render_markdown(data)
+        self.assertIn("- Not opened: Locked (RESTRICTED_USER;", md)
+        self.assertIn("Note: 1 RESTRICTED_USER database(s) could not be opened and were not checked", md)
+        self.assertIn("INCOMPLETE", md)
+        page, _, _ = render_html(data)
+        self.assertIn("Not opened: Locked (RESTRICTED_USER;", page)
+        self.assertIn("INCOMPLETE", page)
+
+    def test_no_restricted_read_when_every_probe_passes(self):
+        conn = self.restricted_conn([], probe_fails=())
+        data = collect(conn)
+        self.assertEqual(data["restricted_dbs"], [])
+        self.assertNotIn("RESTRICTED", [s for d, s in conn.seen])
+
+    def test_failed_probe_on_multi_user_db_still_refused(self):
+        with self.assertRaises(SystemExit) as cm:
+            collect(self.restricted_conn([[]]))
+        self.assertIn("Locked (probe failed)", str(cm.exception))
+
+    def test_failed_probe_refused_when_restricted_read_fails(self):
+        with self.assertRaises(SystemExit) as cm:
+            collect(self.restricted_conn([None]))
+        self.assertIn("Locked (probe failed)", str(cm.exception))
+
+    def test_failed_probe_refused_when_other_db_is_the_restricted_one(self):
+        with self.assertRaises(SystemExit) as cm:
+            collect(self.restricted_conn([["Other"]]))
+        self.assertIn("Locked (probe failed)", str(cm.exception))
+
+    def test_failed_probe_in_system_db_never_excused(self):
+        for sysdb in ("master", "msdb", "model"):
+            with self.assertRaises(SystemExit) as cm:
+                collect(self.restricted_conn([[sysdb]], probe_fails=(sysdb,)))
+            self.assertIn(f"{sysdb} (probe failed)", str(cm.exception))
+
+    def test_restricted_db_with_real_power_still_refused(self):
+        # A login that CAN open a RESTRICTED_USER database (it is db_owner there) answers the
+        # probe; that answer is judged as usual and is never excused.
+        owner = "\x1f".join(["1"] + ["0"] * (self.ND - 1)) + "\n"
+
+        class Conn(FakeConn):
+            def query(self, sql, db="master"):
+                if sql == DB_PRIV_PROBE["sql"] and db == "Locked":
+                    guard(sql)
+                    return 0, owner, ""
+                if sql == RESTRICTED_SQL:
+                    guard(sql)
+                    return 0, "Locked\n(1 row affected)\n", ""
+                return super().query(sql, db)
+        with self.assertRaises(SystemExit) as cm:
+            collect(Conn(self.ok_server(), self.ok_db(), ("Shop", "Locked")))
+        self.assertIn("Locked (db_owner)", str(cm.exception))
+
+    def test_restricted_allowed_by_powerful_flag_still_lists_it(self):
+        data = collect(self.restricted_conn([["Locked"]]), allow_powerful=True)
+        self.assertEqual(data["restricted_dbs"], ["Locked"])
+
+    def test_restricted_sql_passes_guard(self):
+        guard(RESTRICTED_SQL)
+        self.assertIn("user_access = 2", RESTRICTED_SQL)
+        self.assertIn("state = 0", RESTRICTED_SQL)
+        self.assertIn("database_id > 4", RESTRICTED_SQL)
 
     def test_msdb_power_refused(self):
         class MsdbAgent(FakeConn):

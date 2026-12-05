@@ -215,8 +215,13 @@ class S41AdviceTests(unittest.TestCase):
         self.assertIn("| S41 |", readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
         for phrase in ("(not visible to this login)", "Lab proof 18", "offline tests only",
-                       "learn.microsoft.com/sql/relational-databases/databases/database-states"):
+                       "learn.microsoft.com/sql/relational-databases/databases/database-states",
+                       "The run still refuses on any other failed probe",
+                       "a read from `master` made after the failure still shows as `ONLINE` and `RESTRICTED_USER`",
+                       "a `RESTRICTED_USER` database and an `ONLINE` `MULTI_USER` control",
+                       "`restricted_dbs` in `results.json`"):
             self.assertIn(phrase, readme)
+        self.assertNotIn("`RESTRICTED_USER`, `RESTORING`, `RECOVERING`", readme)
 
     def test_sample_has_real_s41_result(self):
         # Lab run 2026-12-05: OFFLINE and SINGLE_USER databases listed, ONLINE control not.
