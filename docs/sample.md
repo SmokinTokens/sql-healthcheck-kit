@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 17 medium, 12 low** findings.
+**4 high, 18 medium, 12 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -41,6 +41,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S43 Linked servers with a catch-all mapping to one fixed remote login - \(instance\): 1 item(s)
 - **MEDIUM** S44 Enabled logon triggers (run at every login) - \(instance\): 1 item(s)
 - **MEDIUM** S47 SQL Server Agent service not running or not set to start automatically - \(instance\): 1 item(s)
+- **MEDIUM** S49 SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin - \(instance\): 2 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -245,6 +246,15 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Confirm with the server owner that Agent is meant to run here: some servers schedule backups and maintenance with another tool, and then this row is expected. If Agent should run, find out why it stopped first (the SQL Server Agent log and the Windows System event log). Then use SQL Server Configuration Manager (not the Windows Services tool) to set the SQL Server Agent service Start Mode to Automatic and start it; starting Agent does not restart the Database Engine. On a failover cluster instance, leave the start mode alone and bring the Agent resource online with the cluster tools. After it runs, check S24 and each job's history for runs missed while Agent was stopped, and take any missed backups. Consider the Agent option Auto restart SQL Server Agent if it stops unexpectedly. On Linux, Agent is turned on with mssql-conf (sqlagent.enabled) and a restart of the mssql-server service, which also restarts the Database Engine: do that only in an agreed window. This check reads the service state once; it does not prove that jobs ran or succeeded.
 
+### S49 [MEDIUM] SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin (Security, \(instance\))
+
+| proxy | proxy_id | subsystems | grantee | grantee_type | grantee_sid | credential | credential_identity | note |
+|---|---|---|---|---|---|---|---|---|
+| LabProxyCmd | 1 | CmdExec, PowerShell | lab\_s49\_role | msdb role | 0x0105000000000009040000003EF4B901241196489C07289BC69C66B6 | lab\_s49\_cred | lab\_s49\_identity | Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server |
+| LabProxyCmd | 1 | CmdExec, PowerShell | lab\_s49\_user | login | 0x75F779EE680FD34CBAEBFC81EF112664 | lab\_s49\_cred | lab\_s49\_identity | Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server |
+
+**Fix:** Do not delete or disable the proxy at once: jobs that use it fail when it changes. First list the job steps that use this proxy (msdb.dbo.sysjobsteps.proxy_id, read as a sysadmin) and agree with their owners who really needs to run operating-system steps. Check what the credential identity can reach on the server, the file shares and the network, and cut it down to the least those jobs need. Then, in an agreed window, remove each principal that should not use the proxy (EXEC msdb.dbo.sp_revoke_login_from_proxy @name = N'<grantee>', @proxy_name = N'<proxy>'): jobs owned by a removed login that use this proxy then fail, so move those steps first. A grant to an msdb role (public above all) reaches every member, now and later: prefer a grant to the few named logins that need it. Remove a subsystem the proxy does not need with sp_revoke_proxy_from_subsystem. Never put the credential secret in a ticket or report. This check reads proxy metadata only: it does not read job steps or Agent role membership in msdb, does not test the credential and does not show what the identity may do. Only direct sysadmin membership is excluded: a login that is sysadmin through a Windows group or a nested server role is still listed; confirm it. A grantee shown as '(principal not found)' points to a dropped principal: match it by grantee_sid.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -399,7 +409,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S49: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.

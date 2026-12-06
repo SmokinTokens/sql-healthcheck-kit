@@ -500,8 +500,9 @@ row. It plants no grant to `sa`: SQL Server refuses to grant a proxy to a sysadm
 (members of sysadmin can use any proxy anyway), so the direct-member exclusion is tested
 offline only. The Linux container may not register these
 subsystems, so the seed writes the subsystem rows directly when `sp_grant_proxy_to_subsystem`
-refuses (lab only; it proves the metadata read, not that a step can run). S49 has offline
-tests only so far; the sample report shows it as not run until the lab sample is regenerated.
+refuses (lab only; it proves the metadata read, not that a step can run). The sample
+report shows the lab result: S49 lists the two `LabProxyCmd` grants (the `msdb` role and the
+login), with the Linux note.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

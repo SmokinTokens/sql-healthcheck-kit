@@ -634,7 +634,30 @@
     ]
    },
    "S49": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "LabProxyCmd",
+      "1",
+      "CmdExec, PowerShell",
+      "lab_s49_role",
+      "msdb role",
+      "0x0105000000000009040000003EF4B901241196489C07289BC69C66B6",
+      "lab_s49_cred",
+      "lab_s49_identity",
+      "Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server"
+     ],
+     [
+      "LabProxyCmd",
+      "1",
+      "CmdExec, PowerShell",
+      "lab_s49_user",
+      "login",
+      "0x75F779EE680FD34CBAEBFC81EF112664",
+      "lab_s49_cred",
+      "lab_s49_identity",
+      "Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server"
+     ]
+    ]
    }
   },
   "db": {
