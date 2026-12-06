@@ -104,6 +104,10 @@ KEY_COLS = {
     # so Stopped -> Manual-but-running is changed, not fixed plus new.
     "S47": [],
     "S48": ["database", "file"],
+    # S49: one row per (proxy, grantee), keyed by the numeric proxy_id plus the grantee type and
+    # name (msdb sysproxylogin holds one row per principal); a renamed proxy, another subsystem
+    # set or credential is changed, not fixed plus new.
+    "S49": ["proxy_id", "grantee_type", "grantee"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

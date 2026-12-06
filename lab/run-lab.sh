@@ -54,6 +54,7 @@ as_sa "$HERE/seed-dbstate.sql"
 as_sa "$HERE/seed-public.sql"
 as_sa "$HERE/seed-linked.sql"
 as_sa "$HERE/seed-growth.sql"
+as_sa "$HERE/seed-proxies.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -282,3 +283,17 @@ echo "ok: data/log files outside tempdb (sa, sys.master_files): $(printf '%s' "$
 # the files sa's read predicts: GrowthSmall's 1 MB data, 63 MB data and 1 MB log files, and none
 # of its 64 MB, 10%, 1023 MB, at-max data, at-max log or growth-0 controls.
 python3 "$HERE/assert-growth.py" "$OUT/results.json" "$GROWTH"
+
+# Read, as sa and independent of S49, the proxy_id of the planted LabProxyCmd proxy.
+PROXYID=$(echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(proxy_id AS varchar(11)) FROM msdb.dbo.sysproxies WHERE name = N'LabProxyCmd'), 'NULL');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || PROXYID=""
+case "$PROXYID" in ''|*[!0-9]*) echo "FAIL: could not read the LabProxyCmd proxy_id as sa"; exit 1;; esac
+echo "ok: LabProxyCmd proxy_id (sa, msdb.dbo.sysproxies) = $PROXYID"
+
+# Proof 23: the reader login ran S49 (Agent proxies for OS subsystems granted to non-sysadmins)
+# with only its column-level msdb grants: exactly LabProxyCmd's grants to lab_s49_user (login)
+# and lab_s49_role (msdb role) are listed, with the Linux note; its sysadmin and sa grants,
+# LabProxyNoGrant, the disabled LabProxyOff and the Snapshot-only LabProxySnap are not.
+# seed-proxies.sql already proved as sa that no other proxy, subsystem or grantee row exists.
+python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYID"
