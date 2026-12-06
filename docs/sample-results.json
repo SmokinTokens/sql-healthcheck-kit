@@ -723,6 +723,19 @@
       "off: a backup that does not say WITH CHECKSUM may skip page-checksum verification (compressed backups use CHECKSUM by default; trace flag 3023 is not checked)"
      ]
     ]
+   },
+   "S56": {
+    "rows": [
+     [
+      "max worker threads",
+      "512",
+      "512",
+      "0",
+      "low",
+      "none",
+      "fixed worker thread limit; the default 0 lets SQL Server size it at startup"
+     ]
+    ]
    }
   },
   "db": {
