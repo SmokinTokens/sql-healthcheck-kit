@@ -157,9 +157,12 @@ class S62CheckTests(unittest.TestCase):
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
         self.assertNotIn("\n", text)
-        for phrase in ("may be deliberate", "Service Broker", "stale statistics", "with its owner"):
+        # Review r1: true for every row type, including ON (no effect) and the unknown sentinel,
+        # so it describes the settings, never "is on".
+        for phrase in ("Service Broker", "async statistics settings", "can affect",
+                       "no effect while AUTO_UPDATE_STATISTICS is OFF", "with its owner"):
             self.assertIn(phrase, text)
-        for bad in ("will", "always", "must"):
+        for bad in ("will", "always", "must", " is on "):
             self.assertNotIn(bad, text)
 
     def test_fix_is_conservative_and_ordered(self):
