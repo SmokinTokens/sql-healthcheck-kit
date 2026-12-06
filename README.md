@@ -584,7 +584,8 @@ it does not list the objects or chains that use them. Lab proof 26 (`lab/seed-xd
 reads the option and every database's chaining setting as sa and checks that the reader's S52
 rows are exactly what the rule predicts, every column compared: `ChainOn` listed, `ChainOff`,
 master, tempdb and msdb not. The server-option and not-judged branches have offline tests
-only. S52 has offline tests only so far; the sample report shows it as not run.
+only. The sample report shows the lab result: S52
+lists `ChainOn` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

@@ -191,13 +191,14 @@ class S52CheckTests(unittest.TestCase):
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 56)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
-        self.assertIn("S52 has offline tests only so far; the sample report shows it as not run", readme)
+        self.assertIn("The sample report shows the lab result: S52 lists `ChainOn` only.", readme)
 
-    def test_sample_marks_s52_not_run(self):
-        # Flip to the real lab result once lab proof 26 runs and the sample is regenerated.
+    def test_sample_has_real_s52_result(self):
+        # Lab run 2026-12-05: only ChainOn listed; ChainOff, system databases and the server option not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s52 = json.load(f)["results"]["server"]["S52"]
-        self.assertEqual(s52, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s52)
+        self.assertEqual([r[0] for r in s52["rows"]], ["ChainOn"])
 
     def test_compare_keeps_server_row_and_database_apart(self):
         def res(s52):
