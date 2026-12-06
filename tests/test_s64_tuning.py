@@ -233,7 +233,7 @@ class S64CheckTests(unittest.TestCase):
         self.assertIn("(which the reader already reads; no new grant)", s64)
         self.assertIn("Lab proof 37 (`lab/seed-tuning.sql`, `lab/assert-tuning.py`)", s64)
         self.assertIn("(default `-1`, 25 times the estimated query cost)", s64)
-        self.assertIn("The sample report shows S64 as not run until the lab has run on this version.", s64)
+        self.assertIn("The sample report shows the lab result: S64 lists `network packet size (B)` and `user connections` only.", s64)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 67)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -243,11 +243,13 @@ class S64CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S64", f.read())
 
-    def test_sample_marks_s64_not_run(self):
-        # Flip to the real lab rows after the Lead lab run (proof 37).
+    def test_sample_has_real_s64_result(self):
+        # Lab run 2026-12-06: packet size 8192 in use; user connections 500 configured, pending a restart.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s64 = json.load(f)["results"]["server"]["S64"]
-        self.assertEqual(s64, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s64)
+        self.assertEqual([r[:4] for r in s64["rows"]], [["network packet size (B)", "8192", "8192", "4096"],
+                                                        ["user connections", "0", "500", "0"]])
 
     def test_compare_keys_on_option(self):
         def res(s64):

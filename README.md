@@ -653,7 +653,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 39% of a 317 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 279 MB, 44% of a 627 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -896,7 +896,7 @@ a time in an agreed window, and plans the restart a static option needs. Lab pro
 column of the reader's rows matches. Query governor cost limit, query wait, min memory per query and
 index create memory stay at their defaults as controls, so their branches and an in-use
 `user connections` cap have offline tests only.
-The sample report shows S64 as not run until the lab has run on this version.
+The sample report shows the lab result: S64 lists `network packet size (B)` and `user connections` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
