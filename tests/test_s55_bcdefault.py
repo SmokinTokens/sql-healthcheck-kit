@@ -158,9 +158,11 @@ class S55CheckTests(unittest.TestCase):
             self.assertNotIn("S55", f.read())
 
     def test_sample_marks_s55(self):
+        # Lab run 2026-12-06: the container default is 0, so S55 lists one row (0 in use, 0 configured).
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s55 = json.load(f)["results"]["server"]["S55"]
-        self.assertEqual(s55, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s55)
+        self.assertEqual([r[:2] for r in s55["rows"]], [["0", "0"]])
 
     def test_compare_singleton(self):
         def res(s55):
