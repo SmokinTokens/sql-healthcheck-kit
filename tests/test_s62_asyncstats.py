@@ -196,8 +196,8 @@ class S62CheckTests(unittest.TestCase):
         self.assertIn("| S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON", readme)
         self.assertIn("Lab proof 35 (`lab/seed-asyncstats.sql`, `lab/assert-asyncstats.py`)", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("S62 has no lab result in the sample report yet (shown as not run).", readme)
-        s62 = readme[readme.index("S62 (low) reads"):readme.index("S62 has no lab result")]
+        self.assertIn("The sample report shows the lab result: S62 lists `AsyncNoEff` and `StatsAsync` only.", readme)
+        s62 = readme[readme.index("S62 (low) reads"):readme.index("The sample report shows the lab result: S62")]
         self.assertNotIn("broker", s62.lower())
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 65)
@@ -208,11 +208,12 @@ class S62CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S62", f.read())
 
-    def test_sample_marks_s62_not_run(self):
-        # Flip to test_sample_has_real_s62_result after the Lead lab run.
+    def test_sample_has_real_s62_result(self):
+        # Lab run 2026-12-06: the two seeded async-statistics databases listed; the control is not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s62 = json.load(f)["results"]["server"]["S62"]
-        self.assertEqual(s62, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s62)
+        self.assertEqual([r[:2] for r in s62["rows"]], [["AsyncNoEff", "ON (no effect)"], ["StatsAsync", "ON"]])
 
     def test_compare_keys_on_database(self):
         def res(s62):
