@@ -696,6 +696,9 @@
       "DB_CHAINING on: can be the source or target of an ownership chain with other databases that have it on (master, tempdb and msdb do by design)"
      ]
     ]
+   },
+   "S53": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
