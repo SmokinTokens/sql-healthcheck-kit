@@ -1548,6 +1548,51 @@ ORDER BY 1, 2""",
                "now but can as soon as it is turned on. This check reads sys.configurations, sys.databases and "
                "sys.master_files only; it does not list contained users or prove that anyone uses them.",
     },
+    {
+        # Default trace turned off: sys.configurations 'default trace enabled' (an advanced
+        # option, default 1) is 0 in use, or the configured value differs from the value in use
+        # (waits for RECONFIGURE). Singleton: at most one row. Reads sys.configurations only
+        # (sys.traces needs ALTER TRACE, so whether the trace is really running, its files and
+        # any Extended Events replacement are not read). Fail closed: no sys.configurations row
+        # for the option gives an 'unknown' row, stored as a check error (not judged).
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/default-trace-enabled-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-configurations-transact-sql
+        "id": "S51", "title": "Default trace turned off, or waiting for RECONFIGURE",
+        "area": "Configuration",
+        "sql": """SELECT CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
+ CASE WHEN c.in_use = 0 AND c.cfg = 0
+   THEN 'off: the default trace is not recording; the built-in default is 1 (on)'
+  WHEN c.in_use = 0 THEN 'off now; configured on, takes effect at RECONFIGURE'
+  ELSE 'on now; configured off, the default trace stops at the next RECONFIGURE' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'default trace enabled') c
+WHERE c.in_use = 0 OR c.cfg <> c.in_use
+UNION ALL
+SELECT 'unknown', 'unknown', 'unknown: no default trace enabled value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'default trace enabled')""",
+        "cols": ["dt_in_use", "dt_configured", "note"],
+        # dt_in_use is '0' or '1' on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "dt_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the default trace enabled setting in "
+                              "sys.configurations"},
+        "severity": "low",
+        "fix": "Ask the instance owner why the default trace is off before changing it: it may have been "
+               "turned off on purpose. Microsoft marks the default trace as deprecated and recommends "
+               "Extended Events instead, so if an Extended Events session already records what your team "
+               "needs (configuration changes, object creates and drops, file growth, and similar events), "
+               "leaving it off can be a valid decision; write that down. If nothing replaces it, agree with "
+               "the owner to turn it back on: record the current values of 'default trace enabled' and "
+               "'show advanced options' so they can be set back, then, in an agreed change window, run "
+               "sp_configure 'show advanced options', 1; RECONFIGURE; sp_configure 'default trace enabled', "
+               "1; RECONFIGURE; and set 'show advanced options' back to its recorded value. Microsoft says "
+               "the change takes effect at once, without a restart; the default trace writes small "
+               "rollover files (log.trc) to the instance's LOG folder, so check that folder has free space. "
+               "A configured value that differs from the value in use waits for RECONFIGURE; if it is "
+               "configured off, find out who changed it before the next RECONFIGURE stops the trace. This "
+               "check reads sys.configurations only: it does not read sys.traces, so it does not prove the "
+               "trace is running when the option is on, and it does not read the trace files or look for "
+               "an Extended Events replacement.",
+    },
 ]
 
 DB_CHECKS = [

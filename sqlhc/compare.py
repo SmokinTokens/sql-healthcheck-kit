@@ -113,6 +113,9 @@ KEY_COLS = {
     # one per contained database. containment is in the key so a database that happens to be
     # named '(server option)' cannot match the server row; option values and note are details.
     "S50": ["name", "containment"],
+    # S51: at most one row (the default trace option); values and note are details, so off ->
+    # pending-on is changed, not fixed plus new.
+    "S51": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

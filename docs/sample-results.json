@@ -676,6 +676,15 @@
       "contained users with passwords can connect to this database without a server login"
      ]
     ]
+   },
+   "S51": {
+    "rows": [
+     [
+      "0",
+      "0",
+      "off: the default trace is not recording; the built-in default is 1 (on)"
+     ]
+    ]
    }
   },
   "db": {
