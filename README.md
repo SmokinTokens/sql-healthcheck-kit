@@ -96,6 +96,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S55 | `backup checksum default` off in use, or configured differently and waiting for `RECONFIGURE` | low |
 | S57 | More surface-area options on, or configured on: `external scripts enabled` (medium concern), `Database Mail XPs`, `remote access` (on by default; deprecated) and `polybase enabled` (low concern); S34's options are not repeated | low |
 | S58 | Server default `fill factor (%)` below 100 in use or configured (0 and 100 both mean full pages), with any change waiting for a service restart | low |
+| S59 | User databases with `DELAYED_DURABILITY` FORCED (medium concern) or ALLOWED, or target recovery time 0 (legacy automatic checkpoints) (low concern) | medium |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -755,6 +756,38 @@ restart. The assert reads the option as sa and checks that every column of the r
 The below-100-in-use branches need a restart and have offline tests only. The sample report shows
 the lab result: S58 lists one row (0 in use, 90 configured, waiting for a restart).
 
+S59 (medium) reads `delayed_durability` and `target_recovery_time_in_seconds` in
+[`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+(which the reader already reads; no new grant) for each ONLINE user database (`database_id` above 4,
+database snapshots skipped). It returns one row per database and setting: `DELAYED_DURABILITY = FORCED`
+(concern medium), `ALLOWED` (concern low; only transactions that ask for it are delayed durable) and
+target recovery time `0` (concern low). The default `DISABLED` and any target above 0 are not listed.
+[Control transaction durability](https://learn.microsoft.com/sql/relational-databases/logs/control-transaction-durability)
+says delayed durable commits that are not yet written to disk are lost on a crash and on a planned
+shutdown or restart (cross-database and distributed transactions and writes to change-tracked
+tables stay fully durable even under `FORCED`), that availability group and mirroring secondaries get no durability guarantee for
+them, and that log backups and log shipping carry only transactions already written to disk.
+[Database checkpoints](https://learn.microsoft.com/sql/relational-databases/logs/database-checkpoints-sql-server)
+says indirect checkpoints are the default for databases created on SQL Server 2016 and later
+([60 seconds](https://learn.microsoft.com/sql/relational-databases/logs/change-the-target-recovery-time-of-a-database-sql-server));
+target `0` means automatic checkpoints paced by the server `recovery interval` option, which databases
+from older versions keep. Both may be deliberate, so the wording is conditional. The Fix asks the owner
+first, records the current value, tests with the owner, and only then changes it in an agreed window;
+it says full durability can slow a write-heavy workload, that `ALLOWED` code must be found first, that
+a scheduled `sys.sp_flush_log` hardens only the commits made before each call if the owner keeps
+delayed durability, and that Microsoft
+warns indirect checkpoints can add write load. Databases that are not ONLINE are not judged (S41 lists
+them). An ONLINE user database with a NULL or undocumented value (for example closed by `AUTO_CLOSE`),
+or databases with files in `sys.master_files` but no `sys.databases` row the reader can see, give an
+`unknown` row, stored as a check error (not judged), never a pass. S59 does not read which transactions
+use delayed durability, the `recovery interval` option or actual recovery times. Lab proof 33
+(`lab/seed-durability.sql`, `lab/assert-durability.py`) plants DurForced (FORCED), DurAllowed (ALLOWED),
+LegacyCkpt (target `0`) and the DurControl control (defaults) in the throwaway container, with no
+server option change and no `RECONFIGURE`. The assert reads every database's settings as sa and checks
+that every column of the reader's rows matches; the not-judged branches have offline tests only.
+The sample report shows the lab result: S59 lists `DurAllowed`,
+`DurForced` and `LegacyCkpt` only.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1099,7 +1132,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 62 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 63 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
