@@ -376,11 +376,13 @@ class S49TextTests(unittest.TestCase):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 
-    def test_sample_marks_s49_not_run(self):
+    def test_sample_has_real_s49_result(self):
+        # Lab run 2026-12-05: LabProxyCmd's two grants (msdb role, login) listed; controls not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
-            sample = json.load(f)
-        self.assertEqual(sample["results"]["server"]["S49"],
-                         {"error": "not run: check added after this sample was generated"})
+            s49 = json.load(f)["results"]["server"]["S49"]
+        self.assertNotIn("error", s49)
+        self.assertEqual(sorted((r[0], r[3]) for r in s49["rows"]),
+                         [("LabProxyCmd", "lab_s49_role"), ("LabProxyCmd", "lab_s49_user")])
 
     def test_seed_does_not_widen_reader(self):
         with open(os.path.join(ROOT, "lab", "seed-proxies.sql"), encoding="utf-8") as f:
