@@ -102,8 +102,10 @@ class S51CheckTests(unittest.TestCase):
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
         self.assertNotIn("\n", text)
-        for phrase in ("off or set to stop", "unless another trace or session records it"):
+        for phrase in ("off or has a change waiting for RECONFIGURE", "may be absent now or later"):
             self.assertIn(phrase, text)
+        for bad in ("is missing", "is not recording"):
+            self.assertNotIn(bad, text)
 
     def test_fix_is_conservative_and_ordered(self):
         fix = re.sub(r"\s+", " ", S51["fix"])

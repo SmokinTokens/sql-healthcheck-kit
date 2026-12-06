@@ -101,6 +101,15 @@ class AssertDtraceTests(unittest.TestCase):
         for raw in ("", "[]", '{"results": []}', '{"results": {"server": []}}', '{"results": {"server": {}}}',
                     '{"results": {"server": {"S51": NaN}}}', '{"results": {"server": {"S51": {"rows": [["0", Infinity, "x"]]}}}}'):
             self.assertEqual(run_on(None, raw=raw)[0], 1, raw)
+        # Overflowing numbers decode to +/-inf without parse_constant: must still fail cleanly.
+        good = json.dumps({"results": {"server": {"S51": {"rows": ROWS}}, "db": {}}})
+        for num in ("1e999", "-1e999"):
+            raw = '{"secs": ' + num + ', ' + good[1:]
+            rc, out = run_on(None, raw=raw)
+            self.assertEqual(rc, 1, num)
+            self.assertEqual(out.strip().splitlines(), ["FAIL: cannot read results JSON"], num)
+        # A finite float elsewhere is still fine.
+        self.assertEqual(run_on(None, raw='{"secs": 1.5, ' + good[1:])[0], 0)
         r = subprocess.run([sys.executable, "-I", ASSERT, "x"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
 
