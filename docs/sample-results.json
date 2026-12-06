@@ -832,7 +832,22 @@
     ]
    },
    "S63": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "NoAutoCreate",
+      "auto create statistics",
+      "OFF",
+      "medium",
+      "OFF: the optimizer does not create the single-column statistics it would use at compile time, so estimates and query plans can be poor; the default is ON"
+     ],
+     [
+      "RecTrig",
+      "recursive triggers",
+      "ON",
+      "low",
+      "ON: an AFTER trigger can fire itself again through its own changes while the server nested triggers option allows nesting (up to 32 levels); the default is OFF; may be deliberate"
+     ]
+    ]
    }
   },
   "db": {

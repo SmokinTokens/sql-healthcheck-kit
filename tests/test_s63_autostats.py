@@ -199,7 +199,7 @@ class S63CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 36 (`lab/seed-autostats.sql`, `lab/assert-autostats.py`)", readme)
         s63 = readme[readme.index("S63 (medium) reads"):readme.index("S22 and S23 look for corruption")]
         self.assertIn("(which the reader already reads; no new grant)", s63)
-        self.assertIn("The sample report shows S63 as not run until the lab has run on this version.", s63)
+        self.assertIn("The sample report shows the lab result: S63 lists `NoAutoCreate` and `RecTrig` only.", s63)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 66)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -209,11 +209,13 @@ class S63CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S63", f.read())
 
-    def test_sample_marks_s63_not_run(self):
-        # Flip to the real lab rows after the Lead lab run (proof 36).
+    def test_sample_has_real_s63_result(self):
+        # Lab run 2026-12-06: the two seeded databases listed; AcsControl and system databases not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s63 = json.load(f)["results"]["server"]["S63"]
-        self.assertEqual(s63, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s63)
+        self.assertEqual([r[:3] for r in s63["rows"]], [["NoAutoCreate", "auto create statistics", "OFF"],
+                                                        ["RecTrig", "recursive triggers", "ON"]])
 
     def test_compare_keys_on_database_and_setting(self):
         def res(s63):
