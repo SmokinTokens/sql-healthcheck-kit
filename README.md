@@ -816,7 +816,8 @@ ParamForced (`FORCED`), SnapAllow (`ALLOW_SNAPSHOT_ISOLATION` ON), RcsiOn (`READ
 ON) and the VerControl control (defaults) in the throwaway container, with no server option change
 and no `RECONFIGURE`. The assert reads every database's settings as sa and checks that every column of
 the reader's rows matches; the PENDING states and not-judged branches have offline tests only.
-The sample report does not have a lab result for S60 yet (it shows S60 as not run).
+The sample report shows the lab result: S60 lists `ParamForced`,
+`RcsiOn` and `SnapAllow` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

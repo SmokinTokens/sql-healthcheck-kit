@@ -216,7 +216,7 @@ class S60CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 34 (`lab/seed-versioning.sql`, `lab/assert-versioning.py`)", readme)
         self.assertIn("sql-server-transaction-locking-and-row-versioning-guide", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("The sample report does not have a lab result for S60 yet", readme)
+        self.assertIn("The sample report shows the lab result: S60 lists `ParamForced`, `RcsiOn` and `SnapAllow` only.", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 64)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -226,11 +226,14 @@ class S60CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S60", f.read())
 
-    def test_sample_marks_s60_not_run(self):
-        # Until the Lead lab run, the sample holds the not-run placeholder.
+    def test_sample_has_real_s60_result(self):
+        # Lab run 2026-12-06: the three seeded databases listed; VerControl and system databases not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s60 = json.load(f)["results"]["server"]["S60"]
-        self.assertEqual(s60, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s60)
+        self.assertEqual([r[:3] for r in s60["rows"]], [["ParamForced", "parameterization", "FORCED"],
+                                                        ["RcsiOn", "read committed snapshot", "ON"],
+                                                        ["SnapAllow", "allow snapshot isolation", "ON"]])
 
     def test_compare_keys_on_database_and_setting(self):
         def res(s60):

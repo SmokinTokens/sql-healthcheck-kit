@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 22 medium, 17 low** findings.
+**4 high, 22 medium, 18 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -63,6 +63,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S55 Backup checksum default off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
 - **LOW** S57 More surface-area options on (external scripts, Database Mail, remote access, PolyBase) - \(instance\): 2 item(s)
 - **LOW** S58 Server default fill factor below 100, or a change waiting for a restart - \(instance\): 1 item(s)
+- **LOW** S60 Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases - \(instance\): 3 item(s)
 
 ## Findings
 
@@ -454,6 +455,16 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Ask the server owner why the server default was set before changing it: some teams set a lower default on purpose to leave room for inserts and reduce page splits. Per-index FILLFACTOR (CREATE INDEX or ALTER INDEX ... REBUILD WITH (FILLFACTOR = n)) is the usual tool, because it leaves free space only where an index needs it. Microsoft calls this an advanced option to be changed only by an experienced database professional. The server default applies when an index is created without its own FILLFACTOR; a rebuild that does not name FILLFACTOR keeps the index's stored fill factor, so changing the default neither rewrites existing pages nor changes existing indexes. Before a change, read sys.indexes.fill_factor in each database and give an explicit FILLFACTOR to the indexes that need free space. To change it, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure 'fill factor', 100; RECONFIGURE; (advanced option; 0 and 100 are the same). Microsoft says the server must be restarted before the new value takes effect, so plan the restart with the owner. Changing an existing index's fill factor needs an explicit ALTER INDEX ... REBUILD WITH (FILLFACTOR = n): that is separate, owner-approved maintenance that uses log and disk space and can block. The pending column says whether a configured value waits for a restart. This check reads sys.configurations only: it does not read per-index fill factors, page splits or page density.
 
+### S60 [LOW] Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases (Performance, \(instance\))
+
+| database | setting | value | note |
+|---|---|---|---|
+| ParamForced | parameterization | FORCED | FORCED: eligible literals in ad hoc queries become parameters \(Microsoft lists exceptions\), so queries that differ only in values can share one plan that may suit some values badly; may be deliberate |
+| RcsiOn | read committed snapshot | ON | ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block each other less, and changes keep row versions in the version store \(tempdb, or this database when ADR is on\); may be deliberate |
+| SnapAllow | allow snapshot isolation | ON | ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store \(tempdb, or this database when ADR is on\); may be deliberate |
+
+**Fix:** Change nothing until each listed database's owner says whether the setting is intended: all three are often deliberate, and this check only makes them visible. Never turn a listed setting off as routine cleanup. For PARAMETERIZATION FORCED, Microsoft says it can cut compilations for workloads with many similar ad hoc queries, but because eligible literals become parameters the optimizer can choose plans that suit some values badly and is less likely to use indexed views or indexes on computed columns. If the owner suspects bad plans, compare plans and timings for the affected queries first; a TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint can change one query form without changing the database. Changing the database option changes parameterization for eligible statements across the database (Microsoft lists exceptions), and Microsoft says setting it flushes that database's cached plans, so record the current value, test with the owner, and change it only in an agreed window. For ALLOW_SNAPSHOT_ISOLATION and READ_COMMITTED_SNAPSHOT, Microsoft says changes keep row versions in the version store: in tempdb, or in the database itself when accelerated database recovery (ADR) is on. Watch that space: size tempdb (or the database) for it, and look for long-running transactions, which keep old versions from being cleaned up. Turning ALLOW_SNAPSHOT_ISOLATION off makes transactions that ask for SNAPSHOT isolation fail. Turning READ_COMMITTED_SNAPSHOT off makes READ COMMITTED reads take shared locks again, so readers and writers can block each other, and code written for versioned reads may behave differently; Microsoft also says the ALTER DATABASE that changes it must be the only connection in the database. So treat either change as a tested application change with the owner, never a quick fix. A PENDING row is a change still in progress: check it again later before acting. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read which sessions use these isolation levels, plan quality, or version store size.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -494,7 +505,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S60: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
