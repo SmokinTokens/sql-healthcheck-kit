@@ -758,6 +758,9 @@
       "on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it"
      ]
     ]
+   },
+   "S58": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

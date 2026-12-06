@@ -1991,6 +1991,60 @@ ORDER BY 1""",
                "sys.configurations only: it does not read who calls these features, the mail "
                "configuration, linked servers or external data sources.",
     },
+    {
+        # Server default fill factor: the 'fill factor (%)' option sets how full SQL Server fills
+        # each leaf page when an index is created or rebuilt without its own FILLFACTOR. The
+        # default 0 and 100 are the same in all respects (full pages; Microsoft Learn). At most one
+        # row: when the value in use or the configured value is not 0 or 100 (a 0 <-> 100 swap
+        # changes nothing, so it is not listed). The option is static (is_dynamic = 0): Microsoft
+        # says the server must be restarted before a new value takes effect, so the pending column
+        # reads is_dynamic and says what the configured value waits for. Reads sys.configurations
+        # only (the reader already does; no new grant). It does not read per-index fill factors
+        # (sys.indexes.fill_factor), page splits or page density. Fail closed: no sys.configurations
+        # row gives an 'unknown' row, stored as a check error (not judged).
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-fill-factor-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/indexes/specify-fill-factor-for-an-index
+        "id": "S58", "title": "Server default fill factor below 100, or a change waiting for a restart",
+        "area": "Configuration",
+        "sql": """SELECT CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)), '0',
+ CASE WHEN c.cfg = c.in_use THEN 'none'
+  WHEN c.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.in_use IN (0, 100)
+   THEN 'full pages (0 or 100) in use; the configured lower default is not in use yet'
+  WHEN c.cfg IN (0, 100)
+   THEN 'below 100 in use; configured back to full pages (0 or 100), not in use yet'
+  ELSE 'below 100 in use: an index created or rebuilt without its own FILLFACTOR leaves free space on each leaf page, so it can need more pages, reads and memory' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg,
+  CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'fill factor (%)') c
+WHERE c.in_use NOT IN (0, 100) OR c.cfg NOT IN (0, 100)
+UNION ALL
+SELECT 'unknown', 'unknown', '0', 'unknown', 'unknown: no fill factor (%) value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill factor (%)')""",
+        "cols": ["ff_in_use", "ff_configured", "default_value", "pending", "note"],
+        # ff_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "ff_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the fill factor setting in "
+                              "sys.configurations"},
+        "severity": "low",
+        "fix": "Ask the server owner why the server default was set before changing it: some teams set "
+               "a lower default on purpose to leave room for inserts and reduce page splits. Per-index "
+               "FILLFACTOR (CREATE INDEX or ALTER INDEX ... REBUILD WITH (FILLFACTOR = n)) is the usual "
+               "tool, because it leaves free space only where an index needs it. Microsoft calls this an "
+               "advanced option to be changed only by an experienced database professional. The server "
+               "default applies only when an index is created or rebuilt without its own FILLFACTOR; "
+               "changing it does not rewrite existing pages. Before a change, read "
+               "sys.indexes.fill_factor in each database and give an explicit FILLFACTOR to the indexes "
+               "that need free space. To change it, record the current value and value in use first so "
+               "it can be set back, then in an agreed window run sp_configure 'fill factor', 100; "
+               "RECONFIGURE; (advanced option; 0 and 100 are the same). Microsoft says the server must "
+               "be restarted before the new value takes effect, so plan the restart with the owner. "
+               "Rebuilding indexes to reclaim free space is separate, owner-approved maintenance: it "
+               "uses log and disk space and can block. The pending column says whether a configured "
+               "value waits for a restart. This check reads sys.configurations only: it does not read "
+               "per-index fill factors, page splits or page density.",
+    },
 ]
 
 DB_CHECKS = [

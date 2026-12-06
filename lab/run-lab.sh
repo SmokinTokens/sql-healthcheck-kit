@@ -64,6 +64,8 @@ as_sa "$HERE/seed-startup.sql"
 as_sa "$HERE/seed-workers.sql"
 # seed-dbmailxps runs RECONFIGURE too, so it also runs before seed-plancache.
 as_sa "$HERE/seed-dbmailxps.sql"
+# seed-fillfactor runs RECONFIGURE too, so it also runs before seed-plancache.
+as_sa "$HERE/seed-fillfactor.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
@@ -432,3 +434,17 @@ echo "ok: S57 surface-area options (sa, sys.configurations): $(printf '%s' "$SUR
 # sa's read predicts, every column compared: the planted Database Mail XPs row, remote access as
 # the container has it (default 1), and none of the controls left off (external scripts, PolyBase).
 python3 "$HERE/assert-surface2.py" "$OUT/results.json" "$SURFACE2"
+
+# Read, as sa and independent of S58, the fill factor option as
+# 'FF|<value_in_use>|<value>|<is_dynamic>;'. seed-fillfactor.sql configured 90; the option is
+# static and the lab never restarts, so the default 0 stays in use.
+FILLFACTOR=$(echo "SET NOCOUNT ON; SELECT CONCAT('FF|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) + '|' + CAST(CAST(is_dynamic AS int) AS varchar(1)) FROM sys.configurations WHERE name = 'fill factor (%)'), 'NULL|NULL|NULL'), ';');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || FILLFACTOR=""
+case "$FILLFACTOR" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read fill factor as sa"; exit 1;; esac
+echo "ok: fill factor (sa, sys.configurations): $FILLFACTOR"
+
+# Proof 32: the reader login ran S58 (server default fill factor) and listed exactly the rows sa's
+# read predicts, every column compared: the one row with 0 in use and 90 configured, waiting for a
+# service restart (static option).
+python3 "$HERE/assert-fillfactor.py" "$OUT/results.json" "$FILLFACTOR"
