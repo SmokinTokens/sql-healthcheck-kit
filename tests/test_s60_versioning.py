@@ -24,14 +24,15 @@ from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S60 = next(c for c in SERVER_CHECKS if c["id"] == "S60")
 PF, SI, RC = "parameterization", "allow snapshot isolation", "read committed snapshot"
-NOTE_FORCED = ("FORCED: literals in ad hoc queries are replaced by parameters, so queries that differ only "
-               "in values can share one plan that may suit some values badly; may be deliberate")
+NOTE_FORCED = ("FORCED: eligible literals in ad hoc queries become parameters (Microsoft lists exceptions), "
+               "so queries that differ only in values can share one plan that may suit some values badly; "
+               "may be deliberate")
 NOTE_SI_ON = ("ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version "
               "store (tempdb, or this database when ADR is on); may be deliberate")
 NOTE_SI_POFF = ("PENDING_OFF: being turned off; it waits for the transactions that were active when it was "
                 "set to finish")
-NOTE_SI_PON = ("PENDING_ON: being turned on; row versions start once the transactions that were changing "
-               "data when it was set have finished")
+NOTE_SI_PON = ("PENDING_ON: being turned on; it waits for the transactions that were changing data when it "
+               "was set to finish, and SNAPSHOT transactions cannot use this database until it is ON")
 NOTE_RCSI = ("ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block "
              "each other less, and changes keep row versions in the version store (tempdb, or this database "
              "when ADR is on); may be deliberate")
@@ -110,6 +111,14 @@ class S60CheckTests(unittest.TestCase):
                          [["All", SI, "ON", NOTE_SI_ON], ["All", PF, "FORCED", NOTE_FORCED],
                           ["All", RC, "ON", NOTE_RCSI]])
 
+    def test_notes_do_not_overclaim(self):
+        # Review r1: forced parameterization has documented exceptions, and PENDING_ON makes no
+        # claim about when row versions start (Learn pages differ on it).
+        self.assertIn("eligible literals", NOTE_FORCED)
+        self.assertIn("Microsoft lists exceptions", NOTE_FORCED)
+        self.assertNotIn("row versions start", S60["sql"])
+        self.assertIn("SNAPSHOT transactions cannot use this database until it is ON", NOTE_SI_PON)
+
     def test_pending_states(self):
         self.assertEqual(run([db("Off", 5, si=2), db("On", 6, si=3)]),
                          [["Off", SI, "PENDING_OFF", NOTE_SI_POFF], ["On", SI, "PENDING_ON", NOTE_SI_PON]])
@@ -171,6 +180,7 @@ class S60CheckTests(unittest.TestCase):
                  "indexed views or indexes on computed columns",
                  "compare plans and timings",
                  "TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint",
+                 "eligible statements across the database (Microsoft lists exceptions)",
                  "flushes that database's cached plans",
                  "record the current value",
                  "agreed window",
@@ -187,7 +197,7 @@ class S60CheckTests(unittest.TestCase):
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
         for bad in ("RECONFIGURE", "DROP", "KILL", "DBCC FREEPROCCACHE", "ROLLBACK IMMEDIATE",
-                    "restart the service", "SET PARAMETERIZATION SIMPLE;", "= OFF;"):
+                    "restart the service", "SET PARAMETERIZATION SIMPLE;", "= OFF;", "every ad hoc query"):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):

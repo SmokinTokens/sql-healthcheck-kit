@@ -27,15 +27,17 @@ COLS = ["database", "setting", "value", "note"]
 PF = "parameterization"
 SI = "allow snapshot isolation"
 RC = "read committed snapshot"
-NOTE_FORCED = ("FORCED: literals in ad hoc queries are replaced by parameters, so queries that differ only "
-               "in values can share one plan that may suit some values badly; may be deliberate")
+NOTE_FORCED = ("FORCED: eligible literals in ad hoc queries become parameters (Microsoft lists exceptions), "
+               "so queries that differ only in values can share one plan that may suit some values badly; "
+               "may be deliberate")
 NOTE_SI = {
     1: ("ON", "ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version "
               "store (tempdb, or this database when ADR is on); may be deliberate"),
     2: ("PENDING_OFF", "PENDING_OFF: being turned off; it waits for the transactions that were active when "
                        "it was set to finish"),
-    3: ("PENDING_ON", "PENDING_ON: being turned on; row versions start once the transactions that were "
-                      "changing data when it was set have finished"),
+    3: ("PENDING_ON", "PENDING_ON: being turned on; it waits for the transactions that were changing data "
+                      "when it was set to finish, and SNAPSHOT transactions cannot use this database until "
+                      "it is ON"),
 }
 NOTE_RCSI = ("ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block "
              "each other less, and changes keep row versions in the version store (tempdb, or this database "

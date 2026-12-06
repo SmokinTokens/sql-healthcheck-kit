@@ -2161,7 +2161,7 @@ ORDER BY 1, 2""",
         "id": "S60", "title": "Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases",
         "area": "Performance",
         "sql": """SELECT d.name, 'parameterization', 'FORCED',
- 'FORCED: literals in ad hoc queries are replaced by parameters, so queries that differ only in values can share one plan that may suit some values badly; may be deliberate'
+ 'FORCED: eligible literals in ad hoc queries become parameters (Microsoft lists exceptions), so queries that differ only in values can share one plan that may suit some values badly; may be deliberate'
 FROM sys.databases d
 WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
  AND d.is_parameterization_forced = 1
@@ -2171,7 +2171,7 @@ SELECT d.name, 'allow snapshot isolation',
  CASE d.snapshot_isolation_state
   WHEN 1 THEN 'ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate'
   WHEN 2 THEN 'PENDING_OFF: being turned off; it waits for the transactions that were active when it was set to finish'
-  ELSE 'PENDING_ON: being turned on; row versions start once the transactions that were changing data when it was set have finished' END
+  ELSE 'PENDING_ON: being turned on; it waits for the transactions that were changing data when it was set to finish, and SNAPSHOT transactions cannot use this database until it is ON' END
 FROM sys.databases d
 WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
  AND d.snapshot_isolation_state IN (1, 2, 3)
@@ -2208,11 +2208,12 @@ ORDER BY 1, 2""",
         "fix": "Change nothing until each listed database's owner says whether the setting is intended: all three "
                "are often deliberate, and this check only makes them visible. Never turn a listed setting off as "
                "routine cleanup. For PARAMETERIZATION FORCED, Microsoft says it can cut compilations for "
-               "workloads with many similar ad hoc queries, but because literals become parameters the optimizer "
+               "workloads with many similar ad hoc queries, but because eligible literals become parameters the optimizer "
                "can choose plans that suit some values badly and is less likely to use indexed views or indexes on "
                "computed columns. If the owner suspects bad plans, compare plans and timings for the affected "
                "queries first; a TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint can change one query "
-               "form without changing the database. Changing the database option affects every ad hoc query in it, "
+               "form without changing the database. Changing the database option changes parameterization for "
+               "eligible statements across the database (Microsoft lists exceptions), "
                "and Microsoft says setting it flushes that database's cached plans, so record the current value, "
                "test with the owner, and change it only in an agreed window. For ALLOW_SNAPSHOT_ISOLATION and READ_COMMITTED_SNAPSHOT, "
                "Microsoft says changes keep row versions in the version store: in tempdb, or in the database itself "
