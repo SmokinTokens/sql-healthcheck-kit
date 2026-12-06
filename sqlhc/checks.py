@@ -1661,7 +1661,8 @@ ORDER BY 1, 2""",
                "that the owner confirms does not need chaining, run ALTER DATABASE <name> SET DB_CHAINING OFF "
                "in an agreed window after testing; keep it on only for trusted, related databases whose owners "
                "and object creators you trust. Leave master, tempdb and msdb as they are: chaining is on there "
-               "by design. Changing either setting needs sysadmin; neither needs a restart. A configured value "
+               "by design. Microsoft says the server option needs a sysadmin member and DB_CHAINING needs "
+               "ALTER ANY DATABASE permission; neither needs a restart. A configured value "
                "that differs from the value in use waits for RECONFIGURE; find out who changed it first. This "
                "check reads sys.configurations, sys.databases and sys.master_files only: it does not list the "
                "objects or chains that use the setting or prove that anyone uses it.",
