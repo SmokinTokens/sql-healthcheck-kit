@@ -74,6 +74,10 @@ as_sa "$HERE/seed-fillfactor.sql"
 as_sa "$HERE/seed-tuning.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
+# seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
+# tr_MScdc_db_ddl_event, which would trip seed-triggers' fresh-container guard (Msg 50080).
+# seed-cdc then checks that the server holds exactly the three lab triggers plus that one.
+as_sa "$HERE/seed-cdc.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
 
@@ -106,6 +110,21 @@ python3 -m sqlhc --server localhost --user hc_reader --trust-cert \
 python3 "$HERE/assert-audits.py" "$OUT-no-audits/results.json" baseline
 as_sa "$HERE/seed-audits.sql"
 
+# S61 / proof 38: read, as sa and independent of S61, every database's change data capture and
+# replication flags as
+# 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_cdc_enabled>|<is_published>|<is_merge_published>|<is_distributor>|<log_reuse_wait_desc>;'
+# (a NULL number read as -1, a NULL log_reuse_wait_desc as -). log_reuse_wait_desc is recorded at each
+# checkpoint and can change on its own, so sa reads it just before (CDCFLAGS_PRE) and just after
+# (CDCFLAGS) the reader's run, and assert-cdc.py refuses to judge (exit 4) if the two reads differ.
+cdc_read() {
+  local v
+  v=$(echo "SET NOCOUNT ON; SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(COALESCE(CAST(state AS int), -1) AS varchar(11)), '|', CASE WHEN source_database_id IS NULL THEN '0' ELSE '1' END, '|', CAST(COALESCE(CAST(is_cdc_enabled AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_published AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_merge_published AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_distributor AS int), -1) AS varchar(11)), '|', COALESCE(log_reuse_wait_desc COLLATE DATABASE_DEFAULT, '-'), ';') FROM sys.databases ORDER BY database_id;" |
+    SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+    $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || v=""
+  case "$v" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read change data capture and replication flags as sa" >&2; return 1;; esac
+  printf '%s' "$v"
+}
+CDCFLAGS_PRE=$(cdc_read) || exit 1
 python3 -m sqlhc --server localhost --user hc_reader --trust-cert \
   --sqlcmd "$SQLCMD" --docker "$NAME" --docker-cmd "$DOCKER" --out "$OUT"
 
@@ -275,17 +294,22 @@ trig_sa() {
 }
 LOGONSA=$(trig_sa lab_logon_allow) || LOGONSA=""
 DDLSA=$(trig_sa lab_ddl_createdb) || DDLSA=""
+CDCTRIGSA=$(trig_sa tr_MScdc_db_ddl_event) || CDCTRIGSA=""
 case "$LOGONSA" in ''|NULL|*[!0-9:\ \|-]*) echo "FAIL: could not read lab_logon_allow as sa"; exit 1;; esac
 case "$DDLSA" in ''|NULL|*[!0-9:\ \|-]*) echo "FAIL: could not read lab_ddl_createdb as sa"; exit 1;; esac
+case "$CDCTRIGSA" in ''|NULL|*[!0-9:\ \|-]*) echo "FAIL: could not read tr_MScdc_db_ddl_event as sa"; exit 1;; esac
 echo "ok: lab_logon_allow (sa, sys.server_triggers) = $LOGONSA"
 echo "ok: lab_ddl_createdb (sa, sys.server_triggers) = $DDLSA"
+echo "ok: tr_MScdc_db_ddl_event (sa, sys.server_triggers) = $CDCTRIGSA"
 
 # Proof 21: the reader login ran S44 (enabled logon triggers) and S45 (enabled server DDL
-# triggers): S44 lists exactly lab_logon_allow, S45 exactly lab_ddl_createdb, and the disabled
-# lab_logon_disabled is listed by neither. Every sa and hc_reader login after seed-triggers.sql
-# also passed through the enabled no-op logon trigger. seed-triggers.sql already proved as sa
-# that no other server trigger exists.
-python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA"
+# triggers): S44 lists exactly lab_logon_allow; S45 exactly lab_ddl_createdb and the Microsoft
+# trigger tr_MScdc_db_ddl_event that seed-cdc.sql's sys.sp_cdc_enable_db created (ALTER_DATABASE,
+# DROP_DATABASE); the disabled lab_logon_disabled is listed by neither. Every sa and hc_reader
+# login after seed-triggers.sql also passed through the enabled no-op logon trigger.
+# seed-triggers.sql proved as sa that no other server trigger existed before it, and seed-cdc.sql
+# that CDC added only tr_MScdc_db_ddl_event.
+python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA" "$CDCTRIGSA"
 
 # Read, as sa and independent of S48, every data and log file outside tempdb as
 # '<db>|<file>|<type>|<size pages>|<max_size>|<growth>|<is_percent_growth>;'.
@@ -536,3 +560,13 @@ echo "ok: S64 tuning options (sa, sys.configurations): $(printf '%s' "$TUNING" |
 # none of the controls left at their defaults (query governor, query wait, min memory per query,
 # index create memory).
 python3 "$HERE/assert-tuning.py" "$OUT/results.json" "$TUNING"
+
+# seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
+CDCFLAGS=$(cdc_read) || exit 1
+echo "ok: change data capture and replication flags (sa, sys.databases, before and after the reader's run): $(printf '%s' "$CDCFLAGS" | tr -cd ';' | wc -c) database(s)"
+
+# Proof 38: the reader login ran S61 (change data capture and replication markers) and listed
+# exactly the rows sa's read predicts, every column compared: CdcOn (change data capture, with its
+# log_reuse_wait); not the CdcControl control or the system databases. Exit 4 = sa's two reads
+# differ (a checkpoint moved log_reuse_wait_desc): inconclusive, not evidence; rerun the lab.
+python3 "$HERE/assert-cdc.py" "$OUT/results.json" "$CDCFLAGS_PRE" "$CDCFLAGS"

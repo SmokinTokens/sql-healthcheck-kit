@@ -25,11 +25,15 @@ import test_s44_triggers as s44  # noqa: E402
 D1, D2 = "2026-12-05 12:00:01", "2026-12-05 12:00:02"
 LOGON_SA = f"501|{D1}|{D1}"
 DDL_SA = f"502|{D2}|{D2}"
+CDC_SA = f"505|{D2}|{D2}"
 P44 = ["lab_logon_allow", "501", "SQL_TRIGGER", D1, D1, s44.NOTE]
 P45 = ["lab_ddl_createdb", "502", "SQL_TRIGGER", "1", D2, D2]
+# seed-cdc.sql (after seed-triggers) adds the Microsoft CDC trigger: S45 lists it as context.
+PCDC = ["tr_MScdc_db_ddl_event", "505", "SQL_TRIGGER", "2", D2, D2]
+R45 = [P45, PCDC]
 
 
-def run_on(c44, c45, logon=LOGON_SA, ddl=DDL_SA, raw=None):
+def run_on(c44, c45, logon=LOGON_SA, ddl=DDL_SA, raw=None, cdc=CDC_SA):
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "results.json")
         with open(p, "w", encoding="utf-8") as f:
@@ -44,7 +48,7 @@ def run_on(c44, c45, logon=LOGON_SA, ddl=DDL_SA, raw=None):
                 json.dump({"results": {"server": server, "db": {}}}, f)
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = at.main(p, logon, ddl)
+            rc = at.main(p, logon, ddl, cdc)
     return rc, buf.getvalue()
 
 
@@ -52,11 +56,14 @@ class AssertTriggersTests(unittest.TestCase):
     def test_planted_rows_match_the_real_queries(self):
         trig = [(501, "lab_logon_allow", "SQL_TRIGGER", 0, D1, D1),
                 (502, "lab_ddl_createdb", "SQL_TRIGGER", 0, D2, D2),
-                (503, "lab_logon_disabled", "SQL_TRIGGER", 1, D1, D1)]
-        ev = [(501, "LOGON"), (502, "CREATE_DATABASE"), (503, "LOGON")]
+                (503, "lab_logon_disabled", "SQL_TRIGGER", 1, D1, D1),
+                (505, "tr_MScdc_db_ddl_event", "SQL_TRIGGER", 0, D2, D2)]
+        ev = [(501, "LOGON"), (502, "CREATE_DATABASE"), (503, "LOGON"),
+              (505, "ALTER_DATABASE"), (505, "DROP_DATABASE")]
         r44, r45 = s44.run(s44.S44, trig, ev), s44.run(s44.S45, trig, ev)
         self.assertEqual(r44, [P44])
-        self.assertEqual(r45, [P45])
+        self.assertEqual(r45, R45)
+        self.assertEqual(at.cdc_s45(("505", D2, D2)), PCDC)
         self.assertEqual(at.NOTE, s44.NOTE)
         self.assertEqual(at.S44_COLS, s44.S44["cols"])
         self.assertEqual(at.S45_COLS, s44.S45["cols"])
@@ -66,11 +73,14 @@ class AssertTriggersTests(unittest.TestCase):
         self.assertIn("offline only", out)
 
     def test_each_column_corrupted_fails(self):
-        for cid, planted, cols in (("S44", P44, at.S44_COLS), ("S45", P45, at.S45_COLS)):
+        for cid, planted, cols, pos in (("S44", P44, at.S44_COLS, 0), ("S45", P45, at.S45_COLS, 0),
+                                        ("S45", PCDC, at.S45_COLS, 1)):
             for i, col in enumerate(cols):
                 row = list(planted)
                 row[i] = row[i] + "x"
-                args = ({"rows": [row]}, {"rows": [P45]}) if cid == "S44" else ({"rows": [P44]}, {"rows": [row]})
+                rows45 = list(R45)
+                rows45[pos] = row
+                args = ({"rows": [row]}, {"rows": R45}) if cid == "S44" else ({"rows": [P44]}, {"rows": rows45})
                 rc, out = run_on(*args)
                 self.assertEqual(rc, 1, (cid, col))
                 self.assertIn(cid, out)
@@ -90,36 +100,43 @@ class AssertTriggersTests(unittest.TestCase):
             "rows missing": {},
         }
         for name, check in bad44.items():
-            rc, out = run_on(check, {"rows": [P45]})
+            rc, out = run_on(check, {"rows": R45})
             self.assertEqual(rc, 1, name)
             self.assertTrue(out.startswith("FAIL: S44"), (name, out))
         for name, check in {"no rows": {"rows": []}, "errored": {"error": "x"},
-                            "logon in S45": {"rows": [P45, P44[:4] + ["1", D1]]}}.items():
+                            "lab trigger only (CDC trigger missing)": {"rows": [P45]},
+                            "CDC trigger only": {"rows": [PCDC]},
+                            "wrong order": {"rows": [PCDC, P45]},
+                            "CDC trigger twice": {"rows": [P45, PCDC, PCDC]},
+                            "logon in S45": {"rows": R45 + [P44[:4] + ["1", D1]]}}.items():
             rc, out = run_on({"rows": [P44]}, check)
             self.assertEqual(rc, 1, name)
             self.assertTrue(out.startswith("FAIL: S45"), (name, out))
-        self.assertEqual(run_on(None, {"rows": [P45]})[0], 1)
+        self.assertEqual(run_on(None, {"rows": R45})[0], 1)
         self.assertEqual(run_on({"rows": [P44]}, None)[0], 1)
 
     def test_bad_sa_values(self):
         for bad in ("", "NULL", "0|" + D1 + "|" + D1, "01|" + D1 + "|" + D1, "501|" + D1,
                     "501|" + D1 + "|" + D1 + "|", "\u00b3|" + D1 + "|" + D1, "501|2026-12-05T12:00:01|" + D1,
                     "9999999999|" + D1 + "|" + D1, "9" * 5000):
-            for logon, ddl in ((bad, DDL_SA), (LOGON_SA, bad)):
-                rc, out = run_on({"rows": [P44]}, {"rows": [P45]}, logon=logon, ddl=ddl)
+            for logon, ddl, cdc in ((bad, DDL_SA, CDC_SA), (LOGON_SA, bad, CDC_SA), (LOGON_SA, DDL_SA, bad)):
+                rc, out = run_on({"rows": [P44]}, {"rows": R45}, logon=logon, ddl=ddl, cdc=cdc)
                 self.assertEqual(rc, 1, repr(bad[:20]))
                 self.assertTrue(out.startswith("FAIL: LOGON_SA"), repr(bad[:20]))
-        rc, out = run_on({"rows": [P44]}, {"rows": [P45]}, ddl=f"501|{D2}|{D2}")
-        self.assertEqual(rc, 1)
-        self.assertIn("same object_id", out)
-        self.assertEqual(run_on({"rows": [P44]}, {"rows": [P45]}, logon=f"504|{D1}|{D1}")[0], 1)
+        for kw in ({"ddl": f"501|{D2}|{D2}"}, {"cdc": f"501|{D2}|{D2}"}, {"cdc": DDL_SA}):
+            rc, out = run_on({"rows": [P44]}, {"rows": R45}, **kw)
+            self.assertEqual(rc, 1, kw)
+            self.assertIn("same object_id", out)
+        self.assertEqual(run_on({"rows": [P44]}, {"rows": R45}, logon=f"504|{D1}|{D1}")[0], 1)
+        self.assertEqual(run_on({"rows": [P44]}, {"rows": R45}, cdc=f"506|{D2}|{D2}")[0], 1)
+        self.assertEqual(run_on({"rows": [P44]}, {"rows": R45})[0], 0)
 
     def test_invalid_input(self):
         for raw in ("", "[]", '{"results": []}', '{"results": {"server": []}}', '{"results": {"server": {}}}',
                     '{"results": {"server": {"S44": NaN}}}', '{"results": {"server": {"S44": []}}}',
                     '{"results": {"server": {"S44": {"rows": [["a", Infinity]]}}}}'):
             self.assertEqual(run_on(None, None, raw=raw)[0], 1, raw)
-        for argv in ([], ["x.json"], ["x.json", LOGON_SA]):
+        for argv in ([], ["x.json"], ["x.json", LOGON_SA], ["x.json", LOGON_SA, DDL_SA]):
             r = subprocess.run([sys.executable, "-I", ASSERT] + argv, capture_output=True, text=True)
             self.assertEqual(r.returncode, 1)
 
@@ -135,21 +152,31 @@ class SeedAndWiringTests(unittest.TestCase):
         sh = self.sh
         seed = sh.index('as_sa "$HERE/seed-triggers.sql"')
         # After every seed that creates a database (the DDL trigger fires on CREATE_DATABASE),
-        # before the reader is created and before the reader's run.
+        # before the reader is created and before the reader's run. seed-cdc is the one exception:
+        # sys.sp_cdc_enable_db creates the server trigger tr_MScdc_db_ddl_event, which would trip
+        # this seed's fresh-container guard (Msg 50080), so seed-cdc runs right after it.
         for other in re.findall(r'as_sa "\$HERE/(seed-[a-z]+\.sql)"', sh):
-            if other not in ("seed-triggers.sql", "seed-audits.sql"):
+            if other not in ("seed-triggers.sql", "seed-audits.sql", "seed-cdc.sql"):
                 self.assertLess(sh.index(f'as_sa "$HERE/{other}"'), seed, other)
+        cdc = sh.index('as_sa "$HERE/seed-cdc.sql"')
+        self.assertLess(seed, cdc)
+        self.assertLess(cdc, sh.index('as_sa "$ROOT/sql/grant-reader.sql"'))
+        self.assertNotIn("as_sa", sh[seed + 1:cdc].replace('as_sa "$HERE/seed-triggers.sql"', ""))
         self.assertLess(seed, sh.index('as_sa "$ROOT/sql/grant-reader.sql"'))
         reader_run = sh.index("python3 -m sqlhc --server localhost --user hc_reader")
         self.assertLess(seed, reader_run)
         self.assertLess(reader_run, sh.index("LOGONSA=$(trig_sa lab_logon_allow)"))
-        self.assertLess(sh.index("DDLSA=$(trig_sa lab_ddl_createdb)"),
-                        sh.index('python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA"'))
+        call = 'python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA" "$CDCTRIGSA"'
+        self.assertLess(sh.index("DDLSA=$(trig_sa lab_ddl_createdb)"), sh.index(call))
+        self.assertLess(reader_run, sh.index("CDCTRIGSA=$(trig_sa tr_MScdc_db_ddl_event)"))
+        self.assertLess(sh.index("CDCTRIGSA=$(trig_sa tr_MScdc_db_ddl_event)"), sh.index(call))
+        self.assertEqual(sh.count("assert-triggers.py\" "), 1)
         block = sh[sh.index("trig_sa() {"):sh.index("assert-triggers.py")]
         self.assertIn("-U sa", block)
         self.assertIn("FROM sys.server_triggers WHERE name = N'$1'", block)
         self.assertIn('echo "FAIL: could not read lab_logon_allow as sa"; exit 1', block)
         self.assertIn('echo "FAIL: could not read lab_ddl_createdb as sa"; exit 1', block)
+        self.assertIn('echo "FAIL: could not read tr_MScdc_db_ddl_event as sa"; exit 1', block)
 
     def test_seed_plants_and_verifies(self):
         sql = self.seed

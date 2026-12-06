@@ -144,6 +144,9 @@ KEY_COLS = {
     # S60: one row per database and setting (parameterization, snapshot isolation, read
     # committed snapshot); value and note are details, so PENDING_ON -> ON is changed.
     "S60": ["database", "setting"],
+    # S61: one row per database and feature (CDC, publication, merge publication,
+    # distribution database); log_reuse_wait and note are details, so a wait change is changed.
+    "S61": ["database", "feature"],
     # S62: one row per database (AUTO_UPDATE_STATISTICS_ASYNC ON); value and note are details,
     # so ON -> ON (no effect) is changed, not fixed plus new.
     "S62": ["database"],
