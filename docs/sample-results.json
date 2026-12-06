@@ -725,7 +725,17 @@
     ]
    },
    "S56": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "max worker threads",
+      "512",
+      "512",
+      "0",
+      "low",
+      "none",
+      "fixed worker thread limit; the default 0 lets SQL Server size it at startup"
+     ]
+    ]
    }
   },
   "db": {

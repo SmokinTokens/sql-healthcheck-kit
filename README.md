@@ -696,8 +696,8 @@ a time in an agreed window, and plans the restart a static option needs. Lab pro
 (`lab/seed-workers.sql`, `lab/assert-legacyopts.py`) configures `max worker threads` to 512 on the
 throwaway container, reads all seven options as sa and checks that every column of the reader's rows
 matches; the lab never sets `priority boost` or `lightweight pooling`, so those and the affinity rows
-stay at `0` as controls and their branches have offline tests only. S56 has not run in the lab yet: the
-sample report shows it as not run.
+stay at `0` as controls and their branches have offline tests only. The sample report shows the lab result:
+S56 lists `max worker threads` only (512 in use and configured).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

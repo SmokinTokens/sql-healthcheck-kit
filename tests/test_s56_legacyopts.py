@@ -214,11 +214,15 @@ class S56CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S56", f.read())
 
-    def test_sample_marks_s56_not_run(self):
-        # The sample predates S56; the Lead's lab run replaces this placeholder.
+    def test_sample_has_real_s56_result(self):
+        # Lab run 2026-12-06: only max worker threads (512) listed; the other options stay at 0 as controls.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s56 = json.load(f)["results"]["server"]["S56"]
-        self.assertTrue(s56["error"].startswith("not run"))
+        self.assertNotIn("error", s56)
+        self.assertEqual([r[:3] for r in s56["rows"]], [["max worker threads", "512", "512"]])
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = " ".join(f.read().split())
+        self.assertIn("The sample report shows the lab result: S56 lists `max worker threads` only", readme)
 
     def test_compare_keys_on_option(self):
         def res(s56):
