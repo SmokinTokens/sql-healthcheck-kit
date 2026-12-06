@@ -738,7 +738,26 @@
     ]
    },
    "S57": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "Database Mail XPs",
+      "1",
+      "1",
+      "0",
+      "low",
+      "none",
+      "on: Database Mail can send mail from this server; Agent alerts and job notifications often use it"
+     ],
+     [
+      "remote access",
+      "1",
+      "1",
+      "1",
+      "low",
+      "none",
+      "on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it"
+     ]
+    ]
    }
   },
   "db": {

@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 21 medium, 15 low** findings.
+**4 high, 21 medium, 16 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -60,6 +60,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S50 Contained database authentication on, or partially contained databases - \(instance\): 2 item(s)
 - **LOW** S51 Default trace turned off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
 - **LOW** S55 Backup checksum default off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
+- **LOW** S57 More surface-area options on (external scripts, Database Mail, remote access, PolyBase) - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -424,6 +425,15 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Ask the backup owner first: a job that explicitly says WITH CHECKSUM already uses checksums. This server default affects only backups that say neither CHECKSUM nor NO_CHECKSUM, including tools that do not expose those options, such as log shipping or maintenance plans (Microsoft names them). Microsoft says checksums can affect workload and backup throughput, so agree a test with the owner. If a backup finds a bad page, it stops with error 3043 under the default STOP_ON_ERROR, so decide who reacts to a failed backup before the change. To turn the default on, record the current value, then in an agreed window run sp_configure 'backup checksum default', 1; RECONFIGURE; (Microsoft: it takes effect immediately; set the recorded value back if backups cause trouble). A backup that says NO_CHECKSUM still overrides it. To see which backups already used checksums, read has_backup_checksums in msdb.dbo.backupset (S26 does this for the last full backup). A backup checksum does not replace a restore test or DBCC CHECKDB. A configured value that differs from the value in use waits for RECONFIGURE. This check reads sys.configurations only: it does not read how backups are taken or whether any backup used CHECKSUM.
 
+### S57 [LOW] More surface-area options on (external scripts, Database Mail, remote access, PolyBase) (Security, \(instance\))
+
+| option | value_in_use | configured | default_value | concern | pending | note |
+|---|---|---|---|---|---|---|
+| Database Mail XPs | 1 | 1 | 0 | low | none | on: Database Mail can send mail from this server; Agent alerts and job notifications often use it |
+| remote access | 1 | 1 | 1 | low | none | on \(the default 1\): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it |
+
+**Fix:** Each listed option may be on by design, so do not turn one off before you know who uses it. The concern column ranks each row. For external scripts enabled, find who calls sp_execute_external_script and which logins hold EXECUTE ANY EXTERNAL SCRIPT; if no one needs R, Python or other language scripts in the engine, plan to turn it off. For Database Mail XPs, check the Database Mail profiles and accounts in msdb and the SQL Agent mail profile first: Agent alerts, operators and job notifications often need it, and turning it off silences them. For remote access, Microsoft says it is deprecated and will be removed in a future version, and that it affects servers added with sp_addlinkedserver as well as sp_addserver: leave it on while linked servers, log shipping status reports or the LSAlert job use it. Turning it off needs owner review, a workload test and a service restart; plan any move away from remote stored procedure calls as separate application work. For polybase enabled, list the external data sources and tables in each database (sys.external_data_sources, sys.external_tables) and ask their owners. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (Database Mail XPs is an advanced option). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or, for a static option such as remote access, for a service restart, so plan the restart with the owner. This check reads sys.configurations only: it does not read who calls these features, the mail configuration, linked servers or external data sources.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -464,7 +474,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S57: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
