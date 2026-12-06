@@ -172,8 +172,15 @@ class S52CheckTests(unittest.TestCase):
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
         for bad in ("WITH OVERRIDE", "DROP ", "KILL", "restart the service", "SET TRUSTWORTHY",
-                    "ALTER AUTHORIZATION"):
+                    "ALTER AUTHORIZATION", "either setting needs sysadmin"):
             self.assertNotIn(bad, fix)
+
+    def test_fix_names_each_settings_own_permission(self):
+        # Learn: the server option needs sysadmin; ALTER DATABASE ... DB_CHAINING needs
+        # ALTER ANY DATABASE. Do not send operators to sysadmin for the database option.
+        fix = re.sub(r"\s+", " ", S52["fix"])
+        self.assertIn("the server option needs a sysadmin member and DB_CHAINING needs "
+                      "ALTER ANY DATABASE permission", fix)
 
     def test_readme_row_and_prose(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
