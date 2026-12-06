@@ -3,7 +3,8 @@
 lab/seed-proxies.sql plants four SQL Agent proxies on one credential (lab_s49_cred, identity
 lab_s49_identity) and fails unless the (proxy, flags, sid) grantee rows are exactly:
   LabProxyCmd      enabled, CmdExec + PowerShell, granted to lab_s49_user (login),
-                   lab_s49_role (msdb role), sysadmin (fixed server role) and sa (direct sysadmin member)
+                   lab_s49_role (msdb role) and sysadmin (fixed server role); no sa grant, because
+                   SQL Server refuses to grant a proxy to a sysadmin member (they can use any proxy)
   LabProxyNoGrant  enabled, CmdExec, no grantee                                (not listed)
   LabProxyOff      disabled, CmdExec, granted to lab_s49_user                  (not listed)
   LabProxySnap     enabled, Snapshot only, granted to lab_s49_user             (not listed)
@@ -27,8 +28,8 @@ COLS = ["proxy", "proxy_id", "subsystems", "grantee", "grantee_type", "grantee_s
         "credential_identity", "note"]
 LINUX = ("Linux: these Agent subsystems are not supported here, so no job step can use this proxy "
          "on this server")
-OFFLINE = ("the Windows note, ActiveScripting, fixed-server-role, unresolved-principal and not-judged "
-           "branches are proven offline only")
+OFFLINE = ("the Windows note, ActiveScripting, fixed-server-role, direct-sysadmin-member, "
+           "unresolved-principal and not-judged branches are proven offline only")
 ID_RE = re.compile(r"[1-9][0-9]{0,8}", re.ASCII)
 SID_RE = re.compile(r"0x[0-9A-F]{2,170}", re.ASCII)
 
@@ -99,7 +100,7 @@ def main(path, sa_read):
             return 1
     print("proof: hc_reader ran S49: listed exactly LabProxyCmd's grants to lab_s49_role (msdb role) "
           "and lab_s49_user (login), with the sids sa read, and credential lab_s49_cred "
-          "(lab_s49_identity); the sysadmin role and sa grants, LabProxyNoGrant (no grantee), "
+          "(lab_s49_identity); the sysadmin role grant, LabProxyNoGrant (no grantee), "
           f"LabProxyOff (disabled) and LabProxySnap (Snapshot only) were not listed. NOTE: {OFFLINE}")
     return 0
 

@@ -4,7 +4,9 @@
 --   lab_s49_cred      credential, identity lab_s49_identity, random secret (never printed)
 --   LabProxyCmd       enabled, CmdExec + PowerShell, granted to the login lab_s49_user and
 --                     the msdb role lab_s49_role (both listed), and to the fixed server role
---                     sysadmin and the sysadmin login sa (controls, not listed)
+--                     sysadmin (control, not listed). No grant to sa: SQL Server refuses to
+--                     grant a proxy to a sysadmin member (members of sysadmin can use any
+--                     proxy anyway), so the direct-member exclusion is proven offline only.
 --   LabProxyNoGrant   enabled, CmdExec, no grantee                       -> not listed
 --   LabProxyOff       DISABLED, CmdExec, granted to lab_s49_user         -> not listed
 --   LabProxySnap      enabled, Snapshot (subsystem 4) only, granted to lab_s49_user -> not listed
@@ -71,7 +73,6 @@ GO
 EXEC msdb.dbo.sp_grant_login_to_proxy @login_name = N'lab_s49_user', @proxy_name = N'LabProxyCmd';
 EXEC msdb.dbo.sp_grant_login_to_proxy @msdb_role = N'lab_s49_role', @proxy_name = N'LabProxyCmd';
 EXEC msdb.dbo.sp_grant_login_to_proxy @fixed_server_role = N'sysadmin', @proxy_name = N'LabProxyCmd';
-EXEC msdb.dbo.sp_grant_login_to_proxy @login_name = N'sa', @proxy_name = N'LabProxyCmd';
 EXEC msdb.dbo.sp_grant_login_to_proxy @login_name = N'lab_s49_user', @proxy_name = N'LabProxyOff';
 EXEC msdb.dbo.sp_grant_login_to_proxy @login_name = N'lab_s49_user', @proxy_name = N'LabProxySnap';
 GO
@@ -90,20 +91,19 @@ IF (SELECT COUNT(*) FROM msdb.dbo.sysproxysubsystem ps JOIN msdb.dbo.sysproxies 
    OR (SELECT COUNT(*) FROM msdb.dbo.sysproxysubsystem) <> 5
   THROW 50084, 'seed-proxies: subsystem rows are not exactly as planted.', 1;
 IF (SELECT COUNT(*) FROM msdb.dbo.sysproxylogin pl JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id
-    WHERE p.name = N'LabProxyCmd') <> 4
+    WHERE p.name = N'LabProxyCmd') <> 3
    OR EXISTS (SELECT 1 FROM msdb.dbo.sysproxylogin pl JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id
               WHERE p.name = N'LabProxyNoGrant')
-   OR (SELECT COUNT(*) FROM msdb.dbo.sysproxylogin) <> 6
+   OR (SELECT COUNT(*) FROM msdb.dbo.sysproxylogin) <> 5
   THROW 50085, 'seed-proxies: proxy grantees are not exactly as planted.', 1;
 -- Exact grantee set, compared in both directions: every planted (proxy, flags, sid) exists and
 -- no other row does. Each negative control depends on its own row (sysadmin role flags 1,
--- sa login flags 0, lab_s49_user on the disabled and the Snapshot-only proxy).
+-- lab_s49_user on the disabled and the Snapshot-only proxy).
 DECLARE @want TABLE (proxy sysname, flags int, sid varbinary(85));
 INSERT INTO @want VALUES
   (N'LabProxyCmd', 0, SUSER_SID(N'lab_s49_user')),
   (N'LabProxyCmd', 2, (SELECT sid FROM msdb.sys.database_principals WHERE name = N'lab_s49_role' AND type = 'R')),
   (N'LabProxyCmd', 1, SUSER_SID(N'sysadmin')),
-  (N'LabProxyCmd', 0, SUSER_SID(N'sa')),
   (N'LabProxyOff', 0, SUSER_SID(N'lab_s49_user')),
   (N'LabProxySnap', 0, SUSER_SID(N'lab_s49_user'));
 IF EXISTS (SELECT 1 FROM @want WHERE sid IS NULL)

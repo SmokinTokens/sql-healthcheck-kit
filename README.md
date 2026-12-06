@@ -493,10 +493,12 @@ is stored as not judged. On Linux these Agent subsystems are not supported, so e
 says so. S49 does not read job steps or test the credential. Lab proof 23
 (`lab/seed-proxies.sql`, `lab/assert-proxies.py`) plants a credential and an enabled CmdExec
 and PowerShell proxy granted to a disabled low-privilege login and an `msdb` role (both must
-be listed), and to `sysadmin` and `sa` (not listed), plus controls: a proxy with no grantee,
+be listed), and to the `sysadmin` role (not listed), plus controls: a proxy with no grantee,
 a disabled proxy and a Snapshot-only proxy, both granted to the same login. The seed checks
-the exact (proxy, type, SID) grantee set in both directions and that `sa` is a direct sysadmin
-member, so each control rests on its own row. The Linux container may not register these
+the exact (proxy, type, SID) grantee set in both directions, so each control rests on its own
+row. It plants no grant to `sa`: SQL Server refuses to grant a proxy to a sysadmin member
+(members of sysadmin can use any proxy anyway), so the direct-member exclusion is tested
+offline only. The Linux container may not register these
 subsystems, so the seed writes the subsystem rows directly when `sp_grant_proxy_to_subsystem`
 refuses (lab only; it proves the metadata read, not that a step can run). S49 has offline
 tests only so far; the sample report shows it as not run until the lab sample is regenerated.
