@@ -685,6 +685,9 @@
       "off: the default trace is not recording; the built-in default is 1 (on)"
      ]
     ]
+   },
+   "S52": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

@@ -70,6 +70,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S43 | Linked servers with a catch-all login mapping to one fixed remote login (logins without their own mapping share it) | medium |
 | S44 | Enabled server logon triggers (run at every login; a fault can block logins, sysadmin too) | medium |
 | S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting with a recorded grant outside the `sysadmin` role and its direct members (credential name and identity only, never the secret) | medium |
+| S52 | Cross-database ownership chaining: the server option on (or configured on), and each user database with `DB_CHAINING` on (master, tempdb and msdb skipped) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -557,6 +558,34 @@ what the rule predicts, every column compared. The pending-`RECONFIGURE` and not
 branches have offline tests only. The sample report shows the lab result:
 with the default trace turned off, S51 lists one row (0 in use and configured).
 
+S52 (medium) reads the
+[`cross db ownership chaining`](https://learn.microsoft.com/sql/database-engine/configure-windows/cross-db-ownership-chaining-server-configuration-option)
+server option in `sys.configurations` and `is_db_chaining_on` in `sys.databases` (both already
+read by the reader; no new grant). It lists one `(server option)` row when the option is on in
+use or configured on (a `note` says when the two differ and the change waits for
+`RECONFIGURE`), and one row per user database with
+[`DB_CHAINING`](https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options)
+on. master, tempdb and msdb (database ids 1, 2 and 4) have it on by design and are skipped.
+Microsoft says that with the server option on, every user database can take part whatever its
+own setting, and that a local database user with elevated privileges can exploit ownership
+chaining to escalate permissions and potentially gain `sysadmin`; it recommends keeping the
+option off for the instance and turning chaining on only for the trusted, related databases
+that need it. If the option has no `sys.configurations` row, or a database has files in
+`sys.master_files` but no `sys.databases` row the reader can see, S52 returns an `unknown` row
+and is stored as a check error (not judged), never a pass. The Fix changes nothing until the
+owners decide: it warns that turning chaining off can break procedures, views and functions
+that read another database through a chain, follows Microsoft's advice to test every
+application first, records the current values, asks who owns each listed database (S33) and
+who can create objects in it, reviews it with `TRUSTWORTHY` (S04), and only then turns the
+server option or a database's `DB_CHAINING` off in an agreed window. S52 reads settings only:
+it does not list the objects or chains that use them. Lab proof 26 (`lab/seed-xdbchain.sql`,
+`lab/assert-xdbchain.py`) creates `ChainOn` (`DB_CHAINING ON`) and the control `ChainOff`
+(`OFF`) in the throwaway container and leaves the server option at its default `0`. The assert
+reads the option and every database's chaining setting as sa and checks that the reader's S52
+rows are exactly what the rule predicts, every column compared: `ChainOn` listed, `ChainOff`,
+master, tempdb and msdb not. The server-option and not-judged branches have offline tests
+only. S52 has offline tests only so far; the sample report shows it as not run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -901,7 +930,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 55 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 56 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

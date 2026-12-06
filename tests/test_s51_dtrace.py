@@ -132,7 +132,7 @@ class S51CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 25 (`lab/seed-dtrace.sql`, `lab/assert-dtrace.py`)", readme)
         self.assertIn("default-trace-enabled-server-configuration-option", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
-        self.assertEqual(n, 55)
+        self.assertGreaterEqual(n, 55)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
         self.assertIn("The sample report shows the lab result: with the default trace turned off, S51 lists one row", readme)
 
