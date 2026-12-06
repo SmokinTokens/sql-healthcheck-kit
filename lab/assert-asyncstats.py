@@ -1,41 +1,39 @@
-"""LAB ONLY: check that S62 ran as hc_reader and judged the planted Service Broker and async statistics settings.
+"""LAB ONLY: check that S62 ran as hc_reader and judged the planted asynchronous statistics settings.
 
-lab/seed-broker.sql creates BrokerOn (ENABLE_BROKER), StatsAsync (AUTO_UPDATE_STATISTICS_ASYNC ON),
-AsyncNoEff (AUTO_UPDATE_STATISTICS OFF, ASYNC ON) and the control BrkControl (broker and async OFF).
+lab/seed-asyncstats.sql creates StatsAsync (AUTO_UPDATE_STATISTICS_ASYNC ON), AsyncNoEff
+(AUTO_UPDATE_STATISTICS OFF, ASYNC ON) and the control AsyncControl (async OFF).
 lab/run-lab.sh reads, as sa and after the reader's run, every database's settings and passes them
 here as
-'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_broker_enabled>|<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;'
+'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;'
 per database (NULL read as -1).
 
 The proof holds only if:
   * sa's read shows the fixture exactly as planted, and every ONLINE user database has a
     documented value (so the reader's run must not be 'not judged'), and
   * the reader's S62 rows are exactly the rows S62's rule predicts from sa's read, every
-    column compared (database, setting, value, note), so every other lab user database with
-    Service Broker on (new databases have it on by default) must be listed too, and master,
-    tempdb, model and msdb never are, and
-  * BrokerOn, StatsAsync and AsyncNoEff are among them and BrkControl is not.
+    column compared (database, value, note), and master, tempdb, model and msdb never are
+    listed, and
+  * StatsAsync and AsyncNoEff are listed and AsyncControl is not, and
+  * the async option is OFF by default, so the listed rows are exactly the two seeded ones: any
+    other lab database with async ON is a fixture surprise and fails the proof.
 
-Usage: python3 lab/assert-broker.py OUT_DIR/results.json SA_READ
+Usage: python3 lab/assert-asyncstats.py OUT_DIR/results.json SA_READ
 Exit 0 = proof holds; 1 = invalid input, S62 errored, or a planted setting was misjudged.
 """
 import json
 import math
 import sys
 
-WIDTH = 4
-COLS = ["database", "setting", "value", "note"]
-SB = "service broker"
-AS = "auto update statistics async"
-NOTE_SB = ("ON: Service Broker message delivery is active, so queues and their activation procedures can run "
-           "inside this database (query notifications and SqlDependency need it); new databases have it on by "
-           "default")
+WIDTH = 3
+COLS = ["database", "value", "note"]
 NOTE_AS = ("ON: queries can compile with out-of-date statistics while a background request updates them, so a "
            "plan may suit the data badly until then; may be deliberate for more predictable response times")
 NOTE_AS_NOEFF = ("ON (no effect): AUTO_UPDATE_STATISTICS is OFF, so this option does nothing until that is on "
                  "(D12 lists AUTO_UPDATE_STATISTICS OFF)")
-# name -> (is_broker_enabled, is_auto_update_stats_async_on, is_auto_update_stats_on) as planted
-SEEDED = {"BrokerOn": (1, 0, 1), "StatsAsync": (0, 1, 1), "AsyncNoEff": (0, 1, 0), "BrkControl": (0, 0, 1)}
+# name -> (is_auto_update_stats_async_on, is_auto_update_stats_on) as planted
+SEEDED = {"StatsAsync": (1, 1), "AsyncNoEff": (1, 0), "AsyncControl": (0, 1)}
+EXPECTED = {"StatsAsync": ["StatsAsync", "ON", NOTE_AS],
+            "AsyncNoEff": ["AsyncNoEff", "ON (no effect)", NOTE_AS_NOEFF]}
 
 
 def _reject_constant(name):
@@ -64,21 +62,21 @@ def _num(s, allow_neg_one=False):
 
 
 def parse_sa(text):
-    """Return {name: (database_id, state, is_snapshot, broker, async, auto_update)} or None if malformed."""
+    """Return {name: (database_id, state, is_snapshot, async, auto_update)} or None if malformed."""
     if not isinstance(text, str) or not text.endswith(";"):
         return None
     dbs, ids = {}, set()
     for item in text[:-1].split(";"):
         parts = item.split("|")
-        if len(parts) != 8 or parts[0] != "DB":
+        if len(parts) != 7 or parts[0] != "DB":
             return None
-        _, sid, name, st, snap, sb, asy, au = parts
+        _, sid, name, st, snap, asy, au = parts
         dbid, state = _num(sid), _num(st, True)
-        sb_v, as_v, au_v = _num(sb, True), _num(asy, True), _num(au, True)
-        if dbid is None or dbid == 0 or state is None or snap not in ("0", "1") or sb_v is None \
+        as_v, au_v = _num(asy, True), _num(au, True)
+        if dbid is None or dbid == 0 or state is None or snap not in ("0", "1") \
                 or as_v is None or au_v is None or not _name_ok(name) or name in dbs or dbid in ids:
             return None
-        dbs[name] = (dbid, state, int(snap), sb_v, as_v, au_v)
+        dbs[name] = (dbid, state, int(snap), as_v, au_v)
         ids.add(dbid)
     if not dbs:
         return None
@@ -90,20 +88,16 @@ def judged(dbid, state, snap):
 
 
 def unreadable(dbs):
-    return sorted(n for n, (i, st, sn, sb, asy, au) in dbs.items()
-                  if judged(i, st, sn) and (sb not in (0, 1) or asy not in (0, 1) or au not in (0, 1)))
+    return sorted(n for n, (i, st, sn, asy, au) in dbs.items()
+                  if judged(i, st, sn) and (asy not in (0, 1) or au not in (0, 1)))
 
 
 def predict(dbs):
-    """S62's rule applied to sa's read: {(database, setting): expected row}."""
+    """S62's rule applied to sa's read: {database: expected row}."""
     out = {}
-    for name, (dbid, state, snap, sb, asy, au) in dbs.items():
-        if not judged(dbid, state, snap):
-            continue
-        if sb == 1:
-            out[(name, SB)] = [name, SB, "ON", NOTE_SB]
-        if asy == 1:
-            out[(name, AS)] = [name, AS, "ON", NOTE_AS] if au == 1 else [name, AS, "ON (no effect)", NOTE_AS_NOEFF]
+    for name, (dbid, state, snap, asy, au) in dbs.items():
+        if judged(dbid, state, snap) and asy == 1:
+            out[name] = [name, "ON", NOTE_AS] if au == 1 else [name, "ON (no effect)", NOTE_AS_NOEFF]
     return out
 
 
@@ -114,18 +108,24 @@ def _diff(a, b):
 def main(path, sa_text):
     dbs = parse_sa(sa_text)
     if dbs is None:
-        print("FAIL: SA_READ is not 'DB|<id>|<name>|<state>|<is_snapshot>|<is_broker_enabled>|"
+        print("FAIL: SA_READ is not 'DB|<id>|<name>|<state>|<is_snapshot>|"
               "<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;' per database")
         return 1
     for name, want in SEEDED.items():
         got = dbs.get(name)
         if got is None or not judged(*got[:3]) or got[3:] != want:
-            print(f"FAIL: sa's read does not show {name} as planted (seed-broker.sql)")
+            print(f"FAIL: sa's read does not show {name} as planted (seed-asyncstats.sql)")
             return 1
     bad = unreadable(dbs)
     if bad:
         print(f"FAIL: sa's read has {len(bad)} ONLINE user database(s) with no documented value; "
               "the proof needs every value readable")
+        return 1
+    want = predict(dbs)
+    if want != EXPECTED:
+        others = sorted(set(want) - set(EXPECTED))
+        print(f"FAIL: sa's read predicts {len(others)} unexpected database(s) with async statistics ON; "
+              "the fixture expects exactly StatsAsync and AsyncNoEff (the option is OFF by default)")
         return 1
     try:
         with open(path, encoding="utf-8") as f:
@@ -156,48 +156,39 @@ def main(path, sa_text):
         return 1
     got = {}
     for row in rows:
-        key = (row[0], row[1])
-        if key in got:
-            print("FAIL: S62 listed an item more than once")
+        if row[0] in got:
+            print("FAIL: S62 listed a database more than once")
             return 1
-        got[key] = row
-    want = predict(dbs)
-    for key in (("BrokerOn", SB), ("StatsAsync", AS), ("AsyncNoEff", AS)):
-        if key not in want:
-            print(f"FAIL: sa's read does not predict {key[0]}")
-            return 1
-    if any(k[0] == "BrkControl" for k in got):
-        print("FAIL: S62 listed the BrkControl control")
+        got[row[0]] = row
+    if "AsyncControl" in got:
+        print("FAIL: S62 listed the AsyncControl control")
         return 1
     for name in ("master", "tempdb", "model", "msdb"):
-        if any(k[0] == name for k in got):
+        if name in got:
             print(f"FAIL: S62 listed the system database {name}")
             return 1
     missing = sorted(set(want) - set(got))
     extra = sorted(set(got) - set(want))
     for key in missing:
-        # Pair a missing row with the closest unexpected row so a wrong name or setting shows
-        # as that column, not only as one missing and one extra row.
+        # Pair a missing row with the closest unexpected row so a wrong name shows as that
+        # column, not only as one missing and one extra row.
         if extra:
             best = min(extra, key=lambda k: len(_diff(got[k], want[key])))
-            print(f"FAIL: S62 row for {key[0]} ({key[1]}) differs from sa's read in: "
-                  f"{', '.join(_diff(got[best], want[key]))}")
+            print(f"FAIL: S62 row for {key} differs from sa's read in: {', '.join(_diff(got[best], want[key]))}")
         else:
-            print(f"FAIL: S62 did not list {key[0]} ({key[1]}), which sa's read predicts")
+            print(f"FAIL: S62 did not list {key}, which sa's read predicts")
         return 1
     if extra:
-        print(f"FAIL: S62 listed {len(extra)} item(s) sa's read does not predict")
+        print(f"FAIL: S62 listed {len(extra)} database(s) sa's read does not predict")
         return 1
     for key, row in want.items():
         diff = _diff(got[key], row)
         if diff:
-            print(f"FAIL: S62 row for {key[0]} ({key[1]}) differs from sa's read in: {', '.join(diff)}")
+            print(f"FAIL: S62 row for {key} differs from sa's read in: {', '.join(diff)}")
             return 1
-    others = len(want) - 3
     print(f"proof: hc_reader ran S62 and listed exactly the {len(want)} row(s) sa's read predicts "
-          f"(BrokerOn service broker ON, StatsAsync async statistics ON, AsyncNoEff async statistics ON "
-          f"(no effect) listed; BrkControl control and system databases not listed; {others} other row(s), "
-          f"for example lab databases with Service Broker on by default). NOTE: the not-judged branches "
+          f"(StatsAsync async statistics ON, AsyncNoEff async statistics ON (no effect); AsyncControl "
+          f"control, other lab databases and system databases not listed). NOTE: the not-judged branches "
           f"(unreadable values, hidden databases) are proven offline only in this run")
     return 0
 

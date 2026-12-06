@@ -144,9 +144,9 @@ KEY_COLS = {
     # S60: one row per database and setting (parameterization, snapshot isolation, read
     # committed snapshot); value and note are details, so PENDING_ON -> ON is changed.
     "S60": ["database", "setting"],
-    # S62: one row per database and setting (service broker, auto update statistics async);
-    # value and note are details, so ON -> ON (no effect) is changed, not fixed plus new.
-    "S62": ["database", "setting"],
+    # S62: one row per database (AUTO_UPDATE_STATISTICS_ASYNC ON); value and note are details,
+    # so ON -> ON (no effect) is changed, not fixed plus new.
+    "S62": ["database"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

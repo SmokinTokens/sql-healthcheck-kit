@@ -98,7 +98,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S58 | Server default `fill factor (%)` below 100 in use or configured (0 and 100 both mean full pages), with any change waiting for a service restart | low |
 | S59 | User databases with `DELAYED_DURABILITY` FORCED (medium concern) or ALLOWED, or target recovery time 0 (legacy automatic checkpoints) (low concern) | medium |
 | S60 | User databases with `PARAMETERIZATION FORCED`, `ALLOW_SNAPSHOT_ISOLATION` ON (or PENDING), or `READ_COMMITTED_SNAPSHOT` ON; often deliberate, listed so plan and version store effects are visible | low |
-| S62 | User databases with Service Broker message delivery on (on by default for new databases) or `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so queued work and stale-statistics plans are visible | low |
+| S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so stale-statistics plans are visible | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -820,31 +820,28 @@ the reader's rows matches; the PENDING states and not-judged branches have offli
 The sample report shows the lab result: S60 lists `ParamForced`,
 `RcsiOn` and `SnapAllow` only.
 
-S62 (low) reads `is_broker_enabled`, `is_auto_update_stats_async_on` and `is_auto_update_stats_on` in
+S62 (low) reads `is_auto_update_stats_async_on` and `is_auto_update_stats_on` in
 [`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
 (which the reader already reads; no new grant) for each ONLINE user database (`database_id` above 4,
-database snapshots skipped). It returns one row per database and setting: `service broker` ON, and
-`auto update statistics async` ON, or ON (no effect) when `AUTO_UPDATE_STATISTICS` is OFF (Microsoft
-says the async option then does nothing; D12 lists that database). Both are often deliberate, so the
-wording is conditional and every row is low: the row makes the setting visible, it is not a defect.
-[Microsoft says Service Broker is on by default when a database is created](https://learn.microsoft.com/sql/database-engine/service-broker/how-to-activate-service-broker-message-delivery-in-databases-transact-sql),
-so expect many user databases in the list. With
+database snapshots skipped). It returns one row per database with `AUTO_UPDATE_STATISTICS_ASYNC` ON:
+value ON, or ON (no effect) when `AUTO_UPDATE_STATISTICS` is OFF (Microsoft says the async option then
+does nothing; D12 lists that database). The option is OFF by default and is often deliberate, so the
+wording is conditional and every row is low: the row makes the setting visible, it is not a defect. With
 [asynchronous statistics update](https://learn.microsoft.com/sql/relational-databases/statistics/statistics)
 queries can compile with out-of-date statistics while a background request updates them. The Fix asks
-the owner first, never turns a setting off as routine cleanup, says to look for user-created queues and
-waiting messages before any broker change, forbids `NEW_BROKER` and `ERROR_BROKER_CONVERSATIONS` as a
-tidy-up (they end existing conversations), and repeats Microsoft's advice to set the async option OFF
+the owner first, never turns the setting off as routine cleanup, suggests updating statistics after large
+data changes before changing the option, and repeats Microsoft's advice to set the async option OFF
 before using `SINGLE_USER`
 ([ALTER DATABASE SET options](https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options)).
 Databases that are not ONLINE are not judged (S41 lists them). An ONLINE user database with a NULL or
 undocumented value, or databases with files in `sys.master_files` but no `sys.databases` row the reader
 can see, give an `unknown` row, stored as a check error (not judged), never a pass. S62 does not read
-queues, messages, conversations or statistics. Lab proof 35 (`lab/seed-broker.sql`, `lab/assert-broker.py`)
-plants BrokerOn (`ENABLE_BROKER`), StatsAsync (async ON), AsyncNoEff (`AUTO_UPDATE_STATISTICS` OFF, async
-ON) and the BrkControl control (broker and async OFF) in the throwaway container, with no server option
-change and no `RECONFIGURE`. The assert reads every database's settings as sa and checks that every
-column of the reader's rows matches, so every other lab database with Service Broker on by default is
-listed too; the not-judged branches have offline tests only.
+statistics or their age. Lab proof 35 (`lab/seed-asyncstats.sql`, `lab/assert-asyncstats.py`) plants
+StatsAsync (async ON), AsyncNoEff (`AUTO_UPDATE_STATISTICS` OFF, async ON) and the AsyncControl control
+(async OFF) in the throwaway container, with no server option change and no `RECONFIGURE`. The assert
+reads every database's settings as sa, requires that only the two seeded databases have the option ON,
+and checks that every column of the reader's rows matches; the not-judged branches have offline tests
+only.
 S62 has no lab result in the sample report yet (shown as not run).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads

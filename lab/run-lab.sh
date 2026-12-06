@@ -61,7 +61,7 @@ as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-durability.sql"
 as_sa "$HERE/seed-versioning.sql"
-as_sa "$HERE/seed-broker.sql"
+as_sa "$HERE/seed-asyncstats.sql"
 as_sa "$HERE/seed-startup.sql"
 # seed-workers runs RECONFIGURE, which clears the plan cache, so it runs before seed-plancache.
 as_sa "$HERE/seed-workers.sql"
@@ -484,18 +484,18 @@ echo "ok: parameterization and row versioning (sa, sys.databases): $(printf '%s'
 # VerControl control or the system databases.
 python3 "$HERE/assert-versioning.py" "$OUT/results.json" "$VERSIONING"
 
-# Read, as sa and independent of S62, every database's Service Broker and statistics update
-# settings as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_broker_enabled>|<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;'
-# (NULL read as -1). seed-broker.sql planted BrokerOn (ENABLE_BROKER), StatsAsync (ASYNC ON),
-# AsyncNoEff (AUTO_UPDATE_STATISTICS OFF, ASYNC ON) and the BrkControl control (broker and async OFF).
-BROKER=$(echo "SET NOCOUNT ON; SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(COALESCE(CAST(state AS int), -1) AS varchar(11)), '|', CASE WHEN source_database_id IS NULL THEN '0' ELSE '1' END, '|', CAST(COALESCE(CAST(is_broker_enabled AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_auto_update_stats_async_on AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_auto_update_stats_on AS int), -1) AS varchar(11)), ';') FROM sys.databases ORDER BY database_id;" |
+# Read, as sa and independent of S62, every database's statistics update settings as
+# 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;'
+# (NULL read as -1). seed-asyncstats.sql planted StatsAsync (ASYNC ON), AsyncNoEff
+# (AUTO_UPDATE_STATISTICS OFF, ASYNC ON) and the AsyncControl control (async OFF).
+ASYNCSTATS=$(echo "SET NOCOUNT ON; SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(COALESCE(CAST(state AS int), -1) AS varchar(11)), '|', CASE WHEN source_database_id IS NULL THEN '0' ELSE '1' END, '|', CAST(COALESCE(CAST(is_auto_update_stats_async_on AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_auto_update_stats_on AS int), -1) AS varchar(11)), ';') FROM sys.databases ORDER BY database_id;" |
   SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
-  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || BROKER=""
-case "$BROKER" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read Service Broker and statistics update settings as sa"; exit 1;; esac
-echo "ok: Service Broker and statistics update (sa, sys.databases): $(printf '%s' "$BROKER" | tr -cd ';' | wc -c) database(s)"
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || ASYNCSTATS=""
+case "$ASYNCSTATS" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read statistics update settings as sa"; exit 1;; esac
+echo "ok: statistics update settings (sa, sys.databases): $(printf '%s' "$ASYNCSTATS" | tr -cd ';' | wc -c) database(s)"
 
-# Proof 35: the reader login ran S62 (Service Broker and asynchronous statistics update) and listed
-# exactly the rows sa's read predicts, every column compared: BrokerOn (service broker ON),
-# StatsAsync (async statistics ON), AsyncNoEff (async statistics ON (no effect)) and every other
-# lab database with Service Broker on by default; not the BrkControl control or the system databases.
-python3 "$HERE/assert-broker.py" "$OUT/results.json" "$BROKER"
+# Proof 35: the reader login ran S62 (asynchronous statistics update) and listed exactly the rows
+# sa's read predicts, every column compared: StatsAsync (async statistics ON) and AsyncNoEff (async
+# statistics ON (no effect)) only; not the AsyncControl control, other lab databases (the option is
+# OFF by default) or the system databases.
+python3 "$HERE/assert-asyncstats.py" "$OUT/results.json" "$ASYNCSTATS"
