@@ -785,7 +785,8 @@ use delayed durability, the `recovery interval` option or actual recovery times.
 LegacyCkpt (target `0`) and the DurControl control (defaults) in the throwaway container, with no
 server option change and no `RECONFIGURE`. The assert reads every database's settings as sa and checks
 that every column of the reader's rows matches; the not-judged branches have offline tests only.
-S59 has not run in the lab yet: the sample report shows it as not run.
+The sample report shows the lab result: S59 lists `DurAllowed`,
+`DurForced` and `LegacyCkpt` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
