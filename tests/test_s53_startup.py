@@ -30,7 +30,10 @@ NOTE_ON = ("marked startup: runs with sysadmin permissions at each service start
 NOTE_OFF = ("marked startup, but scan for startup procs is configured 0: it does not run at service "
             "start while the option stays 0; turning the option on re-arms it")
 NOTE_NO_OPT = "unknown: no scan for startup procs value in sys.configurations"
-NOTE_HIDDEN = "unknown: this login lacks VIEW ANY DEFINITION, so procedures in master may be hidden"
+NOTE_HIDDEN = ("unknown: this login cannot be shown to see every procedure in master (VIEW ANY DEFINITION, "
+               "VIEW DEFINITION on master or its dbo schema missing, or a VIEW DEFINITION or CONTROL deny in master)")
+ALL_PERMS = ((None, None, "VIEW ANY DEFINITION"), ("master", "DATABASE", "VIEW DEFINITION"),
+             ("dbo", "SCHEMA", "VIEW DEFINITION"))
 D1, D2 = "2026-12-05 09:00:00", "2026-12-05 09:30:00"
 # (object_id, name, schema_id, type_desc, is_auto_executed, create_date, modify_date)
 MARKED = (901, "lab_s53_startup", 1, "SQL_STORED_PROCEDURE", 1, D1, D2)
@@ -46,20 +49,25 @@ def adapt(sql):
     return out
 
 
-def run(procs=(MARKED, PLAIN), in_use=0, cfg=None, option=True, perms=("VIEW ANY DEFINITION",)):
+def run(procs=(MARKED, PLAIN), in_use=0, cfg=None, option=True, perms=ALL_PERMS, denies=()):
+    """perms: (securable, class, permission) triples HAS_PERMS_BY_NAME answers 1 for.
+    denies: (class, state, permission_name) rows in master.sys.database_permissions."""
     con = sqlite3.connect(":memory:")
     con.execute("ATTACH DATABASE ':memory:' AS sys")
     con.execute("CREATE TABLE sys.procedures (object_id INTEGER, name TEXT, schema_id INTEGER, "
                 "type_desc TEXT, is_auto_executed INTEGER, create_date TEXT, modify_date TEXT)")
     con.execute("CREATE TABLE sys.schemas (schema_id INTEGER, name TEXT)")
     con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+    con.execute("CREATE TABLE sys.database_permissions (class INTEGER, state TEXT, permission_name TEXT)")
+    con.execute("INSERT INTO sys.database_permissions VALUES (0, 'G', 'CONNECT')")
+    con.executemany("INSERT INTO sys.database_permissions VALUES (?, ?, ?)", denies)
     con.executemany("INSERT INTO sys.procedures VALUES (?, ?, ?, ?, ?, ?, ?)", procs)
     con.executemany("INSERT INTO sys.schemas VALUES (?, ?)", SCHEMAS)
     con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
     if option:
         con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (OPT, in_use if cfg is None else cfg, in_use))
     held = set(perms)
-    con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if p in held else 0)
+    con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if (a, b, p) in held else 0)
     con.create_function("CONVERT_120", 1, lambda d: d)
     return [[str(v) for v in r] for r in con.execute(adapt(S53["sql"])).fetchall()]
 
@@ -124,13 +132,34 @@ class S53CheckTests(unittest.TestCase):
         self.assertIn(row(in_use="unknown", cfg="unknown", note=NOTE_NO_OPT), got)
 
     def test_without_view_any_definition_is_unknown(self):
-        got = run(procs=(), in_use=1, perms=())
-        self.assertEqual(got, [["(master procedures)", "(not visible to this login)"] + ["unknown"] * 6
-                               + [NOTE_HIDDEN]])
+        hidden = [["(master procedures)", "(not visible to this login)"] + ["unknown"] * 6 + [NOTE_HIDDEN]]
+        self.assertEqual(run(procs=(), in_use=1, perms=()), hidden)
         self.assertEqual(run(procs=(), in_use=1), [])
+        # Each visibility permission missing on its own fails closed (a narrower deny makes
+        # HAS_PERMS_BY_NAME return 0 for that scope while the server probe still says 1).
+        for missing in ALL_PERMS:
+            held = tuple(x for x in ALL_PERMS if x != missing)
+            self.assertEqual(run(procs=(), in_use=1, perms=held), hidden, missing)
+
+    def test_deny_in_master_fails_closed(self):
+        hidden = [["(master procedures)", "(not visible to this login)"] + ["unknown"] * 6 + [NOTE_HIDDEN]]
+        # Object (1), schema (3) or database (0) deny of VIEW DEFINITION or CONTROL, any grantee.
+        for cls in (0, 1, 3):
+            for perm in ("VIEW DEFINITION", "CONTROL"):
+                got = run(in_use=1, denies=[(cls, "D", perm)])
+                self.assertIn(hidden[0], got, (cls, perm))
+        # Grants, other denies and other classes do not.
+        for d in ((1, "G", "VIEW DEFINITION"), (1, "D", "EXECUTE"), (4, "D", "VIEW DEFINITION"),
+                  (1, "W", "VIEW DEFINITION")):
+            self.assertEqual(run(in_use=1, denies=[d]), [row()], d)
+        sql = S53["sql"]
+        self.assertIn("FROM master.sys.database_permissions dp", sql)
+        self.assertIn("HAS_PERMS_BY_NAME('master', 'DATABASE', 'VIEW DEFINITION')", sql)
+        self.assertIn("HAS_PERMS_BY_NAME('dbo', 'SCHEMA', 'VIEW DEFINITION')", sql)
 
     def test_unknown_rows_become_check_error(self):
-        for rows in (run(option=False), run(procs=(), perms=()), run(in_use=1, perms=())):
+        for rows in (run(option=False), run(procs=(), perms=()), run(in_use=1, perms=()),
+                     run(in_use=1, denies=[(1, "D", "VIEW DEFINITION")])):
             self.assertTrue(rows)
             self.assertEqual(run_check(FakeConn(rows), S53, "master"), {"error": S53["unjudged"]["error"]}, rows)
         self.assertTrue(S53["unjudged"]["error"].startswith("not judged:"))
