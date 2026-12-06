@@ -2359,6 +2359,84 @@ ORDER BY 1, 2""",
                "reads sys.databases and sys.master_files only: it does not read statistics, triggers or the "
                "server nested triggers option.",
     },
+    {
+        # Server tuning options that are usually left at their documented defaults: 'network packet
+        # size (B)' (default 4096), 'query governor cost limit' (0 = off), 'query wait (s)' (-1 = 25
+        # times the estimated query cost), 'min memory per query (KB)' (1024), 'index create memory
+        # (KB)' (0 = self-configuring) and 'user connections' (0 = the maximum 32,767). One row per
+        # option whose value in use differs from that default, or whose configured value differs from
+        # the value in use, with the value in use, the configured value, the default and whether a
+        # change waits for RECONFIGURE or a service restart (is_dynamic). concern is per row: medium
+        # for user connections (at the cap, new connections get an error), low for the rest. These
+        # are often set on purpose, so the note and Fix are conditional. S56 (priority boost,
+        # lightweight pooling, max worker threads, affinity) and S58 (fill factor) are not repeated.
+        # Reads sys.configurations only (the reader already does; no new grant). It does not read
+        # the workload, connection counts, memory grant waits or client packet sizes. Fail closed:
+        # when any of the six options has no sys.configurations row, an 'unknown' row is stored as a
+        # check error (not judged).
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-network-packet-size-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-query-governor-cost-limit-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-query-wait-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-min-memory-per-query-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-index-create-memory-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-user-connections-server-configuration-option
+        "id": "S64", "title": "Server tuning options away from their defaults (packet size, query governor, memory, connections)",
+        "area": "Configuration",
+        "sql": """SELECT c.opt, CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)), CAST(c.def AS varchar(11)),
+ CASE WHEN c.opt = 'user connections' THEN 'medium' ELSE 'low' END,
+ CASE WHEN c.cfg = c.in_use THEN 'none'
+  WHEN c.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.in_use = c.def THEN 'default in use; the configured value is not in use yet'
+  WHEN c.opt = 'network packet size (B)' THEN 'packet size differs from the default 4096 bytes; Microsoft says the default is best for most applications, and clients can request their own size'
+  WHEN c.opt = 'query governor cost limit' THEN 'query governor on: a query whose estimated cost is above this value is not allowed to run (SET QUERY_GOVERNOR_COST_LIMIT changes it for one connection)'
+  WHEN c.opt = 'query wait (s)' THEN 'fixed wait in seconds for query memory instead of the default -1 (25 times the estimated query cost); Microsoft does not recommend changing it'
+  WHEN c.opt = 'min memory per query (KB)' THEN 'minimum memory grant differs from the default 1024 KB; Microsoft warns that too high a value, especially on a busy server, can make queries wait for memory'
+  WHEN c.opt = 'index create memory (KB)' THEN 'fixed initial memory for index-creation sorts instead of the default 0 (self-configuring); Microsoft says the default usually works'
+  ELSE 'connection cap: once this many user connections are open, new connections get an error until one closes; the default 0 allows the maximum 32,767' END
+FROM (SELECT CAST(name AS nvarchar(35)) AS opt, CAST(value_in_use AS int) AS in_use,
+  CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CASE CAST(name AS nvarchar(35)) WHEN 'network packet size (B)' THEN 4096 WHEN 'query wait (s)' THEN -1
+   WHEN 'min memory per query (KB)' THEN 1024 ELSE 0 END AS def
+ FROM sys.configurations
+ WHERE name IN ('network packet size (B)', 'query governor cost limit', 'query wait (s)',
+  'min memory per query (KB)', 'index create memory (KB)', 'user connections')) c
+WHERE c.in_use <> c.def OR c.cfg <> c.in_use
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: network packet size, query governor cost limit, query wait, min memory per query, index create memory or user connections has no sys.configurations row'
+WHERE (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name IN ('network packet size (B)',
+ 'query governor cost limit', 'query wait (s)', 'min memory per query (KB)', 'index create memory (KB)',
+ 'user connections')) < 6
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read network packet size, query governor cost "
+                              "limit, query wait, min memory per query, index create memory or user "
+                              "connections in sys.configurations"},
+        "severity": "medium",
+        "fix": "These options are usually changed on purpose, so ask the server owner why each listed option "
+               "was set before changing anything. The concern column ranks each row. For user connections, "
+               "compare the cap with the peak number of user connections the applications open: at the cap, "
+               "new connections get an error until one closes, and Microsoft says each allowed connection has "
+               "overhead, so do not set it too high either. For query governor cost limit, find out which "
+               "workload it guards: it refuses queries by estimated cost, so turning it off lets large queries "
+               "run, and raising or lowering it changes which queries are refused. For query wait and min "
+               "memory per query, Microsoft does not recommend changing query wait, and warns that a high min "
+               "memory per query on a busy server can make queries wait for memory (RESOURCE_SEMAPHORE). For "
+               "index create memory, Microsoft says the self-configuring default usually works; a larger value "
+               "may suit off-peak index builds. For network packet size, Microsoft says the default is best "
+               "for most applications; a larger size can help bulk copy or large data transfers, and "
+               "encrypted connections allow at most 16,383 bytes. To change an option, record the current "
+               "value and value in use first so it can be set back, test against the real workload, then in "
+               "an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (advanced options). "
+               "Change one option at a time. The pending column says whether a configured value waits for "
+               "RECONFIGURE or, for a static option such as user connections, for a service restart, so plan "
+               "the restart with the owner. This check reads sys.configurations only: it does not read the "
+               "workload, connection counts, memory grant waits or client packet sizes.",
+    },
 ]
 
 DB_CHECKS = [

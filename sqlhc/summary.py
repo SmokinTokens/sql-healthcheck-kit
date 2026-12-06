@@ -79,6 +79,7 @@ IMPACT = {
     "S60": "Parameterization and row versioning settings in these user databases can change query plans or grow the version store in tempdb or the database; they may be deliberate, so check each with its owner.",
     "S62": "The async statistics setting can let queries compile with out-of-date statistics; it has no effect while AUTO_UPDATE_STATISTICS is OFF and may be deliberate, so review each database with its owner.",
     "S63": "Turning off automatic statistics creation can give poor query plans, and recursive triggers can let a trigger fire itself; both differ from the defaults and may be deliberate, so check each with its owner.",
+    "S64": "These server tuning settings can cap user connections, refuse costly queries or change query memory and packet sizes; they are often set on purpose, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
