@@ -117,6 +117,10 @@ def main(path, sa_text):
     if opts[SEEDED[0]][1] != SEEDED[1]:
         print("FAIL: sa's read does not show max worker threads configured 512 (seed-workers.sql)")
         return 1
+    drift = [n for n, (in_use, cfg, _) in opts.items() if n != SEEDED[0] and (in_use != 0 or cfg != 0)]
+    if drift:
+        print(f"FAIL: control option(s) not 0 in use and configured in sa's read: {', '.join(drift)}")
+        return 1
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f, parse_constant=_reject_constant, parse_float=_finite_float)
