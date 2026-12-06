@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 55 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 56 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 24 medium, 19 low** findings.
+**4 high, 24 medium, 20 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -66,6 +66,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S57 More surface-area options on (external scripts, Database Mail, remote access, PolyBase) - \(instance\): 2 item(s)
 - **LOW** S58 Server default fill factor below 100, or a change waiting for a restart - \(instance\): 1 item(s)
 - **LOW** S60 Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases - \(instance\): 3 item(s)
+- **LOW** S61 Change data capture or replication (publication, merge publication, distribution) in user databases - \(instance\): 1 item(s)
 - **LOW** S62 Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases - \(instance\): 2 item(s)
 
 ## Findings
@@ -247,7 +248,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 | trigger | object_id | type | created | modified | note |
 |---|---|---|---|---|---|
-| lab\_logon\_allow | 535672956 | SQL\_TRIGGER | 2026\-12\-05 20:42:09 | 2026\-12\-05 20:42:09 | enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too |
+| lab\_logon\_allow | 567673070 | SQL\_TRIGGER | 2026\-12\-06 22:34:34 | 2026\-12\-06 22:34:34 | enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too |
 
 **Fix:** Do not drop or disable a listed logon trigger at once: it may enforce a login rule or an audit that the owners rely on. First record its definition (an administrator can script it in SSMS; this report never reads it) and find its owner and purpose. Review its code for anything that can fail or slow down a login: tables it writes to, permissions of the logins it runs as (or its EXECUTE AS), ROLLBACK paths, slow queries and distributed transactions (error 3969). A ROLLBACK in a logon trigger, or an error that dooms its transaction, rejects the login (error 17892), for sysadmin members too, and its messages go to the SQL Server error log, not to the user. Before any change, confirm that an administrator can open the dedicated administrator connection (DAC) on this server: DAC, or starting the Database Engine in minimal configuration (-f), is the documented way back in when a logon trigger blocks every connection. Test the change on a non-production server, then apply it in an agreed window with an administrator session kept open, and confirm normal logins still work. This check reads sys.server_triggers and sys.server_trigger_events only: it never reads the trigger body, so it cannot tell whether the trigger blocks anyone or how long it takes. Disabled logon triggers are not listed.
 
@@ -486,6 +487,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Change nothing until each listed database's owner says whether the setting is intended: all three are often deliberate, and this check only makes them visible. Never turn a listed setting off as routine cleanup. For PARAMETERIZATION FORCED, Microsoft says it can cut compilations for workloads with many similar ad hoc queries, but because eligible literals become parameters the optimizer can choose plans that suit some values badly and is less likely to use indexed views or indexes on computed columns. If the owner suspects bad plans, compare plans and timings for the affected queries first; a TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint can change one query form without changing the database. Changing the database option changes parameterization for eligible statements across the database (Microsoft lists exceptions), and Microsoft says setting it flushes that database's cached plans, so record the current value, test with the owner, and change it only in an agreed window. For ALLOW_SNAPSHOT_ISOLATION and READ_COMMITTED_SNAPSHOT, Microsoft says changes keep row versions in the version store: in tempdb, or in the database itself when accelerated database recovery (ADR) is on. Watch that space: size tempdb (or the database) for it, and look for long-running transactions, which keep old versions from being cleaned up. Turning ALLOW_SNAPSHOT_ISOLATION off makes transactions that ask for SNAPSHOT isolation fail. Turning READ_COMMITTED_SNAPSHOT off makes READ COMMITTED reads take shared locks again, so readers and writers can block each other, and code written for versioned reads may behave differently; Microsoft also says the ALTER DATABASE that changes it must be the only connection in the database. So treat either change as a tested application change with the owner, never a quick fix. A PENDING row is a change still in progress: check it again later before acting. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read which sessions use these isolation levels, plan quality, or version store size.
 
+### S61 [LOW] Change data capture or replication (publication, merge publication, distribution) in user databases (Configuration, \(instance\))
+
+| database | feature | log_reuse_wait | note |
+|---|---|---|---|
+| CdcOn | change data capture | NOTHING | CDC on: the log truncation point does not advance until the capture process has read the changes marked for capture \(the CDC capture job, or the Log Reader Agent when transactional replication also runs\), so if that process stops, the log can keep growing; may be deliberate |
+
+**Fix:** Change nothing until each listed database's owner confirms the feature is intended: change data capture and replication are usually deliberate, and this check only makes them visible. Never disable change data capture or remove replication as routine cleanup: disabling CDC drops its change tables and the change data in them, and removing replication breaks the subscribers that depend on it. For a change data capture database, Microsoft says the log truncation point does not advance until the capture process has read the changes marked for capture, even in SIMPLE recovery. If tables are enabled for capture, confirm the applicable capture process is running: the CDC capture job under SQL Server Agent, or the Log Reader Agent when transactional replication supplies capture (then there is no separate capture job); database-level CDC enablement alone need not create a capture job. sys.sp_cdc_help_jobs, run in that database by a db_owner member, lists the CDC job configuration only, not whether a job is running: check the Agent job history for that. For a transactional publication, confirm the Log Reader Agent is running (Replication Monitor). For a distribution database, confirm the distribution agents and the distribution cleanup job are running and watch its size. The log_reuse_wait column is the reason recorded at the last checkpoint, not current pressure: a short REPLICATION wait is normal while the capture process or Log Reader Agent catches up. If REPLICATION stays and the log keeps growing, have the DBA find why the job stopped and restart it with the owner (D10 also shows log space held in each database). Never mark transactions as already replicated (sp_repldone) or switch the recovery model just to free log space: that can lose changes the capture process or subscribers still need. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read job status, agent history, latency or log size, and it does not list subscriber databases (sys.databases.is_subscribed is not used and always returns 0).
+
 ### S62 [LOW] Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases (Configuration, \(instance\))
 
 | database | value | note |
@@ -524,7 +533,8 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 | trigger | object_id | type | ddl_events | created | modified |
 |---|---|---|---|---|---|
-| lab\_ddl\_createdb | 551673013 | SQL\_TRIGGER | 1 | 2026\-12\-05 20:42:09 | 2026\-12\-05 20:42:09 |
+| lab\_ddl\_createdb | 583673127 | SQL\_TRIGGER | 1 | 2026\-12\-06 22:34:34 | 2026\-12\-06 22:34:34 |
+| tr\_MScdc\_db\_ddl\_event | 599673184 | SQL\_TRIGGER | 2 | 2026\-12\-06 22:34:35 | 2026\-12\-06 22:34:35 |
 
 ### D06 File sizes - DemoShop
 

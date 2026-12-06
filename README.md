@@ -99,6 +99,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S58 | Server default `fill factor (%)` below 100 in use or configured (0 and 100 both mean full pages), with any change waiting for a service restart | low |
 | S59 | User databases with `DELAYED_DURABILITY` FORCED (medium concern) or ALLOWED, or target recovery time 0 (legacy automatic checkpoints) (low concern) | medium |
 | S60 | User databases with `PARAMETERIZATION FORCED`, `ALLOW_SNAPSHOT_ISOLATION` ON (or PENDING), or `READ_COMMITTED_SNAPSHOT` ON; often deliberate, listed so plan and version store effects are visible | low |
+| S61 | User databases with change data capture on, or marked as a transactional/snapshot publication, merge publication or distribution database, with `log_reuse_wait_desc`; usually deliberate; listed for owner review and monitoring of the relevant processes | low |
 | S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so stale-statistics plans are visible | low |
 | S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or `RECURSIVE_TRIGGERS` ON (low concern); only non-default values are listed | medium |
 | D03 | Left-prefix overlapping indexes | low |
@@ -410,8 +411,14 @@ trigger `lab_logon_allow` whose body only sets `NOCOUNT` (it cannot block a logi
 later lab login passes through it), an enabled DDL trigger `lab_ddl_createdb` on
 `CREATE_DATABASE`, and a disabled logon trigger `lab_logon_disabled` as the control. The
 assert checks that the reader's S44 result is exactly `lab_logon_allow` and S45 exactly
-`lab_ddl_createdb`, with the `object_id` and dates sa read. The not-judged, CLR and
-multi-event branches have offline tests only. The sample report shows the lab result:
+`lab_ddl_createdb` plus `tr_MScdc_db_ddl_event`, with the `object_id` and dates sa read.
+`tr_MScdc_db_ddl_event` is a server trigger that, in the lab container,
+[`sys.sp_cdc_enable_db`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sys-sp-cdc-enable-db-transact-sql)
+created when the S61 seed (`lab/seed-cdc.sql`, which runs after `lab/seed-triggers.sql`) turns on
+change data capture; it fires on `ALTER_DATABASE` and `DROP_DATABASE` (two event rows). S45 does
+not hide Microsoft-created triggers: it lists every enabled server-level DDL trigger as context,
+so on a server that uses change data capture this trigger is expected there. The not-judged and
+CLR branches have offline tests only. The sample report shows the lab result:
 S44 lists `lab_logon_allow`, S45 lists `lab_ddl_createdb`, and the disabled trigger is in neither.
 
 S46 (low) reports no enabled audit in runtime `STARTED` state, no started unfiltered audit
@@ -821,6 +828,41 @@ and no `RECONFIGURE`. The assert reads every database's settings as sa and check
 the reader's rows matches; the PENDING states and not-judged branches have offline tests only.
 The sample report shows the lab result: S60 lists `ParamForced`,
 `RcsiOn` and `SnapAllow` only.
+
+S61 (low) reads `is_cdc_enabled`, `is_published`, `is_merge_published`, `is_distributor` and
+`log_reuse_wait_desc` in
+[`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+(which the reader already reads; no new grant) for each ONLINE user database (`database_id` above 4,
+database snapshots skipped). It returns one row per database and feature: `change data capture`,
+`publication` (transactional or snapshot), `merge publication` and `distribution database`, each with
+the database's `log_reuse_wait_desc`. `is_subscribed` is not read: Microsoft documents that the column
+is not used and always returns 0, so S61 does not list subscriber databases. These features are usually
+deliberate, so the wording is conditional and every row is low: the row makes the feature visible, it is
+not a defect.
+[Change data capture](https://learn.microsoft.com/sql/relational-databases/track-changes/about-change-data-capture-sql-server)
+keeps the log truncation point from advancing until the capture process has read the changes marked for
+capture, even in SIMPLE recovery. That process is the CDC capture job, or the Log Reader Agent when
+transactional replication also runs; enabling CDC on the database alone, with no captured table, need
+not create a capture job. Transactional replication holds log records until the Log Reader Agent reads
+them; merge and snapshot replication do not hold the log this way. If the capture process stops, the
+log can keep growing and `log_reuse_wait_desc` shows `REPLICATION`. `log_reuse_wait_desc` is the reason recorded at the last checkpoint, not current pressure
+(D10 flags log space held per database). The Fix asks the owner first, says to confirm the capture process
+(CDC capture job or Log Reader Agent), the Log Reader Agent or the distribution cleanup job are
+running (`sys.sp_cdc_help_jobs` lists job configuration
+only, needs db_owner in that database, and does not show whether a job is running), and never to disable CDC (which drops its change tables), remove replication, mark transactions
+as replicated (`sp_repldone`) or switch the recovery model just to free log space.
+Databases that are not ONLINE are not judged (S41 lists them). An ONLINE user database with a NULL or
+undocumented flag (for example closed by `AUTO_CLOSE`), or databases with files in `sys.master_files`
+but no `sys.databases` row the reader can see, give an `unknown` row, stored as a check error (not
+judged), never a pass. S61 does not read job status, agent history, latency or log size. Lab proof 38
+(`lab/seed-cdc.sql`, `lab/assert-cdc.py`) plants CdcOn (`sys.sp_cdc_enable_db`, no table enabled, so
+no Agent job is needed) and the CdcControl control in the throwaway container; the seed fails loudly if
+`sys.sp_cdc_enable_db` does not take effect. sa reads every database's flags just before and just after
+the reader's run; if any flag or `log_reuse_wait_desc` of a listed database differs between the two reads,
+the assert reports INCONCLUSIVE (exit 4, not evidence) instead of comparing, otherwise it checks that every
+column of the reader's rows matches. Publication, merge publication and distribution
+database flags need a configured distributor, so they and the not-judged branches have offline tests
+only. The sample report shows the lab result: S61 lists `CdcOn` only.
 
 S62 (low) reads `is_auto_update_stats_async_on` and `is_auto_update_stats_on` in
 [`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
@@ -1242,7 +1284,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 67 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 68 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
