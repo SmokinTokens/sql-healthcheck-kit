@@ -221,12 +221,14 @@ class S54CheckTests(unittest.TestCase):
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 58)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
-        self.assertIn("S54 has offline tests only so far; the sample report shows it as not run.", readme)
+        self.assertIn("The sample report shows the lab result: S54 lists no row", readme)
 
-    def test_sample_marks_s54_not_run(self):
+    def test_sample_has_real_s54_result(self):
+        # Lab run 2026-12-05: the lab cache stays below the 512 MB floor, so S54 lists no row.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s54 = json.load(f)["results"]["server"]["S54"]
-        self.assertEqual(s54, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s54)
+        self.assertEqual(s54["rows"], [])
 
     def test_compare(self):
         def res(s54):

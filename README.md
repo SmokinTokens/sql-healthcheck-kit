@@ -640,7 +640,8 @@ the throwaway container. The lab cache is far below 512 MB, so the assert does n
 S54's own SQL as sa with both thresholds set to 0 (the only text change), checks that the planted batches
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
-the byte). S54 has offline tests only so far; the sample report shows it as not run.
+the byte). The sample report shows the lab result: S54
+lists no row (single-use plans were 39% of a 317 MB cache, below the 512 MB floor).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
