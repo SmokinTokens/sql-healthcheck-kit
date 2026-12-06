@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 53 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 54 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 22 medium, 19 low** findings.
+**4 high, 23 medium, 19 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -46,6 +46,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S53 Stored procedures in master marked to run at every service start - \(instance\): 1 item(s)
 - **MEDIUM** S56 Risky legacy engine settings (priority boost, fiber mode, worker threads, affinity) - \(instance\): 1 item(s)
 - **MEDIUM** S59 Delayed durability forced or allowed, or legacy automatic checkpoints, in user databases - \(instance\): 3 item(s)
+- **MEDIUM** S63 AUTO_CREATE_STATISTICS OFF or RECURSIVE_TRIGGERS ON in user databases - \(instance\): 2 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -299,6 +300,15 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | LegacyCkpt | target recovery time | 0 | low | legacy automatic checkpoints \(paced by the server recovery interval option\); indirect checkpoints with 60 seconds are the default for databases created on SQL Server 2016 and later |
 
 **Fix:** Change nothing until each listed database's owner says whether the setting is intended: delayed durability and a fixed checkpoint mode can be deliberate choices for throughput. The concern column ranks each row. For DELAYED_DURABILITY = FORCED, Microsoft says commits return before their log records are written to disk, except cross-database and distributed transactions and writes to change-tracked tables, which stay fully durable; committed transactions not yet flushed are lost on a crash and also on a planned shutdown or restart; availability group and mirroring secondaries get no durability guarantee for them, and log backups and log shipping carry only transactions already written to disk. Ask the owner how much recent work the application can lose. If it can lose none, record the current value so it can be set back, test the workload with full durability (every commit then waits for its log write, so a write-heavy workload can slow down), then in an agreed window run ALTER DATABASE <name> SET DELAYED_DURABILITY = DISABLED. If the owner accepts that loss window and keeps delayed durability, schedule sys.sp_flush_log in each listed database: it hardens the commits made before the call, but later commits stay exposed until the next flush, and under FORCED a COMMIT that asks for full durability is still delayed. For ALLOWED, only transactions that ask for it (COMMIT ... WITH (DELAYED_DURABILITY = ON) or a natively compiled atomic block) are delayed durable: find that code with the owner before any change, because DISABLED makes those commits fully durable and slower. For target recovery time 0, Microsoft says indirect checkpoints with a 60-second target are the default for databases created on SQL Server 2016 and later, so a database upgraded or attached from an older version can still use automatic checkpoints paced by the server recovery interval option. Microsoft also says an online transactional workload can see performance degradation with indirect checkpoints, because the background writer can add write load. So record the current value, test with the owner, and only then, in an agreed window, run ALTER DATABASE <name> SET TARGET_RECOVERY_TIME = 60 SECONDS; it takes effect at once without a restart; watch write I/O afterwards and set it back if it hurts. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read which transactions use delayed durability, the recovery interval option, or actual recovery times.
+
+### S63 [MEDIUM] AUTO_CREATE_STATISTICS OFF or RECURSIVE_TRIGGERS ON in user databases (Configuration, \(instance\))
+
+| database | setting | value | concern | note |
+|---|---|---|---|---|
+| NoAutoCreate | auto create statistics | OFF | medium | OFF: the optimizer does not create the single\-column statistics it would use at compile time, so estimates and query plans can be poor; the default is ON |
+| RecTrig | recursive triggers | ON | low | ON: an AFTER trigger can fire itself again through its own changes while the server nested triggers option allows nesting \(up to 32 levels\); the default is OFF; may be deliberate |
+
+**Fix:** Change nothing until each listed database's owner says whether the setting is intended; this check only makes it visible. Record the current value first. AUTO_CREATE_STATISTICS OFF (medium): Microsoft recommends the default ON for most databases and says OFF can cause suboptimal query plans and degraded query performance. Some vendors turn it off on purpose and manage statistics themselves, so ask the owner (and the application vendor) first; if they agree, test ALTER DATABASE ... SET AUTO_CREATE_STATISTICS ON in an agreed window, and expect some recompiles as new statistics are created. RECURSIVE_TRIGGERS ON (low): an AFTER trigger can fire itself again through its own changes, which some designs rely on (for example hierarchy updates). Never turn it off as routine cleanup: first review each AFTER trigger in the database with its owner, because turning it off changes what those triggers do. Turning it off prevents only direct recursion of AFTER triggers; Microsoft says indirect recursion also needs the server nested triggers option set to 0, which is a separate instance-wide change for the owner. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read statistics, triggers or the server nested triggers option.
 
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
