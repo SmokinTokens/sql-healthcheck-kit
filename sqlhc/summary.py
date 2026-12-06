@@ -74,6 +74,7 @@ IMPACT = {
     "S55": "The backup checksum default is off or has a change waiting for RECONFIGURE, so backups that do not say CHECKSUM may skip page verification and carry a damaged page unnoticed.",
     "S56": "These engine options are set away from the default 0 or have a change waiting, and Microsoft advises against or rarely needs them, so they can risk stability or limit CPU and worker use.",
     "S57": "These optional features are on or configured on, which may be intended, and each adds a way to run code, send mail or reach other servers; check who uses each before any change.",
+    "S58": "The server default fill factor is or will be below 100, so new indexes created without their own fill factor may leave free space on each page and need more reads and memory.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

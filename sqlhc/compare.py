@@ -135,6 +135,9 @@ KEY_COLS = {
     # S57: one row per listed option, keyed on the option name; values, pending and note are
     # details, so on -> configured off (pending) is changed, not fixed plus new.
     "S57": ["option"],
+    # S58: at most one row (the server default fill factor); values, pending and note are
+    # details, so a pending change is changed, not fixed plus new.
+    "S58": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

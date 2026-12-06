@@ -758,6 +758,17 @@
       "on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it"
      ]
     ]
+   },
+   "S58": {
+    "rows": [
+     [
+      "0",
+      "90",
+      "0",
+      "configured value waits for a service restart (static option)",
+      "full pages (0 or 100) in use; the configured lower default is not in use yet"
+     ]
+    ]
    }
   },
   "db": {
