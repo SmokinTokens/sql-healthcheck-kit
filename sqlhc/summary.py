@@ -72,6 +72,7 @@ IMPACT = {
     "S53": "These procedures in master are marked to run at service start with sysadmin permissions, now or once scan for startup procs is on; the check does not read their code.",
     "S54": "Single-use ad hoc plans hold at least 512 MB and a quarter of the plan cache with optimize for ad hoc workloads off, which can waste memory; whether the option helps depends on the workload.",
     "S55": "The backup checksum default is off or has a change waiting for RECONFIGURE, so backups that do not say CHECKSUM may skip page verification and carry a damaged page unnoticed.",
+    "S56": "These engine options are set away from the default 0 or have a change waiting, and Microsoft advises against or rarely needs them, so they can risk stability or limit CPU and worker use.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

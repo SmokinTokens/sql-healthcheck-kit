@@ -72,6 +72,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting with a recorded grant outside the `sysadmin` role and its direct members (credential name and identity only, never the secret) | medium |
 | S52 | Cross-database ownership chaining: the server option on (or configured on), and each user database with `DB_CHAINING` on (master, tempdb and msdb skipped) | medium |
 | S53 | Stored procedures in `master` marked to run at every service start (`sp_procoption` `startup`), with create/modify dates and the `scan for startup procs` setting; the body is never read | medium |
+| S56 | Legacy engine settings away from the default 0, or with a change waiting: `priority boost` and `lightweight pooling` (medium concern), `max worker threads` and the CPU / I/O `affinity` masks (low concern) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -673,6 +674,31 @@ that every column of the reader's row matches. The pending-`RECONFIGURE` and not
 have offline tests only. The sample report shows the lab result: S55
 lists one row (0 in use, 0 configured).
 
+S56 (medium) reads seven server options in `sys.configurations` (which the reader already reads; no
+new grant): [`priority boost`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-priority-boost-server-configuration-option),
+[`lightweight pooling`](https://learn.microsoft.com/sql/database-engine/configure-windows/lightweight-pooling-server-configuration-option) (fiber mode),
+[`max worker threads`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-worker-threads-server-configuration-option),
+[`affinity mask`](https://learn.microsoft.com/sql/database-engine/configure-windows/affinity-mask-server-configuration-option),
+[`affinity I/O mask`](https://learn.microsoft.com/sql/database-engine/configure-windows/affinity-input-output-mask-server-configuration-option) and, where present,
+the two `affinity64` masks. All default to `0`. It lists one row per option whose value in use is not
+`0`, or whose configured value differs from the value in use, with the value in use, the configured
+value, the default and a `pending` column that says whether the change waits for `RECONFIGURE` or, for
+a static option (`is_dynamic` = 0), a service restart. The check is medium, and a `concern` column ranks
+each row: medium for `priority boost` (Microsoft says it can interfere with smooth server functioning
+and is deprecated) and `lightweight pooling` (Microsoft recommends avoiding fiber mode in any version
+because of known stability and compatibility issues), low for `max worker threads` and the affinity
+masks (Microsoft says the defaults are best for most systems and calls affinity a specialized setting).
+If one of the five core options has no `sys.configurations` row, S56 returns an `unknown` row, stored as
+a check error (not judged), never a pass. S56 does not read the schedulers or process affinity set by
+`ALTER SERVER CONFIGURATION`. The Fix asks the server owner why each option was set first (some are
+set on Microsoft Support advice or to share a host), records the current values, changes one option at
+a time in an agreed window, and plans the restart a static option needs. Lab proof 30
+(`lab/seed-workers.sql`, `lab/assert-legacyopts.py`) configures `max worker threads` to 512 on the
+throwaway container, reads all seven options as sa and checks that every column of the reader's rows
+matches; the lab never sets `priority boost` or `lightweight pooling`, so those and the affinity rows
+stay at `0` as controls and their branches have offline tests only. S56 has not run in the lab yet: the
+sample report shows it as not run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1017,7 +1043,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 59 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 60 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

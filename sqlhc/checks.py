@@ -1853,6 +1853,75 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'backup ch
                "RECONFIGURE. This check reads sys.configurations only: it does not read how backups "
                "are taken or whether any backup used CHECKSUM.",
     },
+    {
+        # Risky legacy engine settings: priority boost, lightweight pooling (fiber mode), max worker
+        # threads and the CPU / I/O affinity masks (including the affinity64 masks). All default to 0.
+        # One row per option whose value in use is not 0, or whose configured value differs from
+        # the value in use (is_dynamic says whether it waits for RECONFIGURE or a service restart).
+        # concern is per row: medium for priority boost and lightweight pooling (Microsoft warns of
+        # stability problems), low for the others (specialized settings Microsoft says are rarely
+        # needed). Reads sys.configurations only (the reader already does; no new grant). It does not
+        # read schedulers or process affinity set by ALTER SERVER CONFIGURATION. Fail closed: when
+        # any of the five core options has no sys.configurations row, an 'unknown' row is stored as
+        # a check error (not judged). The affinity64 rows are optional.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-priority-boost-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/lightweight-pooling-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-worker-threads-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/affinity-mask-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/affinity-input-output-mask-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/affinity64-mask-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/affinity64-input-output-mask-server-configuration-option
+        "id": "S56", "title": "Risky legacy engine settings (priority boost, fiber mode, worker threads, affinity)",
+        "area": "Configuration",
+        "sql": """SELECT c.opt, CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)), '0',
+ CASE WHEN c.opt IN ('priority boost', 'lightweight pooling') THEN 'medium' ELSE 'low' END,
+ CASE WHEN c.cfg = c.in_use THEN 'none'
+  WHEN c.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.in_use = 0 THEN 'default 0 in use; the configured value is not in use yet'
+  WHEN c.opt = 'priority boost' THEN 'on: Microsoft says it can interfere with smooth server functioning and is deprecated'
+  WHEN c.opt = 'lightweight pooling' THEN 'on (fiber mode): Microsoft recommends avoiding it in any version (stability and compatibility issues)'
+  WHEN c.opt = 'max worker threads' THEN 'fixed worker thread limit; the default 0 lets SQL Server size it at startup'
+  WHEN c.opt IN ('affinity mask', 'affinity64 mask') THEN 'CPU affinity set; Microsoft says the default affinity is best in most cases'
+  ELSE 'I/O affinity set; Microsoft says the default affinity is best in most cases' END
+FROM (SELECT CAST(name AS nvarchar(35)) AS opt, CAST(value_in_use AS int) AS in_use,
+  CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations
+ WHERE name IN ('priority boost', 'lightweight pooling', 'max worker threads', 'affinity mask',
+  'affinity I/O mask', 'affinity64 mask', 'affinity64 I/O mask')) c
+WHERE c.in_use <> 0 OR c.cfg <> c.in_use
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', '0', 'unknown', 'unknown',
+ 'unknown: priority boost, lightweight pooling, max worker threads, affinity mask or affinity I/O mask has no sys.configurations row'
+WHERE (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name IN ('priority boost', 'lightweight pooling',
+ 'max worker threads', 'affinity mask', 'affinity I/O mask')) < 5
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read priority boost, lightweight pooling, max "
+                              "worker threads or the affinity masks in sys.configurations"},
+        "severity": "medium",
+        "fix": "Ask the server owner why each listed option was set before changing anything: some are "
+               "set on purpose, for example on Microsoft Support advice or to share a host's CPUs with "
+               "other instances. The concern column ranks each row. Microsoft says priority boost can "
+               "interfere with smooth server functioning, should be used only in exceptional cases, and "
+               "is deprecated. Microsoft recommends avoiding lightweight pooling (fiber mode) in any "
+               "version because of known stability and compatibility issues; features such as "
+               "hierarchyid, replication and Policy-Based Management do not work properly in fiber mode. "
+               "For max worker threads Microsoft says the default 0 is best for most systems; a fixed "
+               "value that is too low can leave requests waiting for a worker (THREADPOOL waits), so "
+               "test any change against the real workload. Microsoft says the default affinity is best "
+               "in most cases and calls affinity a specialized setting; affinity mask is deprecated in "
+               "favor of ALTER SERVER CONFIGURATION SET PROCESS AFFINITY, and the same CPU must never be "
+               "set in both affinity mask and affinity I/O mask. To change an option, record the current "
+               "value and value in use first so it can be set back, then in an agreed window run "
+               "sp_configure '<option>', <value>; RECONFIGURE; (advanced options). Change one option at "
+               "a time. The pending column says whether a configured value waits for RECONFIGURE or, "
+               "for a static option, for a service restart, so plan the restart with the owner. This "
+               "check reads sys.configurations only: it does not read the schedulers, process affinity "
+               "set by ALTER SERVER CONFIGURATION, or the workload.",
+    },
 ]
 
 DB_CHECKS = [
