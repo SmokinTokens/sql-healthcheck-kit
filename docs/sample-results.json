@@ -769,6 +769,31 @@
       "full pages (0 or 100) in use; the configured lower default is not in use yet"
      ]
     ]
+   },
+   "S59": {
+    "rows": [
+     [
+      "DurAllowed",
+      "delayed durability",
+      "ALLOWED",
+      "low",
+      "ALLOWED: a transaction that asks for delayed durability can be lost on a crash, restart or failover after its commit; other commits stay fully durable"
+     ],
+     [
+      "DurForced",
+      "delayed durability",
+      "FORCED",
+      "medium",
+      "FORCED: single-database commits are delayed durable (cross-database, distributed and change-tracked ones stay fully durable), so recent commits can be lost on a crash, restart or failover"
+     ],
+     [
+      "LegacyCkpt",
+      "target recovery time",
+      "0",
+      "low",
+      "legacy automatic checkpoints (paced by the server recovery interval option); indirect checkpoints with 60 seconds are the default for databases created on SQL Server 2016 and later"
+     ]
+    ]
    }
   },
   "db": {

@@ -59,6 +59,7 @@ as_sa "$HERE/seed-proxies.sql"
 as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
+as_sa "$HERE/seed-durability.sql"
 as_sa "$HERE/seed-startup.sql"
 # seed-workers runs RECONFIGURE, which clears the plan cache, so it runs before seed-plancache.
 as_sa "$HERE/seed-workers.sql"
@@ -448,3 +449,19 @@ echo "ok: fill factor (sa, sys.configurations): $FILLFACTOR"
 # read predicts, every column compared: the one row with 0 in use and 90 configured, waiting for a
 # service restart (static option).
 python3 "$HERE/assert-fillfactor.py" "$OUT/results.json" "$FILLFACTOR"
+
+# Read, as sa and independent of S59, every database's delayed durability and target recovery
+# time as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<delayed_durability>|<target_recovery_time>;'
+# (NULL read as -1). seed-durability.sql planted DurForced (FORCED), DurAllowed (ALLOWED),
+# LegacyCkpt (target 0) and the DurControl control (defaults).
+DURABILITY=$(echo "SET NOCOUNT ON; SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(COALESCE(CAST(state AS int), -1) AS varchar(11)), '|', CASE WHEN source_database_id IS NULL THEN '0' ELSE '1' END, '|', CAST(COALESCE(delayed_durability, -1) AS varchar(11)), '|', CAST(COALESCE(target_recovery_time_in_seconds, -1) AS varchar(11)), ';') FROM sys.databases ORDER BY database_id;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || DURABILITY=""
+case "$DURABILITY" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read delayed durability and target recovery time as sa"; exit 1;; esac
+echo "ok: delayed durability and target recovery time (sa, sys.databases): $(printf '%s' "$DURABILITY" | tr -cd ';' | wc -c) database(s)"
+
+# Proof 33: the reader login ran S59 (delayed durability and legacy checkpoints) and listed exactly
+# the rows sa's read predicts, every column compared: DurForced (FORCED, medium), DurAllowed
+# (ALLOWED, low) and LegacyCkpt (target recovery time 0, low); not the DurControl control or the
+# system databases.
+python3 "$HERE/assert-durability.py" "$OUT/results.json" "$DURABILITY"

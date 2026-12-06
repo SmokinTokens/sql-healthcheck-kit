@@ -2048,6 +2048,98 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill fact
                "value waits for a restart. This check reads sys.configurations only: it does not read "
                "per-index fill factors, page splits or page density.",
     },
+    {
+        # Delayed durability and legacy automatic checkpoints, per user database (database_id > 4,
+        # so master, tempdb, model and msdb are skipped; database snapshots are skipped too, as they
+        # carry their source's settings). From sys.databases only (the reader already reads it; no
+        # new grant):
+        #   delayed_durability 2 = FORCED: single-database commits are delayed durable (concern
+        #     medium); cross-database, distributed and change-tracked transactions stay fully durable;
+        #   delayed_durability 1 = ALLOWED: a transaction that asks for it is delayed durable
+        #     (concern low); 0 = DISABLED, the default, is not listed;
+        #   target_recovery_time_in_seconds 0: automatic checkpoints set by the server 'recovery
+        #     interval' option (concern low). Indirect checkpoints (60 s) are the default for new
+        #     databases since SQL Server 2016; databases created on older versions keep 0.
+        # Microsoft: delayed durable commits not yet flushed are lost on a crash or on any
+        # shutdown/restart, AG/mirroring secondaries get no durability guarantee for them, and log
+        # backups and log shipping carry only hardened transactions. Only ONLINE databases are
+        # judged (sys.databases values can be NULL otherwise; S41 lists every database that is not
+        # ONLINE). Fail closed: an ONLINE user database whose value is NULL or not documented, or
+        # databases with files in sys.master_files but no visible sys.databases row, give an
+        # 'unknown' row (stored as a check error). One severity per check, so the low rows are
+        # under a medium check; the concern column ranks each row.
+        # https://learn.microsoft.com/sql/relational-databases/logs/control-transaction-durability
+        # https://learn.microsoft.com/sql/relational-databases/logs/database-checkpoints-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/logs/change-the-target-recovery-time-of-a-database-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        "id": "S59", "title": "Delayed durability forced or allowed, or legacy automatic checkpoints, in user databases",
+        "area": "Recoverability",
+        "sql": """SELECT d.name, 'delayed durability',
+ CASE WHEN d.delayed_durability = 2 THEN 'FORCED' ELSE 'ALLOWED' END,
+ CASE WHEN d.delayed_durability = 2 THEN 'medium' ELSE 'low' END,
+ CASE WHEN d.delayed_durability = 2
+   THEN 'FORCED: single-database commits are delayed durable (cross-database, distributed and change-tracked ones stay fully durable), so recent commits can be lost on a crash, restart or failover'
+  ELSE 'ALLOWED: a transaction that asks for delayed durability can be lost on a crash, restart or failover after its commit; other commits stay fully durable' END
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.delayed_durability IN (1, 2)
+UNION ALL
+SELECT d.name, 'target recovery time', '0', 'low',
+ 'legacy automatic checkpoints (paced by the server recovery interval option); indirect checkpoints with 60 seconds are the default for databases created on SQL Server 2016 and later'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.target_recovery_time_in_seconds = 0
+UNION ALL
+SELECT '(not readable)', '(sys.databases)', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented delayed durability or target recovery time value (for example closed by AUTO_CLOSE)')
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND (d.delayed_durability IS NULL OR d.delayed_durability NOT IN (0, 1, 2)
+  OR d.target_recovery_time_in_seconds IS NULL OR d.target_recovery_time_in_seconds < 0)
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT '(not visible to this login)', '(sys.databases)', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; settings unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["database", "setting", "value", "concern", "note"],
+        # concern is 'medium' or 'low' on every real row, so 'unknown' there can only be a sentinel.
+        "unjudged": {"col": "concern", "value": "unknown",
+                     "error": "not judged: this login cannot read the delayed durability or target "
+                              "recovery time of every ONLINE user database in sys.databases, or cannot "
+                              "see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "medium",
+        "fix": "Change nothing until each listed database's owner says whether the setting is intended: delayed "
+               "durability and a fixed checkpoint mode can be deliberate choices for throughput. The concern "
+               "column ranks each row. For DELAYED_DURABILITY = FORCED, Microsoft says commits return before "
+               "their log records are written to disk, except cross-database and distributed transactions and "
+               "writes to change-tracked tables, which stay fully durable; committed transactions not yet "
+               "flushed are lost on a crash and also on a planned shutdown or restart; availability group and "
+               "mirroring secondaries get no durability guarantee for them, and log backups and log shipping "
+               "carry only transactions already written to disk. Ask the owner how much recent work the "
+               "application can lose. If it can lose none, record the current value so it can be set back, test "
+               "the workload with full durability (every commit then waits for its log write, so a write-heavy "
+               "workload can slow down), then in an agreed window run ALTER DATABASE <name> SET "
+               "DELAYED_DURABILITY = DISABLED. If the owner accepts that loss window and keeps delayed "
+               "durability, schedule sys.sp_flush_log in each listed database: it hardens the commits made "
+               "before the call, but later commits stay exposed until the next flush, and under FORCED a COMMIT "
+               "that asks for full durability is still delayed. For ALLOWED, only transactions that ask for it "
+               "(COMMIT ... WITH (DELAYED_DURABILITY = ON) or a natively compiled atomic block) are delayed "
+               "durable: find that code with the owner before any change, because DISABLED makes those commits "
+               "fully durable and slower. For target recovery time 0, Microsoft says indirect checkpoints with "
+               "a 60-second target are the default for databases created on SQL Server 2016 and later, so a "
+               "database upgraded or attached from an older version can still use automatic checkpoints paced "
+               "by the server recovery interval option. Microsoft also says an online transactional workload "
+               "can see performance degradation with indirect checkpoints, because the background writer can "
+               "add write load. So record the current value, test with the owner, and only then, in an agreed "
+               "window, run ALTER DATABASE <name> SET TARGET_RECOVERY_TIME = 60 SECONDS; it takes effect at "
+               "once without a restart; watch write I/O afterwards and set it back if it hurts. Databases that "
+               "are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and "
+               "sys.master_files only: it does not read which transactions use delayed durability, the recovery "
+               "interval option, or actual recovery times.",
+    },
 ]
 
 DB_CHECKS = [

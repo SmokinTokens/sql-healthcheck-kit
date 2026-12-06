@@ -138,6 +138,9 @@ KEY_COLS = {
     # S58: at most one row (the server default fill factor); values, pending and note are
     # details, so a pending change is changed, not fixed plus new.
     "S58": [],
+    # S59: one row per database and setting (delayed durability, target recovery time);
+    # value, concern and note are details, so ALLOWED -> FORCED is changed, not fixed plus new.
+    "S59": ["database", "setting"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
