@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 20 medium, 14 low** findings.
+**4 high, 20 medium, 15 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -58,6 +58,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S48 Small fixed autogrowth on large data or log files - \(instance\): 3 item(s)
 - **LOW** S50 Contained database authentication on, or partially contained databases - \(instance\): 2 item(s)
 - **LOW** S51 Default trace turned off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
+- **LOW** S55 Backup checksum default off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -406,6 +407,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Ask the instance owner why the default trace is off before changing it: it may have been turned off on purpose. Microsoft marks the default trace as deprecated and recommends Extended Events instead, so if an Extended Events session already records what your team needs (configuration changes, object creates and drops, file growth, and similar events), leaving it off can be a valid decision; write that down. If nothing replaces it, agree with the owner to turn it back on: record the current values of 'default trace enabled' and 'show advanced options' so they can be set back, then, in an agreed change window, run sp_configure 'show advanced options', 1; RECONFIGURE; sp_configure 'default trace enabled', 1; RECONFIGURE; and set 'show advanced options' back to its recorded value. Microsoft says the change takes effect at once, without a restart; the default trace writes small rollover files (log.trc) to the instance's LOG folder, so check that folder has free space. A configured value that differs from the value in use waits for RECONFIGURE; if it is configured off, find out who changed it before the next RECONFIGURE stops the trace. This check reads sys.configurations only: it does not read sys.traces, so it does not prove the trace is running when the option is on, and it does not read the trace files or look for an Extended Events replacement.
 
+### S55 [LOW] Backup checksum default off, or waiting for RECONFIGURE (Recoverability, \(instance\))
+
+| bc_in_use | bc_configured | note |
+|---|---|---|
+| 0 | 0 | off: a backup that does not say WITH CHECKSUM may skip page\-checksum verification \(compressed backups use CHECKSUM by default; trace flag 3023 is not checked\) |
+
+**Fix:** Ask the backup owner first: a job that explicitly says WITH CHECKSUM already uses checksums. This server default affects only backups that say neither CHECKSUM nor NO_CHECKSUM, including tools that do not expose those options, such as log shipping or maintenance plans (Microsoft names them). Microsoft says checksums can affect workload and backup throughput, so agree a test with the owner. If a backup finds a bad page, it stops with error 3043 under the default STOP_ON_ERROR, so decide who reacts to a failed backup before the change. To turn the default on, record the current value, then in an agreed window run sp_configure 'backup checksum default', 1; RECONFIGURE; (Microsoft: it takes effect immediately; set the recorded value back if backups cause trouble). A backup that says NO_CHECKSUM still overrides it. To see which backups already used checksums, read has_backup_checksums in msdb.dbo.backupset (S26 does this for the last full backup). A backup checksum does not replace a restore test or DBCC CHECKDB. A configured value that differs from the value in use waits for RECONFIGURE. This check reads sys.configurations only: it does not read how backups are taken or whether any backup used CHECKSUM.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -446,7 +455,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S55: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.

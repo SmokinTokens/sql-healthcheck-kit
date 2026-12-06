@@ -670,7 +670,8 @@ restore test or `DBCC CHECKDB`. Lab proof 29 (`lab/assert-bcdefault.py`) needs n
 the option belongs to the server and the lab never changes it: on a fresh container the option is
 `0`, so the reader must list the one `off` row, and the assert reads the option as sa and checks
 that every column of the reader's row matches. The pending-`RECONFIGURE` and not-judged branches
-have offline tests only. The sample report shows S55 as not run until the lab proof has run.
+have offline tests only. The sample report shows the lab result: S55
+lists one row (0 in use, 0 configured).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
