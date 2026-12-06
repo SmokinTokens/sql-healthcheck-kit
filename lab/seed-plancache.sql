@@ -5,7 +5,7 @@
 -- cannot fold them into one plan and each one is a separate Adhoc compiled plan with usecounts
 -- 1 (reading a table keeps the plan from being a zero-cost plan that might not be cached). The
 -- 'optimize for ad hoc workloads' option stays at its default 0 (checked below; never changed).
--- The lab cache stays far below S54's 512 MB threshold, so lab/assert-plancache.py does not
+-- The planted single-use ad hoc plans stay far below S54's 512 MB threshold, so lab/assert-plancache.py does not
 -- expect an S54 row: it runs S54's own SQL with the thresholds at 0, as sa and as the reader,
 -- checks the planted plans are counted, and checks the reader's real S54 result is what sa's
 -- numbers predict. Nothing here clears the plan cache or changes a server option.
