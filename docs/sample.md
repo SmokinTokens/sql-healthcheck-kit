@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 18 medium, 14 low** findings.
+**4 high, 19 medium, 14 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -42,6 +42,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S44 Enabled logon triggers (run at every login) - \(instance\): 1 item(s)
 - **MEDIUM** S47 SQL Server Agent service not running or not set to start automatically - \(instance\): 1 item(s)
 - **MEDIUM** S49 SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin - \(instance\): 2 item(s)
+- **MEDIUM** S52 Cross-database ownership chaining on for the instance, or for user databases - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -257,6 +258,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Do not delete or disable the proxy at once: jobs that use it fail when it changes. First list the job steps that use this proxy (msdb.dbo.sysjobsteps.proxy_id, read as a sysadmin) and agree with their owners who really needs to run operating-system steps. Check what the credential identity can reach on the server, the file shares and the network, and cut it down to the least those jobs need. Then, in an agreed window, remove each principal that should not use the proxy (EXEC msdb.dbo.sp_revoke_login_from_proxy @name = N'<grantee>', @proxy_name = N'<proxy>'): jobs owned by a removed login that use this proxy then fail, so move those steps first. A grant to an msdb role (public above all) reaches every member, now and later: prefer a grant to the few named logins that need it. Remove a subsystem the proxy does not need with sp_revoke_proxy_from_subsystem. Never put the credential secret in a ticket or report. This check reads proxy metadata only: it does not read job steps or Agent role membership in msdb, does not test the credential and does not show what the identity may do. Only direct sysadmin membership is excluded: a login that is sysadmin through a Windows group or a nested server role is still listed; confirm it. A grantee shown as '(principal not found)' points to a dropped principal: match it by grantee_sid.
 
+### S52 [MEDIUM] Cross-database ownership chaining on for the instance, or for user databases (Security, \(instance\))
+
+| name | scope | xdb_in_use | xdb_configured | note |
+|---|---|---|---|---|
+| ChainOn | database | 0 | 0 | DB\_CHAINING on: can be the source or target of an ownership chain with other databases that have it on \(master, tempdb and msdb do by design\) |
+
+**Fix:** Change nothing until the instance owner and each listed database's owner say whether cross-database ownership chaining is needed. Do not turn it off as a first step: procedures, views and functions that read objects in another database through a chain can stop working, and Microsoft says to fully test all applications, including third-party ones, before turning it off on a production server. First record the current values (the server option, and is_db_chaining_on for each database) so they can be set back. Microsoft says a local database user with elevated privileges can exploit ownership chaining to escalate permissions and potentially gain sysadmin, so for each listed database record who owns it (S33) and who can create or change objects in it (db_owner and db_ddladmin members), and review it together with TRUSTWORTHY (S04). If the server option row is listed, Microsoft recommends turning the option off for the instance and turning DB_CHAINING on only for the individual databases that need it: after testing, in an agreed change window, set DB_CHAINING ON for those databases first, then run sp_configure 'cross db ownership chaining', 0 and RECONFIGURE. For a listed database that the owner confirms does not need chaining, run ALTER DATABASE <name> SET DB_CHAINING OFF in an agreed window after testing; keep it on only for trusted, related databases whose owners and object creators you trust. Leave master, tempdb and msdb as they are: chaining is on there by design. Microsoft says the server option needs a sysadmin member and DB_CHAINING needs ALTER ANY DATABASE permission; neither needs a restart. A configured value that differs from the value in use waits for RECONFIGURE; find out who changed it first. This check reads sys.configurations, sys.databases and sys.master_files only: it does not list the objects or chains that use the setting or prove that anyone uses it.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -428,7 +437,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S52: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
