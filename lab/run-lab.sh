@@ -58,6 +58,7 @@ as_sa "$HERE/seed-proxies.sql"
 
 as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
+as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -328,3 +329,18 @@ echo "ok: default trace enabled (sa, sys.configurations): $DTRACE"
 # Proof 25: the reader login ran S51 (default trace turned off) and listed exactly the one row
 # sa's read predicts: default trace enabled 0 in use and configured.
 python3 "$HERE/assert-dtrace.py" "$OUT/results.json" "$DTRACE"
+
+# Read, as sa and independent of S52, the cross db ownership chaining option and every
+# database's chaining setting as 'XDB|<value_in_use>|<value>;' then
+# 'DB|<database_id>|<name>|<is_db_chaining_on>;'. seed-xdbchain.sql left the option at 0 and
+# planted ChainOn (DB_CHAINING ON) and ChainOff (OFF).
+XDBCHAIN=$(echo "SET NOCOUNT ON; SELECT CONCAT('XDB|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'cross db ownership chaining'), 'NULL|NULL'), ';'); SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(CAST(is_db_chaining_on AS int) AS varchar(11)), ';') FROM sys.databases ORDER BY database_id;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || XDBCHAIN=""
+case "$XDBCHAIN" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read cross db ownership chaining as sa"; exit 1;; esac
+echo "ok: cross db ownership chaining and DB_CHAINING (sa, sys.configurations/sys.databases): $(printf '%s' "$XDBCHAIN" | cut -d';' -f1); $(printf '%s' "$XDBCHAIN" | tr -cd ';' | wc -c) item(s)"
+
+# Proof 26: the reader login ran S52 (cross-database ownership chaining) and listed exactly the
+# items sa's read predicts: ChainOn, not the ChainOff control, master, tempdb, msdb or the
+# server option (left at 0).
+python3 "$HERE/assert-xdbchain.py" "$OUT/results.json" "$XDBCHAIN"
