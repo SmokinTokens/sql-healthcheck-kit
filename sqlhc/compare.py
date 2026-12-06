@@ -141,6 +141,9 @@ KEY_COLS = {
     # S59: one row per database and setting (delayed durability, target recovery time);
     # value, concern and note are details, so ALLOWED -> FORCED is changed, not fixed plus new.
     "S59": ["database", "setting"],
+    # S60: one row per database and setting (parameterization, snapshot isolation, read
+    # committed snapshot); value and note are details, so PENDING_ON -> ON is changed.
+    "S60": ["database", "setting"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

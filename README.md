@@ -97,6 +97,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S57 | More surface-area options on, or configured on: `external scripts enabled` (medium concern), `Database Mail XPs`, `remote access` (on by default; deprecated) and `polybase enabled` (low concern); S34's options are not repeated | low |
 | S58 | Server default `fill factor (%)` below 100 in use or configured (0 and 100 both mean full pages), with any change waiting for a service restart | low |
 | S59 | User databases with `DELAYED_DURABILITY` FORCED (medium concern) or ALLOWED, or target recovery time 0 (legacy automatic checkpoints) (low concern) | medium |
+| S60 | User databases with `PARAMETERIZATION FORCED`, `ALLOW_SNAPSHOT_ISOLATION` ON (or PENDING), or `READ_COMMITTED_SNAPSHOT` ON; often deliberate, listed so plan and version store effects are visible | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -788,6 +789,35 @@ that every column of the reader's rows matches; the not-judged branches have off
 The sample report shows the lab result: S59 lists `DurAllowed`,
 `DurForced` and `LegacyCkpt` only.
 
+S60 (low) reads `is_parameterization_forced`, `snapshot_isolation_state` and
+`is_read_committed_snapshot_on` in
+[`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+(which the reader already reads; no new grant) for each ONLINE user database (`database_id` above 4,
+database snapshots skipped). It returns one row per database and setting: `PARAMETERIZATION FORCED`,
+`ALLOW_SNAPSHOT_ISOLATION` ON, PENDING_ON or PENDING_OFF, and `READ_COMMITTED_SNAPSHOT` ON. The
+defaults (`SIMPLE`, OFF, OFF) are not listed. All three are often deliberate, so the wording is
+conditional and every row is low: the row makes the setting visible, it is not a defect.
+[Forced parameterization](https://learn.microsoft.com/sql/relational-databases/query-processing-architecture-guide#forced-parameterization)
+can cut compilations, but literals become parameters, so the optimizer can pick plans that suit some
+values badly and is less likely to use indexed views or indexes on computed columns.
+[Row versioning](https://learn.microsoft.com/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide)
+keeps row versions in the version store in `tempdb`, or in the database itself when accelerated
+database recovery (ADR) is on, so the Fix says to watch that space and long-running transactions.
+The Fix asks the owner first, never turns a setting off as routine cleanup, names a `TEMPLATE` plan
+guide as a per-query alternative, and says that turning snapshot isolation off makes `SNAPSHOT`
+transactions fail and that turning read committed snapshot off brings back shared-lock blocking and
+[needs the only connection in the database](https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options).
+Databases that are not ONLINE are not judged (S41 lists them). An ONLINE user database with a NULL or
+undocumented value (for example closed by `AUTO_CLOSE`), or databases with files in `sys.master_files`
+but no `sys.databases` row the reader can see, give an `unknown` row, stored as a check error (not
+judged), never a pass. S60 does not read which sessions use these isolation levels, plan quality or
+version store size. Lab proof 34 (`lab/seed-versioning.sql`, `lab/assert-versioning.py`) plants
+ParamForced (`FORCED`), SnapAllow (`ALLOW_SNAPSHOT_ISOLATION` ON), RcsiOn (`READ_COMMITTED_SNAPSHOT`
+ON) and the VerControl control (defaults) in the throwaway container, with no server option change
+and no `RECONFIGURE`. The assert reads every database's settings as sa and checks that every column of
+the reader's rows matches; the PENDING states and not-judged branches have offline tests only.
+The sample report does not have a lab result for S60 yet (it shows S60 as not run).
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1132,7 +1162,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 63 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 64 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
