@@ -35,7 +35,7 @@ NOTE_EXT = ("on: callers with permission can run R, Python or other language scr
             "(sp_execute_external_script) when Machine Learning Services or Language Extensions is installed")
 NOTE_MAIL = "on: Database Mail can send mail from this server; Agent alerts and job notifications often use it"
 NOTE_REMOTE = ("on (the default 1): deprecated remote stored procedure calls between SQL Server instances "
-               "are allowed; log shipping status reports need it")
+               "are allowed; linked servers and log shipping status reports can need it")
 NOTE_POLYBASE = "on: PolyBase can query external data sources from T-SQL"
 REMOTE_DEFAULT_ROW = ["remote access", "1", "1", "1", "low", "none", NOTE_REMOTE]
 UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "unknown",
@@ -180,19 +180,22 @@ class S57CheckTests(unittest.TestCase):
                  "Database Mail profiles and accounts in msdb",
                  "turning it off silences them",
                  "deprecated and will be removed in a future version",
-                 "linked servers",
+                 "sp_addlinkedserver as well as sp_addserver",
+                 "leave it on while linked servers",
                  "log shipping status reports or the LSAlert job",
+                 "owner review, a workload test and a service restart",
                  "sys.external_data_sources",
                  "record the current value and value in use first",
                  "in an agreed window",
                  "RECONFIGURE",
                  "Change one option at a time",
-                 "service restart",
+                 "for a static option such as remote access, for a service restart",
                  "it does not read who calls these features"]
         pos = [fix.find(p) for p in order]
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
-        for bad in ("WITH OVERRIDE", "restart the service now", "always", "immediately", "DROP "):
+        for bad in ("WITH OVERRIDE", "restart the service now", "always", "immediately", "DROP ",
+                    "move remote stored procedure calls to linked servers"):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):

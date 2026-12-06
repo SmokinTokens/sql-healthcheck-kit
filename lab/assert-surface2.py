@@ -31,7 +31,7 @@ NOTE_EXT = ("on: callers with permission can run R, Python or other language scr
             "(sp_execute_external_script) when Machine Learning Services or Language Extensions is installed")
 NOTE_MAIL = "on: Database Mail can send mail from this server; Agent alerts and job notifications often use it"
 NOTE_REMOTE = ("on (the default 1): deprecated remote stored procedure calls between SQL Server instances "
-               "are allowed; log shipping status reports need it")
+               "are allowed; linked servers and log shipping status reports can need it")
 NOTE_POLYBASE = "on: PolyBase can query external data sources from T-SQL"
 UNKNOWN_NOTE = "unknown: Database Mail XPs or remote access has no sys.configurations row"
 SEEDED = "Database Mail XPs"

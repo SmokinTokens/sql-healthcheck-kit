@@ -1951,7 +1951,7 @@ ORDER BY 1""",
  CASE WHEN c.in_use = 0 THEN 'off in use; configured on, not in use yet'
   WHEN c.opt = 'external scripts enabled' THEN 'on: callers with permission can run R, Python or other language scripts from T-SQL (sp_execute_external_script) when Machine Learning Services or Language Extensions is installed'
   WHEN c.opt = 'Database Mail XPs' THEN 'on: Database Mail can send mail from this server; Agent alerts and job notifications often use it'
-  WHEN c.opt = 'remote access' THEN 'on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; log shipping status reports need it'
+  WHEN c.opt = 'remote access' THEN 'on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it'
   ELSE 'on: PolyBase can query external data sources from T-SQL' END
 FROM (SELECT CAST(name AS nvarchar(35)) AS opt, CAST(value_in_use AS int) AS in_use,
   CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
@@ -1976,8 +1976,11 @@ ORDER BY 1""",
                "Database Mail XPs, check the Database Mail profiles and accounts in msdb and the SQL "
                "Agent mail profile first: Agent alerts, operators and job notifications often need it, "
                "and turning it off silences them. For remote access, Microsoft says it is deprecated and "
-               "will be removed in a future version; move remote stored procedure calls to linked "
-               "servers, and keep it on while log shipping status reports or the LSAlert job need it. "
+               "will be removed in a future version, and that it affects servers added with "
+               "sp_addlinkedserver as well as sp_addserver: leave it on while linked servers, log "
+               "shipping status reports or the LSAlert job use it. Turning it off needs owner review, "
+               "a workload test and a service restart; plan any move away from remote stored procedure "
+               "calls as separate application work. "
                "For polybase enabled, list the external data sources and tables in each database "
                "(sys.external_data_sources, sys.external_tables) and ask their owners. To change an "
                "option, record the current value and value in use first so it can be set back, then in "
