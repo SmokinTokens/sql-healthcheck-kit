@@ -129,6 +129,9 @@ KEY_COLS = {
     # S55: at most one row (the backup checksum default option); values and note are details,
     # so off -> pending-on is changed, not fixed plus new.
     "S55": [],
+    # S56: one row per listed option, keyed on the option name; values, pending and note are
+    # details, so a pending change to an option is changed, not fixed plus new.
+    "S56": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
