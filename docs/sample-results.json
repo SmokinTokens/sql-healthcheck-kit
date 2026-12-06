@@ -685,6 +685,17 @@
       "off: the default trace is not recording; the built-in default is 1 (on)"
      ]
     ]
+   },
+   "S52": {
+    "rows": [
+     [
+      "ChainOn",
+      "database",
+      "0",
+      "0",
+      "DB_CHAINING on: can be the source or target of an ownership chain with other databases that have it on (master, tempdb and msdb do by design)"
+     ]
+    ]
    }
   },
   "db": {

@@ -1593,6 +1593,80 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'default t
                "trace is running when the option is on, and it does not read the trace files or look for "
                "an Extended Events replacement.",
     },
+    {
+        # Cross-database ownership chaining: the server option (sys.configurations
+        # 'cross db ownership chaining', listed when on now or configured on) and every user
+        # database with sys.databases.is_db_chaining_on = 1. master (1), tempdb (2) and msdb (4)
+        # have it on by design and are skipped by database_id. Microsoft: with the server option
+        # on, every user database can take part regardless of its own setting; a local database
+        # user with elevated privileges can exploit chaining to escalate permissions and
+        # potentially gain sysadmin. Rows describe settings only: objects and actual chains are
+        # not read. Fail closed: no sys.configurations row for the option, or databases with files
+        # in sys.master_files but no visible sys.databases row, give an 'unknown' row (stored as
+        # a check error). One severity per check, so database rows are medium too.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/cross-db-ownership-chaining-server-configuration-option
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        "id": "S52", "title": "Cross-database ownership chaining on for the instance, or for user databases",
+        "area": "Security",
+        "sql": """SELECT '(server option)', '(instance)', CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
+ CASE WHEN c.in_use = 1 AND c.cfg = 1
+   THEN 'on: every user database can take part in cross-database ownership chains, whatever its own setting'
+  WHEN c.in_use = 1 THEN 'on now; configured off, waits for RECONFIGURE'
+  ELSE 'off now; configured on, takes effect at RECONFIGURE' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'cross db ownership chaining') c
+WHERE c.in_use = 1 OR c.cfg = 1
+UNION ALL
+SELECT d.name, 'database',
+ COALESCE(CAST(c.in_use AS varchar(11)), 'unknown'), COALESCE(CAST(c.cfg AS varchar(11)), 'unknown'),
+ CASE WHEN c.in_use IS NULL THEN 'unknown: no cross db ownership chaining value in sys.configurations'
+  WHEN c.in_use = 1 THEN 'DB_CHAINING on; the server option is on too, so this database takes part either way'
+  ELSE 'DB_CHAINING on: can be the source or target of an ownership chain with other databases that have it on (master, tempdb and msdb do by design)' END
+FROM sys.databases d
+LEFT JOIN (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'cross db ownership chaining') c ON 1 = 1
+WHERE d.is_db_chaining_on = 1 AND d.database_id NOT IN (1, 2, 4)
+UNION ALL
+SELECT '(server option)', '(instance)', 'unknown', 'unknown',
+ 'unknown: no cross db ownership chaining value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'cross db ownership chaining')
+UNION ALL
+SELECT '(not visible to this login)', 'unknown', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; chaining setting unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["name", "scope", "xdb_in_use", "xdb_configured", "note"],
+        # xdb_in_use is '0' or '1' on every real row, so 'unknown' there can only be a sentinel.
+        "unjudged": {"col": "xdb_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the cross db ownership chaining setting in "
+                              "sys.configurations, or cannot see every database in sys.databases "
+                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "medium",
+        "fix": "Change nothing until the instance owner and each listed database's owner say whether "
+               "cross-database ownership chaining is needed. Do not turn it off as a first step: procedures, "
+               "views and functions that read objects in another database through a chain can stop working, "
+               "and Microsoft says to fully test all applications, including third-party ones, before turning "
+               "it off on a production server. First record the current values (the server option, and "
+               "is_db_chaining_on for each database) so they can be set back. Microsoft says a local database "
+               "user with elevated privileges can exploit ownership chaining to escalate permissions and "
+               "potentially gain sysadmin, so for each listed database record who owns it (S33) and who can "
+               "create or change objects in it (db_owner and db_ddladmin members), and review it together with "
+               "TRUSTWORTHY (S04). If the server option row is listed, Microsoft recommends turning the option "
+               "off for the instance and turning DB_CHAINING on only for the individual databases that need "
+               "it: after testing, in an agreed change window, set DB_CHAINING ON for those databases first, "
+               "then run sp_configure 'cross db ownership chaining', 0 and RECONFIGURE. For a listed database "
+               "that the owner confirms does not need chaining, run ALTER DATABASE <name> SET DB_CHAINING OFF "
+               "in an agreed window after testing; keep it on only for trusted, related databases whose owners "
+               "and object creators you trust. Leave master, tempdb and msdb as they are: chaining is on there "
+               "by design. Microsoft says the server option needs a sysadmin member and DB_CHAINING needs "
+               "ALTER ANY DATABASE permission; neither needs a restart. A configured value "
+               "that differs from the value in use waits for RECONFIGURE; find out who changed it first. This "
+               "check reads sys.configurations, sys.databases and sys.master_files only: it does not list the "
+               "objects or chains that use the setting or prove that anyone uses it.",
+    },
 ]
 
 DB_CHECKS = [
