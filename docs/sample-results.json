@@ -736,6 +736,9 @@
       "fixed worker thread limit; the default 0 lets SQL Server size it at startup"
      ]
     ]
+   },
+   "S57": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
