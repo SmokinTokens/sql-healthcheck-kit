@@ -134,13 +134,14 @@ class S51CheckTests(unittest.TestCase):
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 55)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
-        self.assertIn("S51 has offline tests only so far; the sample report shows it as not run", readme)
+        self.assertIn("The sample report shows the lab result: with the default trace turned off, S51 lists one row", readme)
 
-    def test_sample_marks_s51_not_run(self):
-        # Flip to the real lab result once lab proof 25 runs and the sample is regenerated.
+    def test_sample_has_real_s51_result(self):
+        # Lab run 2026-12-05: default trace turned off on the throwaway container, one S51 row.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s51 = json.load(f)["results"]["server"]["S51"]
-        self.assertEqual(s51, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s51)
+        self.assertEqual([r[:2] for r in s51["rows"]], [["0", "0"]])
 
     def test_compare_singleton(self):
         def res(s51):
