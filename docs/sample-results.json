@@ -716,7 +716,13 @@
     "rows": []
    },
    "S55": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "0",
+      "0",
+      "off: a backup that does not say WITH CHECKSUM may skip page-checksum verification (compressed backups use CHECKSUM by default; trace flag 3023 is not checked)"
+     ]
+    ]
    }
   },
   "db": {
