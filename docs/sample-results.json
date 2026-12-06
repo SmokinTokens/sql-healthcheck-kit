@@ -769,6 +769,9 @@
       "full pages (0 or 100) in use; the configured lower default is not in use yet"
      ]
     ]
+   },
+   "S59": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
