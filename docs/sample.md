@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 41 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 42 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 18 medium, 12 low** findings.
+**4 high, 18 medium, 13 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -54,6 +54,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S38 tempdb data files differ in size or growth (or use percent growth / no autogrow) - \(instance\): 9 item(s)
 - **LOW** S40 Cost threshold for parallelism at the default 5 where parallel plans are possible - \(instance\): 1 item(s)
 - **LOW** S48 Small fixed autogrowth on large data or log files - \(instance\): 3 item(s)
+- **LOW** S50 Contained database authentication on, or partially contained databases - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -368,6 +369,15 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | GrowthSmall | gs\_63mb | ROWS | 64512 | 1024 |
 
 **Fix:** Review with the database owner before changing anything. This check reads settings only and does not measure how often a file grew: a pre-sized or idle file may never grow. If a file of 1 GB or more needs substantial extra space, a fixed step under 64 MB can cause repeated small growth events: each can pause the sessions that need the space, small steps can fragment the disk, and on a log file every growth adds virtual log files (VLFs). Microsoft gives about one-eighth of the file size as a starting point to test, not a fixed rule. Data files: check free disk space and instant file initialization first (without it each growth zero-fills the new space, so a larger step takes longer). Log files are always zero-filled, except that on SQL Server 2022 and later growths of up to 64 MB can use instant file initialization, so a log step above 64 MB can make each growth slower there: test the log step against the workload rather than assuming larger is better. Then set a fixed FILEGROWTH in MB with ALTER DATABASE ... MODIFY FILE in an approved change window. Changing the growth step does not move data, shrink the file or remove existing VLFs. Better still, pre-size files so autogrowth is a safety net, not routine.
+
+### S50 [LOW] Contained database authentication on, or partially contained databases (Security, \(instance\))
+
+| name | containment | cda_in_use | cda_configured | note |
+|---|---|---|---|---|
+| \(server option\) | \(instance\) | 1 | 1 | on: contained databases can be created or attached, and their users with passwords can connect without a server login |
+| ContainPartial | PARTIAL | 1 | 1 | contained users with passwords can connect to this database without a server login |
+
+**Fix:** Change nothing until each listed database's owner says whether contained users are intended. Do not turn the server option off as a first step: Microsoft says setting it to 0 disables contained database authentication for every contained database, so applications that sign in as contained users stop connecting. Also do not drop contained users or change a database's containment as cleanup; that is a separate owner-approved migration. First, in each listed database, record its users with passwords (sys.database_principals where authentication_type_desc is DATABASE) and who holds ALTER ANY USER (for example db_owner and db_accessadmin members): Microsoft says those users can grant access to the instance without the server administrators, and contained users do not appear in the server's login list. If only the server option row is listed (no database is contained), agree with the owners to set the option to 0 with sp_configure and RECONFIGURE in an approved window, after recording the current value so it can be set back. While any database is still contained, a plain RECONFIGURE does not apply 0: Microsoft documents RECONFIGURE WITH OVERRIDE for that case, and it cuts off every contained user on the instance, so treat it as a separate owner-approved, instance-wide authentication change with a tested rollback, never as routine cleanup. If contained users are needed, follow Microsoft's security best practices for contained databases: limit ALTER ANY USER, prefer Windows authentication, do not give contained users the same names as server logins, keep the guest user disabled in other databases (D08), keep AUTO_CLOSE off (S04), restrict access to the database and backup files (they hold the password hashes), and audit sign-ins with the SUCCESSFUL_DATABASE_AUTHENTICATION_GROUP and FAILED_DATABASE_AUTHENTICATION_GROUP audit action groups. A row with the option off in use means contained users cannot connect now but can as soon as it is turned on. This check reads sys.configurations, sys.databases and sys.master_files only; it does not list contained users or prove that anyone uses them.
 
 ## Context (no action implied)
 
