@@ -60,6 +60,7 @@ as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-startup.sql"
+as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -362,3 +363,25 @@ echo "ok: scan for startup procs and startup procedures in master (sa, sys.confi
 # lab_s53_plain control. seed-startup.sql already proved as sa that no other startup procedure
 # exists. The lab never restarts, so the planted no-op procedure never runs.
 python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"
+
+# Read S54's own SQL with only its threshold line set to 0 (assert-plancache.py prints it), once
+# as sa and once as hc_reader, one row each as '<in use>|<configured>|<single ad hoc MB>|
+# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 2,000
+# distinct single-use ad hoc batches with optimize for ad hoc workloads at 0. Only CR/LF are
+# stripped: the note holds spaces.
+S54ZERO=$(python3 "$HERE/assert-plancache.py" --print-zero-sql) || { echo "FAIL: could not build the S54 zero-threshold SQL"; exit 1; }
+PLANCACHE_SA=$(printf '%s\n' "$S54ZERO" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -s '|' -i /dev/stdin 2>/dev/null | tr -d '\r\n') || PLANCACHE_SA=""
+PLANCACHE_RD=$(printf '%s\n' "$S54ZERO" |
+  SQLCMDPASSWORD="$HC_PW" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U hc_reader -C -b -h -1 -W -s '|' -i /dev/stdin 2>/dev/null | tr -d '\r\n') || PLANCACHE_RD=""
+for v in "$PLANCACHE_SA" "$PLANCACHE_RD"; do
+  case "$v" in ''|*[!A-Za-z0-9.\ ,\;\|-]*) echo "FAIL: could not read the plan cache numbers (sa and hc_reader)"; exit 1;; esac
+done
+echo "ok: plan cache with S54 thresholds at 0 (sa): $(printf '%s' "$PLANCACHE_SA" | cut -d'|' -f1-6)"
+
+# Proof 28: the reader login ran S54 (single-use plan cache) and its result is exactly what the
+# shipped 512 MB / 25% thresholds predict from sa's numbers (a lab cache is far smaller, so no
+# row), and with the thresholds at 0 the reader saw the same cache as sa, planted plans counted.
+python3 "$HERE/assert-plancache.py" "$OUT/results.json" "$PLANCACHE_SA" "$PLANCACHE_RD"
