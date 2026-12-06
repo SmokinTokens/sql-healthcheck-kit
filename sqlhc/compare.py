@@ -109,6 +109,10 @@ KEY_COLS = {
     # renamed proxy or principal, another subsystem set or credential is changed; a same-name
     # principal with a new SID is fixed plus new.
     "S49": ["proxy_id", "grantee_type", "grantee_sid"],
+    # S50: one row for the server option (name '(server option)', containment '(instance)') and
+    # one per contained database. containment is in the key so a database that happens to be
+    # named '(server option)' cannot match the server row; option values and note are details.
+    "S50": ["name", "containment"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
