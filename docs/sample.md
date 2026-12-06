@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 44 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 45 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 19 medium, 14 low** findings.
+**4 high, 20 medium, 14 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -43,6 +43,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S47 SQL Server Agent service not running or not set to start automatically - \(instance\): 1 item(s)
 - **MEDIUM** S49 SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin - \(instance\): 2 item(s)
 - **MEDIUM** S52 Cross-database ownership chaining on for the instance, or for user databases - \(instance\): 1 item(s)
+- **MEDIUM** S53 Stored procedures in master marked to run at every service start - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -265,6 +266,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | ChainOn | database | 0 | 0 | DB\_CHAINING on: can be the source or target of an ownership chain with other databases that have it on \(master, tempdb and msdb do by design\) |
 
 **Fix:** Change nothing until the instance owner and each listed database's owner say whether cross-database ownership chaining is needed. Do not turn it off as a first step: procedures, views and functions that read objects in another database through a chain can stop working, and Microsoft says to fully test all applications, including third-party ones, before turning it off on a production server. First record the current values (the server option, and is_db_chaining_on for each database) so they can be set back. Microsoft says a local database user with elevated privileges can exploit ownership chaining to escalate permissions and potentially gain sysadmin, so for each listed database record who owns it (S33) and who can create or change objects in it (db_owner and db_ddladmin members), and review it together with TRUSTWORTHY (S04). If the server option row is listed, Microsoft recommends turning the option off for the instance and turning DB_CHAINING on only for the individual databases that need it: after testing, in an agreed change window, set DB_CHAINING ON for those databases first, then run sp_configure 'cross db ownership chaining', 0 and RECONFIGURE. For a listed database that the owner confirms does not need chaining, run ALTER DATABASE <name> SET DB_CHAINING OFF in an agreed window after testing; keep it on only for trusted, related databases whose owners and object creators you trust. Leave master, tempdb and msdb as they are: chaining is on there by design. Microsoft says the server option needs a sysadmin member and DB_CHAINING needs ALTER ANY DATABASE permission; neither needs a restart. A configured value that differs from the value in use waits for RECONFIGURE; find out who changed it first. This check reads sys.configurations, sys.databases and sys.master_files only: it does not list the objects or chains that use the setting or prove that anyone uses it.
+
+### S53 [MEDIUM] Stored procedures in master marked to run at every service start (Security, \(instance\))
+
+| schema | procedure | object_id | type | created | modified | scan_in_use | scan_configured | note |
+|---|---|---|---|---|---|---|---|---|
+| dbo | lab\_s53\_startup | 519672899 | SQL\_STORED\_PROCEDURE | 2026\-12\-06 06:12:38 | 2026\-12\-06 06:12:38 | 0 | 1 | marked startup: runs with sysadmin permissions at each service start while scan for startup procs is configured 1 |
+
+**Fix:** Do not unmark or drop a listed procedure at once: it may do needed work at startup (for example create a global temporary table in tempdb), and something may depend on it. Find its owner and purpose first. Microsoft says a startup procedure runs every time the instance starts, with the same permissions as members of the sysadmin role, so treat one that nobody can explain as a possible security incident: keep the evidence (an administrator scripts its definition in SSMS; this report never reads it), compare the created and modified dates with your change records and the SQL Server error log, and review who is a sysadmin member, because only sysadmin members can mark a procedure for startup. Review its code for anything it runs outside SQL Server, logins or permissions it creates, and data it sends elsewhere. If the owners agree it is not needed, in an agreed change window run EXEC sp_procoption @ProcName = N'<procedure>', @OptionName = 'startup', @OptionValue = 'off' (needs sysadmin) before you change or drop the procedure itself; when the last startup procedure is unmarked, SQL Server sets scan for startup procs back to 0 on its own. Setting scan for startup procs to 0 alone leaves the mark in place, takes effect only at the next service start, and anyone who turns the option on again re-arms every marked procedure. This check reads master.sys.procedures, master.sys.schemas and sys.configurations only (plus master.sys.database_permissions to spot denies that could hide a procedure): it never reads the procedure body, so it cannot tell what the procedure does or whether it ran at the last start.
 
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
