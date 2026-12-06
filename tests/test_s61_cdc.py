@@ -229,7 +229,7 @@ class S61CheckTests(unittest.TestCase):
         self.assertIn("merge and snapshot replication do not hold the log this way", readme)
         self.assertIn("listed for owner review and monitoring of the relevant processes | low |", readme)
         self.assertIn("the assert reports INCONCLUSIVE (exit 4, not evidence)", readme)
-        self.assertIn("The sample report does not have a lab result for S61 yet (it shows S61 as not run).", readme)
+        self.assertIn("The sample report shows the lab result: S61 lists `CdcOn` only.", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 68)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -239,11 +239,12 @@ class S61CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S61", f.read())
 
-    def test_sample_marks_s61_not_run(self):
-        # Flipped to the real lab result after the Lead lab run.
+    def test_sample_has_real_s61_result(self):
+        # Lab run 2026-12-06: CdcOn listed (log_reuse_wait NOTHING); CdcControl and system databases not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s61 = json.load(f)["results"]["server"]["S61"]
-        self.assertEqual(s61, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s61)
+        self.assertEqual([r[:3] for r in s61["rows"]], [["CdcOn", "change data capture", "NOTHING"]])
 
     def test_compare_keys_on_database_and_feature(self):
         def res(s61):
