@@ -1667,6 +1667,67 @@ ORDER BY 1, 2""",
                "check reads sys.configurations, sys.databases and sys.master_files only: it does not list the "
                "objects or chains that use the setting or prove that anyone uses it.",
     },
+    {
+        # Startup procedures: every procedure in master with sys.procedures.is_auto_executed = 1
+        # (marked with sp_procoption 'startup'), with its create/modify dates and the 'scan for
+        # startup procs' option. Microsoft: such a procedure runs every time the instance starts,
+        # with the same permissions as sysadmin members; startup procedures must be in master.
+        # A common place to hide persistence. The body is never read (no OBJECT_DEFINITION, no
+        # sys.sql_modules). Fail closed: without VIEW ANY DEFINITION master's procedures may be
+        # hidden, and with no sys.configurations row the option is unknown; both give an
+        # 'unknown' row (stored as a check error).
+        # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-procoption-transact-sql
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-scan-for-startup-procs-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/stored-procedures/execute-a-stored-procedure
+        "id": "S53", "title": "Stored procedures in master marked to run at every service start",
+        "area": "Security",
+        "sql": """SELECT sc.name, p.name, CAST(p.object_id AS varchar(11)), p.type_desc,
+ CONVERT(varchar(19), p.create_date, 120), CONVERT(varchar(19), p.modify_date, 120),
+ COALESCE(CAST(c.in_use AS varchar(11)), 'unknown'), COALESCE(CAST(c.cfg AS varchar(11)), 'unknown'),
+ CASE WHEN c.cfg IS NULL THEN 'unknown: no scan for startup procs value in sys.configurations'
+  WHEN c.cfg = 1 THEN 'marked startup: runs with sysadmin permissions at each service start while scan for startup procs is configured 1'
+  ELSE 'marked startup, but scan for startup procs is configured 0: it does not run at service start while the option stays 0; turning the option on re-arms it' END
+FROM master.sys.procedures p
+JOIN master.sys.schemas sc ON sc.schema_id = p.schema_id
+LEFT JOIN (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'scan for startup procs') c ON 1 = 1
+WHERE p.is_auto_executed = 1
+UNION ALL
+SELECT '(server option)', 'scan for startup procs', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: no scan for startup procs value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'scan for startup procs')
+UNION ALL
+SELECT '(master procedures)', '(not visible to this login)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: this login lacks VIEW ANY DEFINITION, so procedures in master may be hidden'
+WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ORDER BY 1, 2""",
+        "cols": ["schema", "procedure", "object_id", "type", "created", "modified",
+                 "scan_in_use", "scan_configured", "note"],
+        # scan_in_use is '0' or '1' on every judged row; 'unknown' there means the option or the
+        # procedure list could not be read.
+        "unjudged": {"col": "scan_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the scan for startup procs setting in "
+                              "sys.configurations, or cannot be shown to see every procedure in master "
+                              "(needs VIEW ANY DEFINITION)"},
+        "severity": "medium",
+        "fix": "Do not unmark or drop a listed procedure at once: it may do needed work at startup (for "
+               "example create a global temporary table in tempdb), and something may depend on it. Find its "
+               "owner and purpose first. Microsoft says a startup procedure runs every time the instance starts, "
+               "with the same permissions as members of the sysadmin role, so treat one that nobody can explain "
+               "as a possible security incident: keep the evidence (an administrator scripts its definition in "
+               "SSMS; this report never reads it), compare the created and modified dates with your change "
+               "records and the SQL Server error log, and review who is a sysadmin member, because only "
+               "sysadmin members can mark a procedure for startup. Review its code for anything it runs outside "
+               "SQL Server, logins or permissions it creates, and data it sends elsewhere. If the owners agree it "
+               "is not needed, in an agreed change window run EXEC sp_procoption @ProcName = N'<procedure>', "
+               "@OptionName = 'startup', @OptionValue = 'off' (needs sysadmin) before you change or drop the "
+               "procedure itself; when the last startup procedure is unmarked, SQL Server sets scan for startup "
+               "procs back to 0 on its own. Setting scan for startup procs to 0 alone leaves the mark in place, "
+               "takes effect only at the next service start, and anyone who turns the option on again re-arms "
+               "every marked procedure. This check reads master.sys.procedures, master.sys.schemas and "
+               "sys.configurations only: it never reads the procedure body, so it cannot tell what the "
+               "procedure does or whether it ran at the last start.",
+    },
 ]
 
 DB_CHECKS = [

@@ -59,6 +59,7 @@ as_sa "$HERE/seed-proxies.sql"
 as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
+as_sa "$HERE/seed-startup.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -344,3 +345,20 @@ echo "ok: cross db ownership chaining and DB_CHAINING (sa, sys.configurations/sy
 # items sa's read predicts: ChainOn, not the ChainOff control, master, tempdb, msdb or the
 # server option (left at 0).
 python3 "$HERE/assert-xdbchain.py" "$OUT/results.json" "$XDBCHAIN"
+
+# Read, as sa and independent of S53, the scan for startup procs option and every startup
+# procedure in master as 'SS|<value_in_use>|<value>;' then
+# 'P|<schema>|<name>|<object_id>|<type_desc>|<create_date>|<modify_date>;' (dates in style 120).
+# seed-startup.sql marked lab_s53_startup and left the control lab_s53_plain unmarked. Only
+# CR/LF are stripped: the dates hold a space.
+STARTUP=$(echo "SET NOCOUNT ON; SELECT CONCAT('SS|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'scan for startup procs'), 'NULL|NULL'), ';'); SELECT CONCAT('P|', s.name COLLATE DATABASE_DEFAULT, '|', p.name COLLATE DATABASE_DEFAULT, '|', CAST(p.object_id AS varchar(11)), '|', p.type_desc COLLATE DATABASE_DEFAULT, '|', CONVERT(varchar(19), p.create_date, 120), '|', CONVERT(varchar(19), p.modify_date, 120), ';') FROM master.sys.procedures p JOIN master.sys.schemas s ON s.schema_id = p.schema_id WHERE p.is_auto_executed = 1 ORDER BY s.name, p.name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || STARTUP=""
+case "$STARTUP" in ''|*[!A-Za-z0-9_:\ \|\;-]*) echo "FAIL: could not read startup procedures as sa"; exit 1;; esac
+echo "ok: scan for startup procs and startup procedures in master (sa, sys.configurations/master.sys.procedures): $(printf '%s' "$STARTUP" | cut -d';' -f1); $(printf '%s' "$STARTUP" | tr -cd ';' | wc -c) item(s)"
+
+# Proof 27: the reader login ran S53 (startup procedures in master) and listed exactly the rows
+# sa's read predicts: lab_s53_startup, every column compared, and not the unmarked
+# lab_s53_plain control. seed-startup.sql already proved as sa that no other startup procedure
+# exists. The lab never restarts, so the planted no-op procedure never runs.
+python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"

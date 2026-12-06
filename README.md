@@ -71,6 +71,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S44 | Enabled server logon triggers (run at every login; a fault can block logins, sysadmin too) | medium |
 | S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting with a recorded grant outside the `sysadmin` role and its direct members (credential name and identity only, never the secret) | medium |
 | S52 | Cross-database ownership chaining: the server option on (or configured on), and each user database with `DB_CHAINING` on (master, tempdb and msdb skipped) | medium |
+| S53 | Stored procedures in `master` marked to run at every service start (`sp_procoption` `startup`), with create/modify dates and the `scan for startup procs` setting; the body is never read | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -587,6 +588,31 @@ master, tempdb and msdb not. The server-option and not-judged branches have offl
 only. The sample report shows the lab result: S52
 lists `ChainOn` only.
 
+S53 (medium) lists every stored procedure in `master` marked to run at every service start
+with [`sp_procoption`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-procoption-transact-sql)
+(`is_auto_executed = 1` in `master.sys.procedures`), with its schema, object id and
+create/modify dates, plus the
+[`scan for startup procs`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-scan-for-startup-procs-server-configuration-option)
+option in use and configured. It reads only catalog metadata the reader already sees (no new
+grant) and never reads the procedure body. Microsoft says such a procedure runs every time the
+instance starts with the same permissions as `sysadmin` members, and only `sysadmin` members can
+mark one, so a startup procedure nobody can explain is a common place to hide persistence. The
+`note` says whether the procedure runs at the next start (option configured `1`) or stays
+dormant while the option is `0`; marking the first procedure sets the option to `1` on its own,
+and it takes effect at the next service start. Without `VIEW ANY DEFINITION`, or with no
+`sys.configurations` row for the option, S53 returns an `unknown` row and is stored as a check
+error (not judged), never a pass. The Fix changes nothing at once: it asks for the owner and
+purpose, keeps the evidence (an administrator scripts the definition; the report never reads
+it), compares the dates with change records and the error log, reviews `sysadmin` membership,
+and only after the owners agree unmarks the procedure with `sp_procoption ... 'off'` before
+changing or dropping it. Setting the option to `0` alone leaves the mark in place. Lab proof 27
+(`lab/seed-startup.sql`, `lab/assert-startup.py`) creates the no-op `master.dbo.lab_s53_startup`
+marked `startup` and the unmarked control `lab_s53_plain` in the throwaway container, which never
+restarts, so the procedure never runs. The assert reads the option and every startup procedure
+in `master` as sa and checks that the reader's S53 rows are exactly what the rule predicts,
+every column compared: `lab_s53_startup` listed, `lab_s53_plain` not. The not-judged branches
+have offline tests only. S53 has offline tests only so far; the sample report shows it as not run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -931,7 +957,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 56 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 57 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

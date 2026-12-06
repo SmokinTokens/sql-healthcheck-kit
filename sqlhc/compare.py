@@ -120,6 +120,10 @@ KEY_COLS = {
     # per user database with DB_CHAINING on (scope 'database'), so a database named
     # '(server option)' cannot match the server row; option values and note are details.
     "S52": ["name", "scope"],
+    # S53: one row per startup procedure in master, keyed on schema and name (a procedure dropped
+    # and recreated under the same name is changed, with new dates); the sentinel rows use
+    # parenthesised names no real procedure row can share with the same schema.
+    "S53": ["schema", "procedure"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
