@@ -2228,6 +2228,68 @@ ORDER BY 1, 2""",
                "not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does "
                "not read which sessions use these isolation levels, plan quality, or version store size.",
     },
+    {
+        # S62: asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) in user databases.
+        # Read-only; sys.databases (and sys.master_files for the hidden-database sentinel), which
+        # the reader already reads, so no new grant.
+        #   is_auto_update_stats_async_on 1: AUTO_UPDATE_STATISTICS_ASYNC ON (default OFF). It has
+        #     no effect unless is_auto_update_stats_on is 1, so that case gets its own value.
+        # Often deliberate, so every row is low and the wording is conditional. Only ONLINE user
+        # databases are judged (S41 lists the rest). Fail closed: an ONLINE user database with a
+        # NULL or undocumented value, or databases with files in sys.master_files but no visible
+        # sys.databases row, give an 'unknown' row (stored as a check error).
+        # https://learn.microsoft.com/sql/relational-databases/statistics/statistics
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        "id": "S62", "title": "Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases",
+        "area": "Configuration",
+        "sql": """SELECT d.name,
+ CASE WHEN d.is_auto_update_stats_on = 1 THEN 'ON' ELSE 'ON (no effect)' END,
+ CASE WHEN d.is_auto_update_stats_on = 1
+  THEN 'ON: queries can compile with out-of-date statistics while a background request updates them, so a plan may suit the data badly until then; may be deliberate for more predictable response times'
+  ELSE 'ON (no effect): AUTO_UPDATE_STATISTICS is OFF, so this option does nothing until that is on (D12 lists AUTO_UPDATE_STATISTICS OFF)' END
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_auto_update_stats_async_on = 1
+UNION ALL
+SELECT '(not readable)', 'unknown',
+ CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented statistics update value (for example closed by AUTO_CLOSE)')
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND (d.is_auto_update_stats_async_on IS NULL OR d.is_auto_update_stats_async_on NOT IN (0, 1)
+  OR d.is_auto_update_stats_on IS NULL OR d.is_auto_update_stats_on NOT IN (0, 1))
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT '(not visible to this login)', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; settings unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1""",
+        "cols": ["database", "value", "note"],
+        # value is ON or 'ON (no effect)' on every real row, so 'unknown' there can only be a
+        # sentinel.
+        "unjudged": {"col": "value", "value": "unknown",
+                     "error": "not judged: this login cannot read the statistics update settings of every ONLINE "
+                              "user database in sys.databases, or cannot see every database "
+                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "low",
+        "fix": "Change nothing until each listed database's owner says whether the setting is intended: it is "
+               "often deliberate, and this check only makes it visible. Never turn it off as routine cleanup. "
+               "Microsoft says that with AUTO_UPDATE_STATISTICS_ASYNC, queries compile with the existing "
+               "statistics even when they are out of date, and the update follows soon after; it can give more "
+               "predictable response times. Microsoft suggests synchronous updates around operations that change "
+               "much of the data (a truncate or a large bulk update) unless statistics are updated by hand "
+               "afterwards, so if the owner suspects bad plans, update statistics after large data changes "
+               "before changing the option. Microsoft also says to set it OFF before putting a database in "
+               "SINGLE_USER mode, because its background request holds a connection to the database. On SQL "
+               "Server 2022 and later, the ASYNC_STATS_UPDATE_WAIT_AT_LOW_PRIORITY database scoped configuration "
+               "can reduce blocking from the background update. An ON (no effect) row means "
+               "AUTO_UPDATE_STATISTICS is OFF, so the option does nothing until that is on (D12 lists it). "
+               "Record the current value, test with the owner and change the setting only in an agreed window. "
+               "Databases that are not ONLINE are not judged here (S41 lists them). This check reads "
+               "sys.databases and sys.master_files only: it does not read statistics or their age.",
+    },
 ]
 
 DB_CHECKS = [
