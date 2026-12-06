@@ -818,7 +818,18 @@
     ]
    },
    "S62": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "AsyncNoEff",
+      "ON (no effect)",
+      "ON (no effect): AUTO_UPDATE_STATISTICS is OFF, so this option does nothing until that is on (D12 lists AUTO_UPDATE_STATISTICS OFF)"
+     ],
+     [
+      "StatsAsync",
+      "ON",
+      "ON: queries can compile with out-of-date statistics while a background request updates them, so a plan may suit the data badly until then; may be deliberate for more predictable response times"
+     ]
+    ]
    }
   },
   "db": {

@@ -842,7 +842,7 @@ StatsAsync (async ON), AsyncNoEff (`AUTO_UPDATE_STATISTICS` OFF, async ON) and t
 reads every database's settings as sa, requires that only the two seeded databases have the option ON,
 and checks that every column of the reader's rows matches; the not-judged branches have offline tests
 only.
-S62 has no lab result in the sample report yet (shown as not run).
+The sample report shows the lab result: S62 lists `AsyncNoEff` and `StatsAsync` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

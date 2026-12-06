@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 22 medium, 18 low** findings.
+**4 high, 22 medium, 19 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -64,6 +64,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S57 More surface-area options on (external scripts, Database Mail, remote access, PolyBase) - \(instance\): 2 item(s)
 - **LOW** S58 Server default fill factor below 100, or a change waiting for a restart - \(instance\): 1 item(s)
 - **LOW** S60 Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases - \(instance\): 3 item(s)
+- **LOW** S62 Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -465,6 +466,15 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Change nothing until each listed database's owner says whether the setting is intended: all three are often deliberate, and this check only makes them visible. Never turn a listed setting off as routine cleanup. For PARAMETERIZATION FORCED, Microsoft says it can cut compilations for workloads with many similar ad hoc queries, but because eligible literals become parameters the optimizer can choose plans that suit some values badly and is less likely to use indexed views or indexes on computed columns. If the owner suspects bad plans, compare plans and timings for the affected queries first; a TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint can change one query form without changing the database. Changing the database option changes parameterization for eligible statements across the database (Microsoft lists exceptions), and Microsoft says setting it flushes that database's cached plans, so record the current value, test with the owner, and change it only in an agreed window. For ALLOW_SNAPSHOT_ISOLATION and READ_COMMITTED_SNAPSHOT, Microsoft says changes keep row versions in the version store: in tempdb, or in the database itself when accelerated database recovery (ADR) is on. Watch that space: size tempdb (or the database) for it, and look for long-running transactions, which keep old versions from being cleaned up. Turning ALLOW_SNAPSHOT_ISOLATION off makes transactions that ask for SNAPSHOT isolation fail. Turning READ_COMMITTED_SNAPSHOT off makes READ COMMITTED reads take shared locks again, so readers and writers can block each other, and code written for versioned reads may behave differently; Microsoft also says the ALTER DATABASE that changes it must be the only connection in the database. So treat either change as a tested application change with the owner, never a quick fix. A PENDING row is a change still in progress: check it again later before acting. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read which sessions use these isolation levels, plan quality, or version store size.
 
+### S62 [LOW] Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases (Configuration, \(instance\))
+
+| database | value | note |
+|---|---|---|
+| AsyncNoEff | ON \(no effect\) | ON \(no effect\): AUTO\_UPDATE\_STATISTICS is OFF, so this option does nothing until that is on \(D12 lists AUTO\_UPDATE\_STATISTICS OFF\) |
+| StatsAsync | ON | ON: queries can compile with out\-of\-date statistics while a background request updates them, so a plan may suit the data badly until then; may be deliberate for more predictable response times |
+
+**Fix:** Change nothing until each listed database's owner says whether the setting is intended: it is often deliberate, and this check only makes it visible. Never turn it off as routine cleanup. Microsoft says that with AUTO_UPDATE_STATISTICS_ASYNC, queries compile with the existing statistics even when they are out of date, and the update follows soon after; it can give more predictable response times. Microsoft suggests synchronous updates around operations that change much of the data (a truncate or a large bulk update) unless statistics are updated by hand afterwards, so if the owner suspects bad plans, update statistics after large data changes before changing the option. Microsoft also says to set it OFF before putting a database in SINGLE_USER mode, because its background request holds a connection to the database. On SQL Server 2022 and later, the ASYNC_STATS_UPDATE_WAIT_AT_LOW_PRIORITY database scoped configuration can reduce blocking from the background update. An ON (no effect) row means AUTO_UPDATE_STATISTICS is OFF, so the option does nothing until that is on (D12 lists it). Record the current value, test with the owner and change the setting only in an agreed window. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read statistics or their age.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -505,7 +515,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S62: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
