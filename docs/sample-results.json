@@ -698,7 +698,19 @@
     ]
    },
    "S53": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "dbo",
+      "lab_s53_startup",
+      "519672899",
+      "SQL_STORED_PROCEDURE",
+      "2026-12-06 06:12:38",
+      "2026-12-06 06:12:38",
+      "0",
+      "1",
+      "marked startup: runs with sysadmin permissions at each service start while scan for startup procs is configured 1"
+     ]
+    ]
    }
   },
   "db": {
