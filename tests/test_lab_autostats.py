@@ -177,6 +177,20 @@ class AssertAutoStatsTests(unittest.TestCase):
         r = subprocess.run([sys.executable, "-I", ASSERT, "x"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
 
+    def test_duplicate_json_keys_fail(self):
+        # json.load keeps the last repeated key; a later valid S63 or rows must not hide an
+        # earlier error or unexpected row.
+        rows = json.dumps(ROWS)
+        extra = json.dumps(ROWS + [["DemoShop", "auto create statistics", "OFF", "medium", AA.NOTE_ACS]])
+        for raw in ('{"results": {"server": {"S63": {"error": "boom"}, "S63": {"rows": ' + rows + '}}, "db": {}}}',
+                    '{"results": {"server": {"S63": {"rows": ' + extra + ', "rows": ' + rows + '}}, "db": {}}}',
+                    '{"results": {"server": {}, "server": {"S63": {"rows": ' + rows + '}}, "db": {}}}'):
+            rc, out = run_on(None, raw=raw)
+            self.assertEqual(rc, 1, raw[:60])
+            self.assertEqual(out.strip().splitlines(), ["FAIL: cannot read results JSON"], raw[:60])
+        rc, out = run_on(None, raw='{"results": {"server": {"S63": {"rows": ' + rows + '}}, "db": {}}}')
+        self.assertEqual(rc, 0, out)
+
 
 class SeedTests(unittest.TestCase):
     def setUp(self):

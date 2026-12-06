@@ -53,6 +53,17 @@ def _finite_float(s):
     return v
 
 
+def _no_duplicate_keys(pairs):
+    # json.load keeps the last of repeated keys, so a duplicate "S63" or "rows" could hide an error
+    # or an unexpected row behind a later valid one. Refuse any repeated key.
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate key")
+        out[key] = value
+    return out
+
+
 def _name_ok(s):
     return 1 <= len(s) <= 128 and all(c.isascii() and (c.isalnum() or c in "_-") for c in s)
 
@@ -138,7 +149,8 @@ def main(path, sa_text):
         return 1
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f, parse_constant=_reject_constant, parse_float=_finite_float)
+            data = json.load(f, parse_constant=_reject_constant, parse_float=_finite_float,
+                             object_pairs_hook=_no_duplicate_keys)
     except (OSError, ValueError, RecursionError):
         print("FAIL: cannot read results JSON")
         return 1
