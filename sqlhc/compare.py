@@ -150,6 +150,9 @@ KEY_COLS = {
     # S63: one row per database and setting (auto create statistics OFF, recursive triggers ON);
     # value, concern and note are details.
     "S63": ["database", "setting"],
+    # S64: one row per listed option, keyed on the option name; values, pending and note are
+    # details, so a pending change to an option is changed, not fixed plus new.
+    "S64": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

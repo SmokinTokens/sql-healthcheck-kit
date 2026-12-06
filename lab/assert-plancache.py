@@ -1,7 +1,7 @@
 """LAB ONLY: check that S54 ran as hc_reader and judged the plan cache as sa's numbers predict.
 
-lab/seed-plancache.sql runs 2,000 distinct single-use ad hoc batches with 'optimize for ad hoc
-workloads' at 0. A lab plan cache is far below S54's 512 MB threshold, so S54 itself should list
+lab/seed-plancache.sql runs 5,000 distinct single-use ad hoc batches with 'optimize for ad hoc
+workloads' at 0. The lab's single-use ad hoc plans stay far below S54's 512 MB threshold, so S54 itself should list
 nothing here. To prove the numbers anyway, lab/run-lab.sh runs S54's own SQL with only the
 threshold line changed to 0 (print it with --print-zero-sql), first as sa and then as hc_reader,
 one output row each as '<optimize_in_use>|<optimize_configured>|<single_use_mb>|
@@ -9,11 +9,11 @@ one output row each as '<optimize_in_use>|<optimize_configured>|<single_use_mb>|
 (objtype Adhoc), so sa's read counts the same planted ad hoc batches.
 
 The proof holds only if:
-  * sa's read shows the fixture: option 0 in use and configured, at least 2,000 single-use ad hoc
+  * sa's read shows the fixture: option 0 in use and configured, at least 5,000 single-use ad hoc
     plans, and the ad hoc note;
   * sa's numbers are clearly on one side of the shipped thresholds (inconclusive otherwise);
   * hc_reader's zero-threshold read sees the same cache: the same option values and note, at least
-    2,000 single-use plans, and plan count, MB and percent within a small drift of sa's read (the two reads are
+    5,000 single-use plans, and plan count, MB and percent within a small drift of sa's read (the two reads are
     seconds apart and each adds its own plan; this is a drift bound, not an exact match); and
   * the reader's real S54 result in results.json is exactly what the shipped thresholds predict
     from sa's numbers (in this lab: no row) and is not an error; a listed row must parse like a
@@ -36,7 +36,7 @@ COLS = ["optimize_in_use", "optimize_configured", "single_use_mb",
 THRESHOLD_LINE = " CROSS JOIN (SELECT CAST(536870912 AS bigint) AS min_bytes, CAST(25 AS bigint) AS min_pct) t"
 ZERO_LINE = " CROSS JOIN (SELECT CAST(0 AS bigint) AS min_bytes, CAST(0 AS bigint) AS min_pct) t"
 MIN_MB, MIN_PCT = 512.0, 25.0
-PLANTED = 2000
+PLANTED = 5000
 NOTE_ADHOC = "single-use ad hoc batches fill the cache, the case the option is meant for"
 # Drift bounds are exact: cells hold one decimal place and are compared as Decimal, so a
 # difference of exactly the bound passes (binary floats would make 32.2 - 31.2 > 1.0).

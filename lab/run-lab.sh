@@ -70,6 +70,8 @@ as_sa "$HERE/seed-workers.sql"
 as_sa "$HERE/seed-dbmailxps.sql"
 # seed-fillfactor runs RECONFIGURE too, so it also runs before seed-plancache.
 as_sa "$HERE/seed-fillfactor.sql"
+# seed-tuning runs RECONFIGURE too, so it also runs before seed-plancache.
+as_sa "$HERE/seed-tuning.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
@@ -376,7 +378,7 @@ python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"
 
 # Read S54's own SQL with only its threshold line set to 0 (assert-plancache.py prints it), once
 # as sa and once as hc_reader, one row each as '<in use>|<configured>|<single ad hoc MB>|
-# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 2,000
+# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 5,000
 # distinct single-use ad hoc batches with optimize for ad hoc workloads at 0. Only CR/LF are
 # stripped: the note holds spaces.
 S54ZERO=$(python3 "$HERE/assert-plancache.py" --print-zero-sql) || { echo "FAIL: could not build the S54 zero-threshold SQL"; exit 1; }
@@ -516,3 +518,21 @@ echo "ok: auto create statistics and recursive triggers settings (sa, sys.databa
 # OFF) and RecTrig (recursive triggers ON) only; not the AcsControl control, other lab databases
 # (both settings are at their defaults) or the system databases.
 python3 "$HERE/assert-autostats.py" "$OUT/results.json" "$AUTOSTATS"
+
+# Read, as sa and independent of S64, every S64 option in sys.configurations as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-tuning.sql set network
+# packet size 8192 and configured user connections 500 (static: 0 stays in use until a restart),
+# and left query governor cost limit, query wait, min memory per query and index create memory at
+# their defaults. Only CR/LF are stripped: option names hold spaces.
+TUNING=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS int) AS varchar(11)), '|', CAST(CAST(value AS int) AS varchar(11)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('network packet size (B)', 'query governor cost limit', 'query wait (s)', 'min memory per query (KB)', 'index create memory (KB)', 'user connections') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || TUNING=""
+case "$TUNING" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read the S64 tuning options as sa"; exit 1;; esac
+echo "ok: S64 tuning options (sa, sys.configurations): $(printf '%s' "$TUNING" | tr -cd ';' | wc -c) option(s); $(printf '%s' "$TUNING" | tr ';' '\n' | grep -E '^O\|(network packet size \(B\)|user connections)\|' | tr '\n' ' ')"
+
+# Proof 37: the reader login ran S64 (server tuning options away from their defaults) and listed
+# exactly the rows sa's read predicts, every column compared: the planted network packet size row
+# (8192 in use), the planted user connections row (500 configured, 0 in use until a restart), and
+# none of the controls left at their defaults (query governor, query wait, min memory per query,
+# index create memory).
+python3 "$HERE/assert-tuning.py" "$OUT/results.json" "$TUNING"

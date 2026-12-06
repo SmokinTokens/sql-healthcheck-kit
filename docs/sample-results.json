@@ -848,6 +848,28 @@
       "ON: an AFTER trigger can fire itself again through its own changes while the server nested triggers option allows nesting (up to 32 levels); the default is OFF; may be deliberate"
      ]
     ]
+   },
+   "S64": {
+    "rows": [
+     [
+      "network packet size (B)",
+      "8192",
+      "8192",
+      "4096",
+      "low",
+      "none",
+      "packet size differs from the default 4096 bytes; Microsoft says the default is best for most applications, and clients can request their own size"
+     ],
+     [
+      "user connections",
+      "0",
+      "500",
+      "0",
+      "medium",
+      "configured value waits for a service restart (static option)",
+      "default in use; the configured value is not in use yet"
+     ]
+    ]
    }
   },
   "db": {
