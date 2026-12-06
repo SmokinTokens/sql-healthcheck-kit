@@ -96,6 +96,20 @@ class AssertPlanCacheTests(unittest.TestCase):
         rc, out = run_on({"rows": [bad]}, sa, rd)
         self.assertEqual(rc, 1)
         self.assertIn("note", out)
+        # Each numeric column off by more than its drift bound fails and is named.
+        for i, v in ((2, "950.0"), (3, "800.0"), (4, "1100.0"), (5, "80.0"), (6, "39000")):
+            bad = list(row)
+            bad[i] = v
+            rc, out = run_on({"rows": [bad]}, sa, rd)
+            self.assertEqual(rc, 1, (i, v))
+            self.assertIn(AX.COLS[i], out, (i, v))
+        # Malformed cells in a listed row fail (NaN, Infinity, text, superscript, >100%).
+        for i, v in ((2, "NaN"), (3, "Infinity"), (4, "x"), (6, "\u00b9"), (5, "100.9"), (5, "-1.0"), (6, "1e3")):
+            bad = list(row)
+            bad[i] = v
+            rc, out = run_on({"rows": [bad]}, sa, rd)
+            self.assertEqual(rc, 1, (i, v))
+            self.assertIn("well-formed", out, (i, v))
 
     def test_failures(self):
         row = SA.split("|")
@@ -124,6 +138,7 @@ class AssertPlanCacheTests(unittest.TestCase):
                         (f"0|0|30.0|18.5|42.2|43.8|2053|{NOTE_ADHOC}", "single_use_mb"),
                         (f"0|0|18.5|30.0|42.2|43.8|2053|{NOTE_ADHOC}", "adhoc_single_use_mb"),
                         (f"0|0|18.5|18.5|60.0|43.8|2053|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|18.5|18.5|42.2|1.0|2053|{NOTE_ADHOC}", "single_use_pct"),
                         (f"0|1|18.5|18.5|42.2|43.8|2053|{NOTE_CFG}", "optimize_configured")):
             rc, out = run_on({"rows": []}, SA, rd)
             self.assertEqual(rc, 1, rd)
@@ -131,7 +146,7 @@ class AssertPlanCacheTests(unittest.TestCase):
 
     def test_malformed_reads(self):
         for v in ("", "0|0|18.4", SA + "|x", SA.replace("18.4", "18"), SA.replace("2051", "02051"),
-                  SA.replace("2051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"),
+                  SA.replace("2051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"), SA.replace("43.8", "100.9"),
                   SA.replace("0|0|", "2|0|", 1), SA.replace(NOTE_ADHOC, "x|y"), "1e999|0|1.0|1.0|1.0|1.0|1|a"):
             for args in ((v, RD), (SA, v)):
                 rc, out = run_on({"rows": []}, *args)

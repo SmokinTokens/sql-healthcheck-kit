@@ -627,7 +627,7 @@ once. It lists one row when the option is `0` in use and single-use compiled pla
 `objtype` `Adhoc` or `Prepared`, `cacheobjtype` `Compiled Plan`) hold at least 512 MB and at least 25%
 of all plan cache bytes in that view. Exact bytes decide; the row shows the option in use and configured,
 single-use MB, the ad hoc part of it, total plan cache MB, the percent and the plan count. The note says
-whether ad hoc batches or prepared statements hold most of the single-use bytes: Microsoft describes the
+whether ad hoc batches hold at least half of the single-use bytes or prepared statements hold most: Microsoft describes the
 option for workloads with many single-use ad hoc batches, while many single-use prepared plans point to
 parameters sent with varying types or lengths. It is a point-in-time read (the cache changes all the time
 and empties at restart) and it needs only `VIEW SERVER STATE`, which the reader already has. With no

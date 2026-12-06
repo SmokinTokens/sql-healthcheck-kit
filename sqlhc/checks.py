@@ -1746,8 +1746,8 @@ ORDER BY 1, 2""",
         # and percent are display only. The thresholds sit in one derived table (t) so the lab
         # can run the same text with them at 0. Microsoft describes the option for workloads
         # with many single-use ad hoc batches; prepared statements are a different cause (query
-        # parameter types and lengths that vary), so the note says which kind holds most of the
-        # bytes. A point-in-time read: the cache changes all the time and is emptied at restart.
+        # parameter types and lengths that vary), so the note says whether ad hoc batches hold at
+        # least half of the bytes or prepared statements hold most. A point-in-time read: the cache changes all the time and is emptied at restart.
         # Needs VIEW SERVER STATE (the reader has it); without it the DMV read fails and the
         # runner stores a check error. No sys.configurations row = 'unknown' (not judged).
         # https://learn.microsoft.com/sql/database-engine/configure-windows/optimize-for-ad-hoc-workloads-server-configuration-option
@@ -1761,7 +1761,7 @@ ORDER BY 1, 2""",
  CAST(CAST(100.0 * x.single_b / NULLIF(x.total_b, 0) AS decimal(5, 1)) AS varchar(8)),
  CAST(x.single_n AS varchar(20)),
  CASE WHEN x.opt_cfg = 1 THEN 'single-use plans fill the cache; the option is configured 1 and waits for RECONFIGURE'
-  WHEN x.adhoc_b * 2 >= x.single_b THEN 'most single-use bytes are ad hoc batches, the case the option is meant for'
+  WHEN x.adhoc_b * 2 >= x.single_b THEN 'at least half the single-use bytes are ad hoc batches, the case the option is meant for'
   ELSE 'most single-use bytes are prepared statements, which point to parameter types or lengths that vary; the option is described for ad hoc batches' END
 FROM (
  SELECT c.opt, c.opt_cfg, p.single_b, p.adhoc_b, p.total_b, p.single_n, t.min_bytes, t.min_pct
@@ -1791,7 +1791,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
         "fix": "Treat this as a question for the workload owner, not a setting to flip at once: the plan "
                "cache changes all the time, so read it again at a busy time and on another day before you "
                "act. Microsoft describes optimize for ad hoc workloads for workloads with many single-use "
-               "ad hoc batches; it is not a rule for every server. When most single-use bytes are ad hoc "
+               "ad hoc batches; it is not a rule for every server. When at least half the single-use bytes are ad hoc "
                "batches, the option makes SQL Server keep a small plan stub the first time a batch runs and "
                "the full plan only when it runs again, which can free plan cache memory. The cost: you can "
                "no longer see the cached execution plan of a single-use query (Query Store can help). Agree "
