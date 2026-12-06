@@ -862,7 +862,7 @@ the reader's run; if any flag or `log_reuse_wait_desc` of a listed database diff
 the assert reports INCONCLUSIVE (exit 4, not evidence) instead of comparing, otherwise it checks that every
 column of the reader's rows matches. Publication, merge publication and distribution
 database flags need a configured distributor, so they and the not-judged branches have offline tests
-only. The sample report does not have a lab result for S61 yet (it shows S61 as not run).
+only. The sample report shows the lab result: S61 lists `CdcOn` only.
 
 S62 (low) reads `is_auto_update_stats_async_on` and `is_auto_update_stats_on` in
 [`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)

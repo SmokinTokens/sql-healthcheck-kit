@@ -251,14 +251,14 @@ class S44TextTests(unittest.TestCase):
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 
     def test_sample_has_real_s44_s45_result(self):
-        # Lab run 2026-12-05: enabled logon trigger in S44, DDL trigger in S45, disabled one in neither.
+        # Lab run 2026-12-06: enabled logon trigger in S44; DDL trigger and the CDC-created trigger in S45; disabled one in neither.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             server = json.load(f)["results"]["server"]
         for cid in ("S44", "S45"):
             self.assertNotIn("error", server[cid])
         self.assertEqual([r[0] for r in server["S44"]["rows"]], ["lab_logon_allow"])
-        self.assertEqual([r[0] for r in server["S45"]["rows"]], ["lab_ddl_createdb"])
+        self.assertEqual([r[0] for r in server["S45"]["rows"]], ["lab_ddl_createdb", "tr_MScdc_db_ddl_event"])
         self.assertNotIn({}, list(server.values()))
 
 
