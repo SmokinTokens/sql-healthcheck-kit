@@ -2053,7 +2053,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill fact
         # so master, tempdb, model and msdb are skipped; database snapshots are skipped too, as they
         # carry their source's settings). From sys.databases only (the reader already reads it; no
         # new grant):
-        #   delayed_durability 2 = FORCED: every commit is delayed durable (concern medium);
+        #   delayed_durability 2 = FORCED: single-database commits are delayed durable (concern
+        #     medium); cross-database, distributed and change-tracked transactions stay fully durable;
         #   delayed_durability 1 = ALLOWED: a transaction that asks for it is delayed durable
         #     (concern low); 0 = DISABLED, the default, is not listed;
         #   target_recovery_time_in_seconds 0: automatic checkpoints set by the server 'recovery
@@ -2077,7 +2078,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill fact
  CASE WHEN d.delayed_durability = 2 THEN 'FORCED' ELSE 'ALLOWED' END,
  CASE WHEN d.delayed_durability = 2 THEN 'medium' ELSE 'low' END,
  CASE WHEN d.delayed_durability = 2
-   THEN 'FORCED: every commit is delayed durable, so recently committed transactions can be lost on a crash, restart or failover'
+   THEN 'FORCED: single-database commits are delayed durable (cross-database, distributed and change-tracked ones stay fully durable), so recent commits can be lost on a crash, restart or failover'
   ELSE 'ALLOWED: a transaction that asks for delayed durability can be lost on a crash, restart or failover after its commit; other commits stay fully durable' END
 FROM sys.databases d
 WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
@@ -2110,33 +2111,34 @@ ORDER BY 1, 2""",
                               "recovery time of every ONLINE user database in sys.databases, or cannot "
                               "see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
         "severity": "medium",
-        "fix": "Change nothing until each listed database's owner says whether the setting is intended: "
-               "delayed durability and a fixed checkpoint mode can be deliberate choices for throughput. "
-               "The concern column ranks each row. For DELAYED_DURABILITY = FORCED, Microsoft says every "
-               "commit returns before its log records are written to disk, so committed transactions not "
-               "yet flushed are lost on a crash and also on a planned shutdown or restart; availability "
-               "group and mirroring secondaries get no durability guarantee for them, and log backups and "
-               "log shipping carry only transactions already written to disk. Ask the owner how much "
-               "recent work the application can lose. If it can lose none, record the current value so "
-               "it can be set back, test the workload with full durability (every commit then waits for "
-               "its log write, so a write-heavy workload can slow down), then in an agreed window run "
-               "ALTER DATABASE <name> SET DELAYED_DURABILITY = DISABLED. If delayed durability is kept, "
-               "Microsoft suggests calling sys.sp_flush_log (or a small fully durable write) on a "
-               "schedule to harden outstanding commits. For ALLOWED, only transactions that ask for it "
-               "(COMMIT ... WITH (DELAYED_DURABILITY = ON) or a natively compiled atomic block) are "
-               "delayed durable: find that code with the owner before any change, because DISABLED makes "
-               "those commits fully durable and slower. For target recovery time 0, Microsoft says "
-               "indirect checkpoints with a 60-second target are the default for databases created on "
-               "SQL Server 2016 and later, so a database upgraded or attached from an older version can "
-               "still use automatic checkpoints paced by the server recovery interval option. Microsoft "
-               "also says an online transactional workload can see performance degradation with indirect "
-               "checkpoints, because the background writer can add write load. So record the current "
-               "value, test with the owner, and only then, in an agreed window, run ALTER DATABASE <name> "
-               "SET TARGET_RECOVERY_TIME = 60 SECONDS; it takes effect at once without a restart; watch "
-               "write I/O afterwards and set it back if it hurts. Databases that are not ONLINE are not "
-               "judged here (S41 lists them). This check reads sys.databases and sys.master_files only: "
-               "it does not read which transactions use delayed durability, the recovery interval "
-               "option, or actual recovery times.",
+        "fix": "Change nothing until each listed database's owner says whether the setting is intended: delayed "
+               "durability and a fixed checkpoint mode can be deliberate choices for throughput. The concern "
+               "column ranks each row. For DELAYED_DURABILITY = FORCED, Microsoft says commits return before "
+               "their log records are written to disk, except cross-database and distributed transactions and "
+               "writes to change-tracked tables, which stay fully durable; committed transactions not yet "
+               "flushed are lost on a crash and also on a planned shutdown or restart; availability group and "
+               "mirroring secondaries get no durability guarantee for them, and log backups and log shipping "
+               "carry only transactions already written to disk. Ask the owner how much recent work the "
+               "application can lose. If it can lose none, record the current value so it can be set back, test "
+               "the workload with full durability (every commit then waits for its log write, so a write-heavy "
+               "workload can slow down), then in an agreed window run ALTER DATABASE <name> SET "
+               "DELAYED_DURABILITY = DISABLED. If the owner accepts that loss window and keeps delayed "
+               "durability, schedule sys.sp_flush_log in each listed database: it hardens the commits made "
+               "before the call, but later commits stay exposed until the next flush, and under FORCED a COMMIT "
+               "that asks for full durability is still delayed. For ALLOWED, only transactions that ask for it "
+               "(COMMIT ... WITH (DELAYED_DURABILITY = ON) or a natively compiled atomic block) are delayed "
+               "durable: find that code with the owner before any change, because DISABLED makes those commits "
+               "fully durable and slower. For target recovery time 0, Microsoft says indirect checkpoints with "
+               "a 60-second target are the default for databases created on SQL Server 2016 and later, so a "
+               "database upgraded or attached from an older version can still use automatic checkpoints paced "
+               "by the server recovery interval option. Microsoft also says an online transactional workload "
+               "can see performance degradation with indirect checkpoints, because the background writer can "
+               "add write load. So record the current value, test with the owner, and only then, in an agreed "
+               "window, run ALTER DATABASE <name> SET TARGET_RECOVERY_TIME = 60 SECONDS; it takes effect at "
+               "once without a restart; watch write I/O afterwards and set it back if it hurts. Databases that "
+               "are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and "
+               "sys.master_files only: it does not read which transactions use delayed durability, the recovery "
+               "interval option, or actual recovery times.",
     },
 ]
 
