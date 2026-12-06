@@ -148,6 +148,22 @@ class SeedTests(unittest.TestCase):
         self.assertIn("CAST(is_dynamic AS int) = 0", self.sql)
         self.assertEqual(AF.SEEDED, (0, 90, 0))
 
+    def test_advanced_options_gate_refuses_a_pending_zero(self):
+        # Run the seed's own 50153 gate subquery on SQLite. A configured 0 waiting for RECONFIGURE
+        # (running 1) must fail the gate, or the seed's RECONFIGURE would turn advanced options off.
+        import re
+        import sqlite3
+        m = re.search(r"IF NOT EXISTS \((SELECT 1 FROM sys\.configurations\s+WHERE name = 'show advanced "
+                      r"options'.*?)\)\s+THROW 50153", self.sql, re.S)
+        assert m is not None
+        probe = m.group(1)
+        for in_use, cfg, ok in ((1, 1, True), (1, 0, False), (0, 1, False), (0, 0, False)):
+            con = sqlite3.connect(":memory:")
+            con.execute("ATTACH DATABASE ':memory:' AS sys")
+            con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+            con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', ?, ?)", (cfg, in_use))
+            self.assertEqual(bool(con.execute(probe).fetchall()), ok, (in_use, cfg))
+
 
 class RunLabWiringTests(unittest.TestCase):
     def setUp(self):
