@@ -658,6 +658,24 @@
       "Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server"
      ]
     ]
+   },
+   "S50": {
+    "rows": [
+     [
+      "(server option)",
+      "(instance)",
+      "1",
+      "1",
+      "on: contained databases can be created or attached, and their users with passwords can connect without a server login"
+     ],
+     [
+      "ContainPartial",
+      "PARTIAL",
+      "1",
+      "1",
+      "contained users with passwords can connect to this database without a server login"
+     ]
+    ]
    }
   },
   "db": {

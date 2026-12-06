@@ -75,6 +75,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
 | D10 | Log space held: `log_reuse_wait_desc` is not `NOTHING` or `CHECKPOINT` | medium |
 | S46 | Server audit runtime and unfiltered failed-login specification gaps (metadata only) | low |
+| S50 | `contained database authentication` on (or configured on), and each database whose containment is not `NONE` | low |
 | S06 | Percent-based file growth | low |
 | S48 | Fixed autogrowth under 64 MB on a data or log file of 1 GB or more (not tempdb) | low |
 | S10 | `sa` login enabled | low |
@@ -504,6 +505,36 @@ refuses (lab only; it proves the metadata read, not that a step can run). The sa
 report shows the lab result: S49 lists the two `LabProxyCmd` grants (the `msdb` role and the
 login), with the Linux note.
 
+S50 (low) reads the
+[`contained database authentication`](https://learn.microsoft.com/sql/database-engine/configure-windows/contained-database-authentication-server-configuration-option)
+server option in `sys.configurations` and `containment` in `sys.databases`. It lists one
+`(server option)` row when the option is on in use or configured on (a `note` says when the
+two differ and the change waits for `RECONFIGURE`), and one row per database whose containment
+is not `NONE`. In a contained database, users with passwords sign in at the database, without
+a server login. Microsoft's
+[security best practices for contained databases](https://learn.microsoft.com/sql/relational-databases/databases/security-best-practices-with-contained-databases)
+say users with `ALTER ANY USER` there (for example `db_owner` and `db_accessadmin` members)
+can grant access to the instance without the server administrators. A database row with the
+option off in use says contained users cannot connect now but can once it is turned on.
+S50 reads settings only: it does not list contained users or prove that anyone uses them.
+If the option has no `sys.configurations` row, or a database has files in `sys.master_files`
+but no `sys.databases` row the reader can see, S50 returns an `unknown` row and is stored as
+a check error (not judged), never a pass. The Fix changes nothing until the owners decide: it
+warns that turning the option off disables contained authentication in every contained
+database, records the contained users and `ALTER ANY USER` holders first, suggests turning the
+option off only when no database is contained (while one is, Microsoft documents
+`RECONFIGURE WITH OVERRIDE`, which the Fix treats as a separate owner-approved, instance-wide
+authentication change, never routine cleanup), and lists
+Microsoft's mitigations (Windows authentication, no contained user named like a login, guest
+disabled elsewhere, `AUTO_CLOSE` off, protected database and backup files, the contained
+database authentication audit action groups). Lab proof 24 (`lab/seed-contained.sql`,
+`lab/assert-contained.py`) turns the option on in the throwaway container and creates
+`ContainPartial` (`PARTIAL`) and the control `ContainNone` (`NONE`). The assert reads the
+option and every database's containment as sa and checks that the reader's S50 rows are
+exactly what the rule predicts, every column compared. The pending-`RECONFIGURE` and
+not-judged branches have offline tests only. The sample report shows the lab result: S50 lists the `(server option)` row (on) and
+`ContainPartial` (`PARTIAL`); the `ContainNone` control is not listed.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -848,7 +879,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 53 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 54 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

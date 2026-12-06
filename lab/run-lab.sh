@@ -55,6 +55,8 @@ as_sa "$HERE/seed-public.sql"
 as_sa "$HERE/seed-linked.sql"
 as_sa "$HERE/seed-growth.sql"
 as_sa "$HERE/seed-proxies.sql"
+
+as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -299,3 +301,17 @@ echo "ok: LabProxyCmd proxy_id|lab_s49_user sid|lab_s49_role sid (sa) = $PROXYSA
 # (No sa grant: SQL Server refuses to grant a proxy to a sysadmin member.)
 # seed-proxies.sql already proved as sa that no other proxy, subsystem or grantee row exists.
 python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYSA"
+
+# Read, as sa and independent of S50, the contained database authentication option and every
+# database's containment as 'CDA|<value_in_use>|<value>;' then 'DB|<name>|<containment>|<desc>;'.
+# seed-contained.sql turned the option on and planted ContainPartial (PARTIAL) and ContainNone (NONE).
+CONTAINED=$(echo "SET NOCOUNT ON; SELECT CONCAT('CDA|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'contained database authentication'), 'NULL|NULL'), ';'); SELECT CONCAT('DB|', name COLLATE DATABASE_DEFAULT, '|', containment, '|', containment_desc COLLATE DATABASE_DEFAULT, ';') FROM sys.databases ORDER BY database_id;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || CONTAINED=""
+case "$CONTAINED" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read containment settings as sa"; exit 1;; esac
+echo "ok: contained database authentication and containment (sa, sys.configurations/sys.databases): $(printf '%s' "$CONTAINED" | cut -d';' -f1); $(printf '%s' "$CONTAINED" | tr -cd ';' | wc -c) item(s)"
+
+# Proof 24: the reader login ran S50 (contained database authentication) and listed exactly the
+# items sa's read predicts: the server option (on) and ContainPartial (PARTIAL), not the
+# ContainNone control.
+python3 "$HERE/assert-contained.py" "$OUT/results.json" "$CONTAINED"
