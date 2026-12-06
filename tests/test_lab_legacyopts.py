@@ -89,10 +89,12 @@ class AssertLegacyoptsTests(unittest.TestCase):
         rc, out = run_on({"rows": rows}, sa)
         self.assertEqual(rc, 0, out)
 
-    def test_row_order_does_not_matter(self):
-        values = dict(LAB, **{"affinity mask": (3, 3)})
+    def test_prediction_is_sorted_by_option(self):
+        # The lab fixture allows only one row (controls must stay 0), so ordering is proven on
+        # predict() alone; main() sorts the reader's rows the same way before comparing.
+        values = dict(LAB, **{"affinity mask": (3, 3), "priority boost": (1, 1)})
         want = AL.predict(AL.parse_sa(sa_read(values)))
-        self.assertEqual(run_on({"rows": list(reversed(want))}, sa_read(values))[0], 0)
+        self.assertEqual([r[0] for r in want], ["affinity mask", "max worker threads", "priority boost"])
 
     def test_every_column_is_compared(self):
         for i, col in enumerate(AL.COLS):
@@ -119,6 +121,19 @@ class AssertLegacyoptsTests(unittest.TestCase):
         rc, out = run_on({"rows": []}, sa_read())
         self.assertEqual(rc, 1)
         self.assertIn("configured 512", out)
+
+    def test_control_drift_fails_even_when_rows_match(self):
+        # A control moved off 0 (in use or only configured) breaks the fixture, even if the reader's
+        # rows match sa's read.
+        for name in [n for n in CORE + OPTIONAL if n != "max worker threads"]:
+            for pair in ((1, 1), (0, 1)):
+                values = dict(LAB, **{name: pair})
+                sa = sa_read(values)
+                rows = AL.predict(AL.parse_sa(sa))
+                rc, out = run_on({"rows": rows}, sa)
+                self.assertEqual(rc, 1, (name, pair))
+                self.assertEqual(out.strip().splitlines(),
+                                 [f"FAIL: control option(s) not 0 in use and configured in sa's read: {name}"])
 
     def test_bad_sa_read(self):
         for text in ("", ";", SA[:-1], SA + SA, "O|max worker threads|512|512|1;",
