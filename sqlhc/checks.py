@@ -1431,7 +1431,7 @@ ORDER BY 1, 2""",
  COALESCE(c.name, '(credential not visible)'), COALESCE(c.credential_identity, '(not visible)'),
  CASE WHEN @@VERSION LIKE N'%on Linux%'
   THEN 'Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server'
-  ELSE 'proxy grant recorded for a principal that is not sysadmin or a direct sysadmin member; with an Agent role in msdb it may run OS job steps as the credential identity' END
+  ELSE 'recorded proxy grant not excluded as the sysadmin role or a direct sysadmin member; effective rights, Agent role membership and job-step execution are not checked' END
 FROM msdb.dbo.sysproxies p
 JOIN msdb.dbo.sysproxylogin pl ON pl.proxy_id = p.proxy_id
 LEFT JOIN sys.server_principals sp ON pl.flags IN (0, 1) AND sp.sid = pl.sid

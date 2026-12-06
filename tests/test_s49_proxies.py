@@ -28,8 +28,8 @@ GRANTED = {
     "sysproxylogin": {"proxy_id", "sid", "flags"},
 }
 ALIAS = {"p": "sysproxies", "ps": "sysproxysubsystem", "pl": "sysproxylogin"}
-WIN = ("proxy grant recorded for a principal that is not sysadmin or a direct sysadmin member; with an "
-       "Agent role in msdb it may run OS job steps as the credential identity")
+WIN = ("recorded proxy grant not excluded as the sysadmin role or a direct sysadmin member; effective "
+       "rights, Agent role membership and job-step execution are not checked")
 LINUX = ("Linux: these Agent subsystems are not supported here, so no job step can use this proxy "
          "on this server")
 UNKNOWN = ["(proxies)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
@@ -198,6 +198,19 @@ class S49RowTests(unittest.TestCase):
         t.proxy(1, "P", grants=[(b"\x03", 1), (b"\x01", 0), (b"\x30", 0)])
         self.assertEqual(t.run(), [])
 
+    def test_nested_role_sysadmin_still_listed_with_neutral_note(self):
+        # ops -> nested_admins (user-defined server role) -> sysadmin: effectively sysadmin, but
+        # only direct membership is resolved, so the row stays and the note claims nothing more.
+        t = Db()
+        t.server(300, "ops", b"\x30")
+        t.server(400, "nested_admins", b"\x40", "R")
+        t.member(400, 300)
+        t.member(3, 400)
+        t.proxy(1, "P", grants=[(b"\x30", 0)])
+        rows = t.run()
+        self.assertEqual(rows, [row("P", 1, "CmdExec", "ops", "login", b"\x30")])
+        self.assertNotIn("not sysadmin", rows[0][8].replace("not excluded as the sysadmin role", ""))
+
     def test_member_of_other_role_still_listed(self):
         t = Db()
         t.server(300, "ops", b"\x30")
@@ -287,11 +300,20 @@ class S49TextTests(unittest.TestCase):
         text = IMPACT["S49"]
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
-        for word in ("msdb records", "outside the sysadmin role and its direct members", "may be able to",
-                     "credential identity"):
+        for word in ("msdb records", "not excluded as sysadmin-role or direct-member grants",
+                     "effective privileges and job-step execution capability are not established"):
             self.assertIn(word, text)
-        for bad in ("non-sysadmin", "can run", "will run"):
+        # Metadata only: true for Linux, nested-role sysadmin and unresolved-principal rows too.
+        for bad in ("non-sysadmin", "not sysadmin", "can run", "will run", "may run", "may be able"):
             self.assertNotIn(bad, text)
+
+    def test_notes_claim_no_effective_rights(self):
+        for note in (s for s in re.findall(r"THEN '([^']*)'|ELSE '([^']*)' END", S49["sql"])
+                     for s in s if s and ("Linux" in s or "recorded" in s)):
+            for bad in ("non-sysadmin", "not sysadmin", "may run", "can run"):
+                self.assertNotIn(bad, note)
+        self.assertIn(WIN, S49["sql"])
+        self.assertIn(LINUX, S49["sql"])
 
     def test_compare_key_and_not_capped(self):
         self.assertEqual(KEY_COLS["S49"], ["proxy_id", "grantee_type", "grantee_sid"])
