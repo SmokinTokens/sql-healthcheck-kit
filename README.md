@@ -73,6 +73,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S52 | Cross-database ownership chaining: the server option on (or configured on), and each user database with `DB_CHAINING` on (master, tempdb and msdb skipped) | medium |
 | S53 | Stored procedures in `master` marked to run at every service start (`sp_procoption` `startup`), with create/modify dates and the `scan for startup procs` setting; the body is never read | medium |
 | S56 | Legacy engine settings away from the default 0, or with a change waiting: `priority boost` and `lightweight pooling` (medium concern), `max worker threads` and the CPU / I/O `affinity` masks (low concern) | medium |
+| S64 | Server tuning options away from their defaults, or with a change waiting: `user connections` (medium concern), `network packet size`, `query governor cost limit`, `query wait`, `min memory per query` and `index create memory` (low concern); S56 and S58 options are not repeated | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -869,6 +870,34 @@ requires that only the two seeded databases differ from the defaults, and checks
 reader's rows matches; the not-judged branches have offline tests only.
 The sample report shows the lab result: S63 lists `NoAutoCreate` and `RecTrig` only.
 
+S64 (medium) reads six server options in `sys.configurations` (which the reader already reads; no
+new grant) and lists each one whose value in use differs from its documented default
+([Server configuration options](https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server)),
+or whose configured value differs from the value in use:
+[`network packet size (B)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-network-packet-size-server-configuration-option) (default `4096`),
+[`query governor cost limit`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-query-governor-cost-limit-server-configuration-option) (default `0`, off),
+[`query wait (s)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-query-wait-server-configuration-option) (default `-1`, 25 times the estimated query cost),
+[`min memory per query (KB)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-min-memory-per-query-server-configuration-option) (default `1024`),
+[`index create memory (KB)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-index-create-memory-server-configuration-option) (default `0`, self-configuring) and
+[`user connections`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-user-connections-server-configuration-option) (default `0`, the maximum 32,767).
+Each row shows the value in use, the configured value, the default and a `pending` column that says
+whether a change waits for `RECONFIGURE` or, for a static option such as `user connections`, a service
+restart. These options are usually changed on purpose, so the note and Fix are conditional. The `concern`
+column ranks each row: medium for `user connections` (at the cap, new connections get an error until one
+closes), low for the rest. S56 (`priority boost`, `lightweight pooling`, `max worker threads`, affinity)
+and S58 (`fill factor`) are not repeated. If one of the six options has no `sys.configurations` row, S64
+returns an `unknown` row, stored as a check error (not judged), never a pass. S64 does not read the
+workload, connection counts, memory grant waits or client packet sizes. The Fix asks the owner why each
+option was set first, records the current values, tests against the real workload, changes one option at
+a time in an agreed window, and plans the restart a static option needs. Lab proof 37
+(`lab/seed-tuning.sql`, `lab/assert-tuning.py`) sets `network packet size` to 8192 and configures
+`user connections` 500 on the throwaway container (static, and the lab never restarts, so the default
+`0` stays in use and the row waits for a restart), reads all six options as sa and checks that every
+column of the reader's rows matches. Query governor cost limit, query wait, min memory per query and
+index create memory stay at their defaults as controls, so their branches and an in-use
+`user connections` cap have offline tests only.
+The sample report shows S64 as not run until the lab has run on this version.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1213,7 +1242,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 66 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 67 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
