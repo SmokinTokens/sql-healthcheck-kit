@@ -24,8 +24,8 @@ assert _spec is not None and _spec.loader is not None
 AX = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(AX)
 
-SA = f"0|0|18.4|42.0|43.8|2051|{NOTE_ADHOC}"
-RD = f"0|0|18.5|42.2|43.8|2053|{NOTE_ADHOC}"
+SA = f"0|0|18.4|42.0|43.8|5051|{NOTE_ADHOC}"
+RD = f"0|0|18.5|42.2|43.8|5053|{NOTE_ADHOC}"
 
 
 def run_on(check, sa_text=SA, rd_text=RD, raw=None):
@@ -120,8 +120,8 @@ class AssertPlanCacheTests(unittest.TestCase):
             self.assertIn(msg, out, check)
 
     def test_sa_read_must_show_the_fixture(self):
-        for sa in (f"1|1|18.4|42.0|43.8|2051|{NOTE_ADHOC}", f"0|1|18.4|42.0|43.8|2051|{NOTE_CFG}",
-                   f"0|0|18.4|42.0|43.8|1999|{NOTE_ADHOC}", f"0|0|18.4|42.0|43.8|2051|not the ad hoc note"):
+        for sa in (f"1|1|18.4|42.0|43.8|5051|{NOTE_ADHOC}", f"0|1|18.4|42.0|43.8|5051|{NOTE_CFG}",
+                   f"0|0|18.4|42.0|43.8|4999|{NOTE_ADHOC}", f"0|0|18.4|42.0|43.8|5051|not the ad hoc note"):
             rc, out = run_on({"rows": []}, sa)
             self.assertEqual(rc, 1, sa)
             self.assertIn("does not show the fixture", out, sa)
@@ -133,12 +133,12 @@ class AssertPlanCacheTests(unittest.TestCase):
             self.assertIn("inconclusive", out)
 
     def test_reader_read_must_match_sa(self):
-        for rd, col in ((f"0|0|18.5|42.2|43.8|1990|{NOTE_ADHOC}", "fewer than the planted"),
-                        (f"0|0|18.5|42.2|43.8|2100|{NOTE_ADHOC}", "single_use_plans"),
-                        (f"0|0|30.0|42.2|43.8|2053|{NOTE_ADHOC}", "single_use_mb"),
-                        (f"0|0|18.5|60.0|43.8|2053|{NOTE_ADHOC}", "plan_cache_mb"),
-                        (f"0|0|18.5|42.2|1.0|2053|{NOTE_ADHOC}", "single_use_pct"),
-                        (f"0|1|18.5|42.2|43.8|2053|{NOTE_CFG}", "optimize_configured")):
+        for rd, col in ((f"0|0|18.5|42.2|43.8|4990|{NOTE_ADHOC}", "fewer than the planted"),
+                        (f"0|0|18.5|42.2|43.8|5100|{NOTE_ADHOC}", "single_use_plans"),
+                        (f"0|0|30.0|42.2|43.8|5053|{NOTE_ADHOC}", "single_use_mb"),
+                        (f"0|0|18.5|60.0|43.8|5053|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|18.5|42.2|1.0|5053|{NOTE_ADHOC}", "single_use_pct"),
+                        (f"0|1|18.5|42.2|43.8|5053|{NOTE_CFG}", "optimize_configured")):
             rc, out = run_on({"rows": []}, SA, rd)
             self.assertEqual(rc, 1, rd)
             self.assertIn(col, out, rd)
@@ -146,23 +146,23 @@ class AssertPlanCacheTests(unittest.TestCase):
     def test_drift_bounds_are_exact(self):
         # Exactly at each bound passes; one tenth (or one plan) beyond fails. 32.2 - 31.2 is
         # 1.0000000000000036 in binary floats, so this also guards the decimal compare.
-        sa = f"0|0|18.4|59.0|31.2|2051|{NOTE_ADHOC}"
-        ok = f"0|0|23.4|64.0|32.2|2071|{NOTE_ADHOC}"
+        sa = f"0|0|18.4|59.0|31.2|5051|{NOTE_ADHOC}"
+        ok = f"0|0|23.4|64.0|32.2|5071|{NOTE_ADHOC}"
         rc, out = run_on({"rows": []}, sa, ok)
         self.assertEqual(rc, 0, out)
-        for rd, col in ((f"0|0|23.5|64.0|32.2|2071|{NOTE_ADHOC}", "single_use_mb"),
-                        (f"0|0|23.4|64.1|32.2|2071|{NOTE_ADHOC}", "plan_cache_mb"),
-                        (f"0|0|23.4|64.0|32.3|2071|{NOTE_ADHOC}", "single_use_pct"),
-                        (f"0|0|23.4|64.0|32.2|2072|{NOTE_ADHOC}", "single_use_plans")):
+        for rd, col in ((f"0|0|23.5|64.0|32.2|5071|{NOTE_ADHOC}", "single_use_mb"),
+                        (f"0|0|23.4|64.1|32.2|5071|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|23.4|64.0|32.3|5071|{NOTE_ADHOC}", "single_use_pct"),
+                        (f"0|0|23.4|64.0|32.2|5072|{NOTE_ADHOC}", "single_use_plans")):
             rc, out = run_on({"rows": []}, sa, rd)
             self.assertEqual(rc, 1, rd)
             self.assertIn(col, out, rd)
-        self.assertEqual(AX.numeric_diff("0|0|18.4|59.0|32.2|2051|a".split("|"),
-                                         "0|0|18.4|59.0|31.2|2051|a".split("|")), [])
+        self.assertEqual(AX.numeric_diff("0|0|18.4|59.0|32.2|5051|a".split("|"),
+                                         "0|0|18.4|59.0|31.2|5051|a".split("|")), [])
 
     def test_malformed_reads(self):
-        for v in ("", "0|0|18.4", SA + "|x", SA.replace("18.4", "18"), SA.replace("2051", "02051"),
-                  SA.replace("2051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"), SA.replace("43.8", "100.9"),
+        for v in ("", "0|0|18.4", SA + "|x", SA.replace("18.4", "18"), SA.replace("5051", "05051"),
+                  SA.replace("5051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"), SA.replace("43.8", "100.9"),
                   SA.replace("0|0|", "2|0|", 1), SA.replace(NOTE_ADHOC, "x|y"), "1e999|0|1.0|1.0|1.0|1|a"):
             for args in ((v, RD), (SA, v)):
                 rc, out = run_on({"rows": []}, *args)
@@ -205,16 +205,53 @@ class RunLabWiringTests(unittest.TestCase):
 
     def test_seed_plants_and_verifies(self):
         sql = self.seed
-        for s in ("LAB ONLY", "WHILE @i <= 2000", "THROW 50150", "THROW 50151",
+        for s in ("LAB ONLY", "WHILE @i <= 5000", "THROW 50150", "THROW 50151",
                   "N'SELECT COUNT(*) AS lab_s54_' + CAST(@i AS nvarchar(11)) + N' FROM sys.objects;'",
                   "cp.usecounts = 1 AND cp.objtype = 'Adhoc' AND cp.cacheobjtype = 'Compiled Plan'"):
             self.assertIn(s, sql)
         self.assertLess(sql.index("THROW 50150"), sql.index("WHILE @i"))
         self.assertLess(sql.index("WHILE @i"), sql.index("THROW 50151"))
+        self.assertIn(f"WHILE @i <= {AX.PLANTED}", sql)
+        self.assertIn(f"IF @n < {AX.PLANTED}", sql)
         up = sql.upper()
         for bad in ("SP_CONFIGURE", "RECONFIGURE", "FREEPROCCACHE", "FREESYSTEMCACHE", "CLEAR PROCEDURE_CACHE",
                     "INSERT", "UPDATE ", "DELETE", "HC_READER", "GRANT-READER", "SHUTDOWN"):
             self.assertNotIn(bad, up)
+
+
+class FixtureMarginTests(unittest.TestCase):
+    """The planted fixture must keep sa's read clearly on one side of both S54 thresholds.
+
+    Measured in the lab (S64 branch, the heaviest seed set so far): 2,023 single-use ad hoc
+    plans took 114.9 MB of a 463.0 MB cache (24.8%), inside the assert's inconclusive band
+    around 25%. Project the planted count from that per-plan size and the rest of the cache.
+    """
+    SINGLE_MB, PLANS, TOTAL_MB = 114.9, 2023, 463.0
+
+    def project(self, other_growth=1.0):
+        single = self.SINGLE_MB / self.PLANS * AX.PLANTED
+        other = (self.TOTAL_MB - self.SINGLE_MB) * other_growth
+        return single, 100.0 * single / (single + other)
+
+    def test_share_clears_25_percent_by_a_wide_margin(self):
+        single, pct = self.project()
+        self.assertGreaterEqual(pct, 35.0, (single, pct))
+        # Still at least 30% if the rest of the cache grows by half again (more seeds and checks).
+        self.assertGreaterEqual(self.project(1.5)[1], 30.0)
+
+    def test_planted_mb_stays_clearly_below_512(self):
+        single, _ = self.project()
+        self.assertLess(single, AX.MIN_MB - 100, single)
+
+    def test_projection_is_conclusive_and_predicts_no_row(self):
+        single, pct = self.project()
+        sa = f"0|0|{single:.1f}|{single * 100 / pct:.1f}|{pct:.1f}|{AX.PLANTED + 23}|{NOTE_ADHOC}".split("|")
+        self.assertTrue(AX.conclusive(sa), sa)
+        self.assertEqual(AX.predict(sa), [])
+
+    def test_old_fixture_was_inconclusive(self):
+        sa = f"0|0|{self.SINGLE_MB}|{self.TOTAL_MB}|24.8|{self.PLANS}|{NOTE_ADHOC}".split("|")
+        self.assertFalse(AX.conclusive(sa))
 
 
 if __name__ == "__main__":

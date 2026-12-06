@@ -378,7 +378,7 @@ python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"
 
 # Read S54's own SQL with only its threshold line set to 0 (assert-plancache.py prints it), once
 # as sa and once as hc_reader, one row each as '<in use>|<configured>|<single ad hoc MB>|
-# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 2,000
+# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 5,000
 # distinct single-use ad hoc batches with optimize for ad hoc workloads at 0. Only CR/LF are
 # stripped: the note holds spaces.
 S54ZERO=$(python3 "$HERE/assert-plancache.py" --print-zero-sql) || { echo "FAIL: could not build the S54 zero-threshold SQL"; exit 1; }
