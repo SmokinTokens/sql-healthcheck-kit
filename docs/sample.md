@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 49 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 50 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 21 medium, 16 low** findings.
+**4 high, 21 medium, 17 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -61,6 +61,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S51 Default trace turned off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
 - **LOW** S55 Backup checksum default off, or waiting for RECONFIGURE - \(instance\): 1 item(s)
 - **LOW** S57 More surface-area options on (external scripts, Database Mail, remote access, PolyBase) - \(instance\): 2 item(s)
+- **LOW** S58 Server default fill factor below 100, or a change waiting for a restart - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -433,6 +434,14 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | remote access | 1 | 1 | 1 | low | none | on \(the default 1\): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it |
 
 **Fix:** Each listed option may be on by design, so do not turn one off before you know who uses it. The concern column ranks each row. For external scripts enabled, find who calls sp_execute_external_script and which logins hold EXECUTE ANY EXTERNAL SCRIPT; if no one needs R, Python or other language scripts in the engine, plan to turn it off. For Database Mail XPs, check the Database Mail profiles and accounts in msdb and the SQL Agent mail profile first: Agent alerts, operators and job notifications often need it, and turning it off silences them. For remote access, Microsoft says it is deprecated and will be removed in a future version, and that it affects servers added with sp_addlinkedserver as well as sp_addserver: leave it on while linked servers, log shipping status reports or the LSAlert job use it. Turning it off needs owner review, a workload test and a service restart; plan any move away from remote stored procedure calls as separate application work. For polybase enabled, list the external data sources and tables in each database (sys.external_data_sources, sys.external_tables) and ask their owners. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (Database Mail XPs is an advanced option). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or, for a static option such as remote access, for a service restart, so plan the restart with the owner. This check reads sys.configurations only: it does not read who calls these features, the mail configuration, linked servers or external data sources.
+
+### S58 [LOW] Server default fill factor below 100, or a change waiting for a restart (Configuration, \(instance\))
+
+| ff_in_use | ff_configured | default_value | pending | note |
+|---|---|---|---|---|
+| 0 | 90 | 0 | configured value waits for a service restart \(static option\) | full pages \(0 or 100\) in use; the configured lower default is not in use yet |
+
+**Fix:** Ask the server owner why the server default was set before changing it: some teams set a lower default on purpose to leave room for inserts and reduce page splits. Per-index FILLFACTOR (CREATE INDEX or ALTER INDEX ... REBUILD WITH (FILLFACTOR = n)) is the usual tool, because it leaves free space only where an index needs it. Microsoft calls this an advanced option to be changed only by an experienced database professional. The server default applies when an index is created without its own FILLFACTOR; a rebuild that does not name FILLFACTOR keeps the index's stored fill factor, so changing the default neither rewrites existing pages nor changes existing indexes. Before a change, read sys.indexes.fill_factor in each database and give an explicit FILLFACTOR to the indexes that need free space. To change it, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure 'fill factor', 100; RECONFIGURE; (advanced option; 0 and 100 are the same). Microsoft says the server must be restarted before the new value takes effect, so plan the restart with the owner. Changing an existing index's fill factor needs an explicit ALTER INDEX ... REBUILD WITH (FILLFACTOR = n): that is separate, owner-approved maintenance that uses log and disk space and can block. The pending column says whether a configured value waits for a restart. This check reads sys.configurations only: it does not read per-index fill factors, page splits or page density.
 
 ## Context (no action implied)
 

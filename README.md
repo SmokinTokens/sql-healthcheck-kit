@@ -95,6 +95,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S54 | Single-use ad hoc plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
 | S55 | `backup checksum default` off in use, or configured differently and waiting for `RECONFIGURE` | low |
 | S57 | More surface-area options on, or configured on: `external scripts enabled` (medium concern), `Database Mail XPs`, `remote access` (on by default; deprecated) and `polybase enabled` (low concern); S34's options are not repeated | low |
+| S58 | Server default `fill factor (%)` below 100 in use or configured (0 and 100 both mean full pages), with any change waiting for a service restart | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -728,6 +729,32 @@ matches; `remote access` is listed as the container has it, and the lab never tu
 have offline tests only. The sample report shows the lab result: S57
 lists `Database Mail XPs` and `remote access` only.
 
+S58 (low) reads the
+[`fill factor (%)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-fill-factor-server-configuration-option)
+server option in `sys.configurations` (which the reader already reads; no new grant). It returns at
+most one row: when the value in use or the configured value is not `0` or `100`. Microsoft says the
+default `0` and `100` are the same in all respects (leaf pages filled to capacity;
+[Specify fill factor for an index](https://learn.microsoft.com/sql/relational-databases/indexes/specify-fill-factor-for-an-index)),
+so a `0`/`100` swap is not listed. The row shows the value in use, the configured value, the default
+`0`, a `pending` column read from `is_dynamic` (the option is static: Microsoft says the server must be
+restarted before a new value takes effect) and a `note`. A lower server default applies to each new index
+created without its own `FILLFACTOR`, so it can leave free space on each leaf page and need more pages,
+reads and memory; it may be set on purpose, so the wording is conditional. A rebuild that does not name
+`FILLFACTOR` keeps the index's stored fill factor
+([ALTER INDEX](https://learn.microsoft.com/sql/t-sql/statements/alter-index-transact-sql)), so the
+default does not change existing indexes. The Fix asks the
+owner first, names per-index `FILLFACTOR` as the usual tool, reads `sys.indexes.fill_factor` before a
+change, records the current value, and plans the restart with the owner; it says the change does not
+rewrite existing pages or change existing indexes, and that changing an index's fill factor is a
+separate, owner-approved rebuild. If
+the option has no `sys.configurations` row, S58 returns an `unknown` row, stored as a check error (not
+judged), never a pass. S58 does not read per-index fill factors, page splits or page density. Lab proof
+32 (`lab/seed-fillfactor.sql`, `lab/assert-fillfactor.py`) configures `90` in the throwaway container;
+the lab never restarts, so `0` stays in use and the reader must list one row waiting for a service
+restart. The assert reads the option as sa and checks that every column of the reader's row matches.
+The below-100-in-use branches need a restart and have offline tests only. The sample report shows
+the lab result: S58 lists one row (0 in use, 90 configured, waiting for a restart).
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1072,7 +1099,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 61 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 62 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
