@@ -23,8 +23,9 @@ from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S59 = next(c for c in SERVER_CHECKS if c["id"] == "S59")
 DD, TRT = "delayed durability", "target recovery time"
-NOTE_FORCED = ("FORCED: every commit is delayed durable, so recently committed transactions can be "
-               "lost on a crash, restart or failover")
+NOTE_FORCED = ("FORCED: single-database commits are delayed durable (cross-database, distributed and "
+               "change-tracked ones stay fully durable), so recent commits can be lost on a crash, "
+               "restart or failover")
 NOTE_ALLOWED = ("ALLOWED: a transaction that asks for delayed durability can be lost on a crash, "
                 "restart or failover after its commit; other commits stay fully durable")
 NOTE_LEGACY = ("legacy automatic checkpoints (paced by the server recovery interval option); indirect "
@@ -153,6 +154,7 @@ class S59CheckTests(unittest.TestCase):
         fix = re.sub(r"\s+", " ", S59["fix"])
         order = ["Change nothing until each listed database's owner",
                  "can be deliberate choices",
+                 "except cross-database and distributed transactions and writes to change-tracked tables",
                  "lost on a crash and also on a planned shutdown or restart",
                  "no durability guarantee",
                  "log backups and log shipping carry only transactions already written to disk",
@@ -161,6 +163,8 @@ class S59CheckTests(unittest.TestCase):
                  "test the workload with full durability",
                  "SET DELAYED_DURABILITY = DISABLED",
                  "sys.sp_flush_log",
+                 "later commits stay exposed until the next flush",
+                 "a COMMIT that asks for full durability is still delayed",
                  "find that code with the owner before any change",
                  "SQL Server 2016 and later",
                  "performance degradation",
@@ -172,8 +176,10 @@ class S59CheckTests(unittest.TestCase):
         pos = [fix.find(p) for p in order]
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
+        # Review r1: under FORCED a single-database write is still delayed, and not every commit is.
         for bad in ("RECONFIGURE", "recovery interval', ", "DROP", "KILL", "SET RECOVERY SIMPLE",
-                    "restart the service"):
+                    "restart the service", "fully durable write", "every commit is delayed",
+                    "every commit returns", "or a small"):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):

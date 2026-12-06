@@ -27,8 +27,9 @@ WIDTH = 5
 COLS = ["database", "setting", "value", "concern", "note"]
 DD = "delayed durability"
 TRT = "target recovery time"
-NOTE_FORCED = ("FORCED: every commit is delayed durable, so recently committed transactions can be "
-               "lost on a crash, restart or failover")
+NOTE_FORCED = ("FORCED: single-database commits are delayed durable (cross-database, distributed and "
+               "change-tracked ones stay fully durable), so recent commits can be lost on a crash, "
+               "restart or failover")
 NOTE_ALLOWED = ("ALLOWED: a transaction that asks for delayed durability can be lost on a crash, "
                 "restart or failover after its commit; other commits stay fully durable")
 NOTE_LEGACY = ("legacy automatic checkpoints (paced by the server recovery interval option); indirect "

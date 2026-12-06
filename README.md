@@ -764,7 +764,8 @@ database snapshots skipped). It returns one row per database and setting: `DELAY
 target recovery time `0` (concern low). The default `DISABLED` and any target above 0 are not listed.
 [Control transaction durability](https://learn.microsoft.com/sql/relational-databases/logs/control-transaction-durability)
 says delayed durable commits that are not yet written to disk are lost on a crash and on a planned
-shutdown or restart, that availability group and mirroring secondaries get no durability guarantee for
+shutdown or restart (cross-database and distributed transactions and writes to change-tracked
+tables stay fully durable even under `FORCED`), that availability group and mirroring secondaries get no durability guarantee for
 them, and that log backups and log shipping carry only transactions already written to disk.
 [Database checkpoints](https://learn.microsoft.com/sql/relational-databases/logs/database-checkpoints-sql-server)
 says indirect checkpoints are the default for databases created on SQL Server 2016 and later
@@ -773,7 +774,8 @@ target `0` means automatic checkpoints paced by the server `recovery interval` o
 from older versions keep. Both may be deliberate, so the wording is conditional. The Fix asks the owner
 first, records the current value, tests with the owner, and only then changes it in an agreed window;
 it says full durability can slow a write-heavy workload, that `ALLOWED` code must be found first, that
-`sys.sp_flush_log` can harden commits on a schedule if delayed durability stays, and that Microsoft
+a scheduled `sys.sp_flush_log` hardens only the commits made before each call if the owner keeps
+delayed durability, and that Microsoft
 warns indirect checkpoints can add write load. Databases that are not ONLINE are not judged (S41 lists
 them). An ONLINE user database with a NULL or undocumented value (for example closed by `AUTO_CLOSE`),
 or databases with files in `sys.master_files` but no `sys.databases` row the reader can see, give an
