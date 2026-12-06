@@ -28,7 +28,7 @@ S54 = next(c for c in SERVER_CHECKS if c["id"] == "S54")
 OPT = "optimize for ad hoc workloads"
 MB = 1048576
 THRESHOLD_LINE = " CROSS JOIN (SELECT CAST(536870912 AS bigint) AS min_bytes, CAST(25 AS bigint) AS min_pct) t"
-NOTE_ADHOC = "most single-use bytes are ad hoc batches, the case the option is meant for"
+NOTE_ADHOC = "at least half the single-use bytes are ad hoc batches, the case the option is meant for"
 NOTE_PREP = ("most single-use bytes are prepared statements, which point to parameter types or lengths "
              "that vary; the option is described for ad hoc batches")
 NOTE_CFG = "single-use plans fill the cache; the option is configured 1 and waits for RECONFIGURE"
@@ -143,7 +143,10 @@ class S54CheckTests(unittest.TestCase):
         self.assertEqual(len(run([plan(600 * MB, objtype="Prepared")])), 1)
 
     def test_note_says_which_kind_dominates(self):
+        # An exact split is 'at least half' ad hoc, never 'most' prepared.
         self.assertEqual(run(big(adhoc_mb=300, prepared_mb=300))[0][7], NOTE_ADHOC)
+        self.assertTrue(NOTE_ADHOC.startswith("at least half"))
+        self.assertNotIn("most", NOTE_ADHOC)
         row = run(big(adhoc_mb=299, prepared_mb=301))[0]
         self.assertEqual(row[2:5], ["600.0", "299.0", "700.0"])
         self.assertEqual(row[7], NOTE_PREP)
@@ -190,7 +193,7 @@ class S54CheckTests(unittest.TestCase):
         order = ["Treat this as a question for the workload owner, not a setting to flip at once",
                  "read it again at a busy time and on another day",
                  "many single-use ad hoc batches; it is not a rule for every server",
-                 "When most single-use bytes are ad hoc batches",
+                 "When at least half the single-use bytes are ad hoc batches",
                  "small plan stub",
                  "no longer see the cached execution plan of a single-use query",
                  "record the current value so it can be set back",

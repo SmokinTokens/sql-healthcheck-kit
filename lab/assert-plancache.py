@@ -12,10 +12,11 @@ The proof holds only if:
     and the ad hoc part is most of the single-use bytes (the ad hoc note);
   * sa's numbers are clearly on one side of the shipped thresholds (inconclusive otherwise);
   * hc_reader's zero-threshold read sees the same cache: the same option values and note, at least
-    2,000 single-use plans, and plan count / MB within a small drift of sa's read (the two reads are
+    2,000 single-use plans, and plan count, MB and percent within a small drift of sa's read (the two reads are
     seconds apart and each adds its own plan; this is a drift bound, not an exact match); and
   * the reader's real S54 result in results.json is exactly what the shipped thresholds predict
-    from sa's numbers (in this lab: no row) and is not an error.
+    from sa's numbers (in this lab: no row) and is not an error; a listed row must parse like a
+    read row, match the option values and note exactly and the numbers within the drift bounds.
 
 Usage: python3 lab/assert-plancache.py OUT_DIR/results.json SA_READ READER_READ
        python3 lab/assert-plancache.py --print-zero-sql
@@ -34,10 +35,10 @@ THRESHOLD_LINE = " CROSS JOIN (SELECT CAST(536870912 AS bigint) AS min_bytes, CA
 ZERO_LINE = " CROSS JOIN (SELECT CAST(0 AS bigint) AS min_bytes, CAST(0 AS bigint) AS min_pct) t"
 MIN_MB, MIN_PCT = 512.0, 25.0
 PLANTED = 2000
-NOTE_ADHOC = "most single-use bytes are ad hoc batches, the case the option is meant for"
-DRIFT_PLANS, DRIFT_MB = 20, 5.0
+NOTE_ADHOC = "at least half the single-use bytes are ad hoc batches, the case the option is meant for"
+DRIFT_PLANS, DRIFT_MB, DRIFT_PCT = 20, 5.0, 1.0
 _MB = r"(0|[1-9][0-9]{0,11})\.[0-9]"
-READ_RE = re.compile(rf"([01])\|([01])\|{_MB}\|{_MB}\|{_MB}\|((?:0|[1-9][0-9]?|100)\.[0-9])\|"
+READ_RE = re.compile(rf"([01])\|([01])\|{_MB}\|{_MB}\|{_MB}\|(100\.0|(?:0|[1-9][0-9]?)\.[0-9])\|"
                      r"(0|[1-9][0-9]{0,8})\|([A-Za-z0-9 ,;-]{1,200})", re.ASCII)
 
 
@@ -74,6 +75,19 @@ def parse_read(text):
     return cells
 
 
+def numeric_diff(got, want):
+    """Columns of two parsed rows whose numbers differ by more than the drift bounds."""
+    bad = []
+    for i in (2, 3, 4):
+        if abs(float(got[i]) - float(want[i])) > DRIFT_MB:
+            bad.append(COLS[i])
+    if abs(float(got[5]) - float(want[5])) > DRIFT_PCT:
+        bad.append(COLS[5])
+    if abs(int(got[6]) - int(want[6])) > DRIFT_PLANS:
+        bad.append(COLS[6])
+    return bad
+
+
 def predict(sa):
     """S54's shipped rule applied to sa's zero-threshold row: [] or [row]."""
     single, pct = float(sa[2]), float(sa[5])
@@ -103,11 +117,7 @@ def main(path, sa_text, reader_text):
     bad = [c for i, c in enumerate(COLS) if i in (0, 1, 7) and rd[i] != sa[i]]
     if int(rd[6]) < PLANTED:
         bad.append("single_use_plans (reader sees fewer than the planted plans)")
-    if abs(int(rd[6]) - int(sa[6])) > DRIFT_PLANS:
-        bad.append("single_use_plans")
-    for i in (2, 3, 4):
-        if abs(float(rd[i]) - float(sa[i])) > DRIFT_MB:
-            bad.append(COLS[i])
+    bad += numeric_diff(rd, sa)
     if bad:
         print(f"FAIL: hc_reader's zero-threshold read differs from sa's in: {', '.join(bad)}")
         return 1
@@ -143,9 +153,13 @@ def main(path, sa_text, reader_text):
         print(f"FAIL: S54 listed {len(rows)} row(s); sa's numbers predict {len(want)}")
         return 1
     if want:
-        # Listed: option values and note must match exactly; sizes within the drift bound.
-        r, w = rows[0], want[0]
-        diff = [COLS[i] for i in (0, 1, 7) if r[i] != w[i]]
+        # Listed: every cell must parse like a read row; option values and note match exactly,
+        # sizes, percent and plan count within the drift bounds.
+        r, w = parse_read("|".join(rows[0])), want[0]
+        if r is None:
+            print(f"FAIL: S54 row is not {WIDTH} well-formed cells")
+            return 1
+        diff = [COLS[i] for i in (0, 1, 7) if r[i] != w[i]] + numeric_diff(r, w)
         if diff:
             print(f"FAIL: S54 row differs from sa's read in: {', '.join(diff)}")
             return 1
