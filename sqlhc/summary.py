@@ -70,6 +70,7 @@ IMPACT = {
     "S51": "The default trace setting is off or has a change waiting for RECONFIGURE, so its record of configuration changes, object changes and file growth may be absent now or later; confirm what records these instead.",
     "S52": "Cross-database ownership chaining is or will be on here, so permission checks can be skipped across databases and Microsoft warns a privileged database user may escalate toward sysadmin.",
     "S53": "These procedures in master are marked to run at service start with sysadmin permissions, now or once scan for startup procs is on; the check does not read their code.",
+    "S54": "Single-use plans hold at least 512 MB and a quarter of the plan cache with optimize for ad hoc workloads off, which can waste memory; whether the option helps depends on the workload.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

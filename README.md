@@ -91,6 +91,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
 | S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
 | S40 | Cost threshold for parallelism at the default 5 where parallel plans are possible | low |
+| S54 | Single-use ad hoc or prepared plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -618,6 +619,29 @@ every column compared: `lab_s53_startup` listed, `lab_s53_plain` not. The not-ju
 have offline tests only. The sample report shows the lab result: S53
 lists `dbo.lab_s53_startup` only.
 
+S54 (low) reads the
+[`optimize for ad hoc workloads`](https://learn.microsoft.com/sql/database-engine/configure-windows/optimize-for-ad-hoc-workloads-server-configuration-option)
+option and
+[`sys.dm_exec_cached_plans`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-cached-plans-transact-sql)
+once. It lists one row when the option is `0` in use and single-use compiled plans (`usecounts = 1`,
+`objtype` `Adhoc` or `Prepared`, `cacheobjtype` `Compiled Plan`) hold at least 512 MB and at least 25%
+of all plan cache bytes in that view. Exact bytes decide; the row shows the option in use and configured,
+single-use MB, the ad hoc part of it, total plan cache MB, the percent and the plan count. The note says
+whether ad hoc batches or prepared statements hold most of the single-use bytes: Microsoft describes the
+option for workloads with many single-use ad hoc batches, while many single-use prepared plans point to
+parameters sent with varying types or lengths. It is a point-in-time read (the cache changes all the time
+and empties at restart) and it needs only `VIEW SERVER STATE`, which the reader already has. With no
+`sys.configurations` row for the option, S54 returns an `unknown` row, stored as a check error (not
+judged), never a pass. The Fix is conditional: read again at a busy time, agree any change with the
+workload owner, record the current value, and note that the option affects only new plans and hides the
+cached plan of single-use queries; it never advises clearing the plan cache. Lab proof 28
+(`lab/seed-plancache.sql`, `lab/assert-plancache.py`) runs 2,000 distinct single-use ad hoc batches in
+the throwaway container. The lab cache is far below 512 MB, so the assert does not expect a row: it runs
+S54's own SQL as sa with both thresholds set to 0 (the only text change), checks that the planted batches
+are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
+shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
+the byte). S54 has offline tests only so far; the sample report shows it as not run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -962,7 +986,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 57 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 58 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
