@@ -867,7 +867,7 @@ statistics, triggers or the server `nested triggers` option. Lab proof 36 (`lab/
 server option change, no trigger and no `RECONFIGURE`. The assert reads every database's settings as sa,
 requires that only the two seeded databases differ from the defaults, and checks that every column of the
 reader's rows matches; the not-judged branches have offline tests only.
-The sample report shows S63 as not run until the lab has run on this version.
+The sample report shows the lab result: S63 lists `NoAutoCreate` and `RecTrig` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
