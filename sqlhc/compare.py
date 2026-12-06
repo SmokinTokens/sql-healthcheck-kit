@@ -124,6 +124,8 @@ KEY_COLS = {
     # and recreated under the same name is changed, with new dates); the sentinel rows use
     # parenthesised names no real procedure row can share with the same schema.
     "S53": ["schema", "procedure"],
+    # S54: at most one row (the instance's plan cache), so a singleton; sizes and note are details.
+    "S54": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
