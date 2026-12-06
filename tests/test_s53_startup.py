@@ -211,12 +211,14 @@ class S53CheckTests(unittest.TestCase):
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 57)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
-        self.assertIn("S53 has offline tests only so far; the sample report shows it as not run", readme)
+        self.assertIn("The sample report shows the lab result: S53 lists `dbo.lab_s53_startup` only.", readme)
 
-    def test_sample_marks_s53_not_run(self):
+    def test_sample_has_real_s53_result(self):
+        # Lab run 2026-12-05: only the planted startup procedure listed; the unmarked control is not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s53 = json.load(f)["results"]["server"]["S53"]
-        self.assertEqual(s53, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s53)
+        self.assertEqual([(r[0], r[1]) for r in s53["rows"]], [("dbo", "lab_s53_startup")])
 
     def test_compare(self):
         def res(s53):

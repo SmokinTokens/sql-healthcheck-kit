@@ -615,7 +615,8 @@ marked `startup` and the unmarked control `lab_s53_plain` in the throwaway conta
 restarts, so the procedure never runs. The assert reads the option and every startup procedure
 in `master` as sa and checks that the reader's S53 rows are exactly what the rule predicts,
 every column compared: `lab_s53_startup` listed, `lab_s53_plain` not. The not-judged branches
-have offline tests only. S53 has offline tests only so far; the sample report shows it as not run.
+have offline tests only. The sample report shows the lab result: S53
+lists `dbo.lab_s53_startup` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
