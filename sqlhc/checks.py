@@ -2290,6 +2290,75 @@ ORDER BY 1""",
                "Databases that are not ONLINE are not judged here (S41 lists them). This check reads "
                "sys.databases and sys.master_files only: it does not read statistics or their age.",
     },
+    {
+        # S63: AUTO_CREATE_STATISTICS OFF or RECURSIVE_TRIGGERS ON in user databases. Read-only;
+        # sys.databases (and sys.master_files for the hidden-database sentinel), which the reader
+        # already reads, so no new grant. Only non-default values are listed, so a clean server
+        # lists nothing:
+        #   is_auto_create_stats_on 0: AUTO_CREATE_STATISTICS OFF (default ON; concern medium).
+        #     Microsoft: OFF can cause suboptimal query plans and degraded query performance.
+        #   is_recursive_triggers_on 1: RECURSIVE_TRIGGERS ON (default OFF; concern low). AFTER
+        #     triggers may fire themselves recursively; may be deliberate.
+        # One severity per check, so the low rows sit under a medium check; the concern column
+        # ranks each row. Only ONLINE user databases are judged (S41 lists the rest). Fail closed:
+        # an ONLINE user database with a NULL or undocumented value, or databases with files in
+        # sys.master_files but no visible sys.databases row, give an 'unknown' row (stored as a
+        # check error).
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options
+        # https://learn.microsoft.com/sql/relational-databases/statistics/statistics
+        # https://learn.microsoft.com/sql/relational-databases/triggers/create-nested-triggers
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        "id": "S63", "title": "AUTO_CREATE_STATISTICS OFF or RECURSIVE_TRIGGERS ON in user databases",
+        "area": "Configuration",
+        "sql": """SELECT d.name, 'auto create statistics', 'OFF', 'medium',
+ 'OFF: the optimizer does not create the single-column statistics it would use at compile time, so estimates and query plans can be poor; the default is ON'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_auto_create_stats_on = 0
+UNION ALL
+SELECT d.name, 'recursive triggers', 'ON', 'low',
+ 'ON: an AFTER trigger can fire itself again through its own changes while the server nested triggers option allows nesting (up to 32 levels); the default is OFF; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_recursive_triggers_on = 1
+UNION ALL
+SELECT '(not readable)', '(sys.databases)', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented auto create statistics or recursive triggers value (for example closed by AUTO_CLOSE)')
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND (d.is_auto_create_stats_on IS NULL OR d.is_auto_create_stats_on NOT IN (0, 1)
+  OR d.is_recursive_triggers_on IS NULL OR d.is_recursive_triggers_on NOT IN (0, 1))
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT '(not visible to this login)', '(sys.databases)', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; settings unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["database", "setting", "value", "concern", "note"],
+        # concern is 'medium' or 'low' on every real row, so 'unknown' there can only be a sentinel.
+        "unjudged": {"col": "concern", "value": "unknown",
+                     "error": "not judged: this login cannot read the auto create statistics or recursive "
+                              "triggers setting of every ONLINE user database in sys.databases, or cannot "
+                              "see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "medium",
+        "fix": "Change nothing until each listed database's owner says whether the setting is intended; this "
+               "check only makes it visible. Record the current value first. AUTO_CREATE_STATISTICS OFF "
+               "(medium): Microsoft recommends the default ON for most databases and says OFF can cause "
+               "suboptimal query plans and degraded query performance. Some vendors turn it off on purpose "
+               "and manage statistics themselves, so ask the owner (and the application vendor) first; if they "
+               "agree, test ALTER DATABASE ... SET AUTO_CREATE_STATISTICS ON in an agreed window, and expect "
+               "some recompiles as new statistics are created. RECURSIVE_TRIGGERS ON (low): an AFTER trigger "
+               "can fire itself again through its own changes, which some designs rely on (for example "
+               "hierarchy updates). Never turn it off as routine cleanup: first review each AFTER trigger in "
+               "the database with its owner, because turning it off changes what those triggers do. Turning it "
+               "off prevents only direct recursion of AFTER triggers; Microsoft says indirect recursion also "
+               "needs the server nested triggers option set to 0, which is a separate instance-wide change for "
+               "the owner. Databases that are not ONLINE are not judged here (S41 lists them). This check "
+               "reads sys.databases and sys.master_files only: it does not read statistics, triggers or the "
+               "server nested triggers option.",
+    },
 ]
 
 DB_CHECKS = [

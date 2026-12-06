@@ -99,6 +99,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S59 | User databases with `DELAYED_DURABILITY` FORCED (medium concern) or ALLOWED, or target recovery time 0 (legacy automatic checkpoints) (low concern) | medium |
 | S60 | User databases with `PARAMETERIZATION FORCED`, `ALLOW_SNAPSHOT_ISOLATION` ON (or PENDING), or `READ_COMMITTED_SNAPSHOT` ON; often deliberate, listed so plan and version store effects are visible | low |
 | S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so stale-statistics plans are visible | low |
+| S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or `RECURSIVE_TRIGGERS` ON (low concern); only non-default values are listed | medium |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -844,6 +845,30 @@ and checks that every column of the reader's rows matches; the not-judged branch
 only.
 The sample report shows the lab result: S62 lists `AsyncNoEff` and `StatsAsync` only.
 
+S63 (medium) reads `is_auto_create_stats_on` and `is_recursive_triggers_on` in
+[`sys.databases`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql)
+(which the reader already reads; no new grant) for each ONLINE user database (`database_id` above 4,
+database snapshots skipped). It lists only values that differ from the defaults, so a clean server lists
+nothing. One row per database and setting: `AUTO_CREATE_STATISTICS` OFF (concern medium; the default is
+ON, and [ALTER DATABASE SET options](https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options)
+says OFF can cause suboptimal query plans and degraded query performance) and `RECURSIVE_TRIGGERS` ON
+(concern low; the default is OFF, and an AFTER trigger can then fire itself again through its own changes,
+which some designs rely on). One check has one severity, so the low rows sit under a medium check and the
+concern column ranks each row. The Fix asks the owner first and never turns either setting off or on as
+routine cleanup. It notes that some vendors manage statistics themselves, and that turning
+`RECURSIVE_TRIGGERS` off prevents only direct recursion of AFTER triggers
+([Create nested triggers](https://learn.microsoft.com/sql/relational-databases/triggers/create-nested-triggers)).
+Databases that are not ONLINE are not judged (S41 lists them). An ONLINE user database with a NULL or
+undocumented value, or databases with files in `sys.master_files` but no `sys.databases` row the reader
+can see, give an `unknown` row, stored as a check error (not judged), never a pass. S63 does not read
+statistics, triggers or the server `nested triggers` option. Lab proof 36 (`lab/seed-autostats.sql`,
+`lab/assert-autostats.py`) plants NoAutoCreate (`AUTO_CREATE_STATISTICS` OFF), RecTrig
+(`RECURSIVE_TRIGGERS` ON) and the AcsControl control (defaults) in the throwaway container, with no
+server option change, no trigger and no `RECONFIGURE`. The assert reads every database's settings as sa,
+requires that only the two seeded databases differ from the defaults, and checks that every column of the
+reader's rows matches; the not-judged branches have offline tests only.
+The sample report shows S63 as not run until the lab has run on this version.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1188,7 +1213,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 65 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 66 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

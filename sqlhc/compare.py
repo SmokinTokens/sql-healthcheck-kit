@@ -147,6 +147,9 @@ KEY_COLS = {
     # S62: one row per database (AUTO_UPDATE_STATISTICS_ASYNC ON); value and note are details,
     # so ON -> ON (no effect) is changed, not fixed plus new.
     "S62": ["database"],
+    # S63: one row per database and setting (auto create statistics OFF, recursive triggers ON);
+    # value, concern and note are details.
+    "S63": ["database", "setting"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
