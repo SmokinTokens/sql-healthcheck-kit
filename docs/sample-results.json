@@ -794,6 +794,28 @@
       "legacy automatic checkpoints (paced by the server recovery interval option); indirect checkpoints with 60 seconds are the default for databases created on SQL Server 2016 and later"
      ]
     ]
+   },
+   "S60": {
+    "rows": [
+     [
+      "ParamForced",
+      "parameterization",
+      "FORCED",
+      "FORCED: eligible literals in ad hoc queries become parameters (Microsoft lists exceptions), so queries that differ only in values can share one plan that may suit some values badly; may be deliberate"
+     ],
+     [
+      "RcsiOn",
+      "read committed snapshot",
+      "ON",
+      "ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block each other less, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
+     ],
+     [
+      "SnapAllow",
+      "allow snapshot isolation",
+      "ON",
+      "ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
+     ]
+    ]
    }
   },
   "db": {
