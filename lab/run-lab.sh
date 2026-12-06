@@ -294,7 +294,8 @@ echo "ok: LabProxyCmd proxy_id|lab_s49_user sid|lab_s49_role sid (sa) = $PROXYSA
 
 # Proof 23: the reader login ran S49 (Agent proxies for OS subsystems granted to non-sysadmins)
 # with only its column-level msdb grants: exactly LabProxyCmd's grants to lab_s49_user (login)
-# and lab_s49_role (msdb role) are listed, with the Linux note; its sysadmin and sa grants,
+# and lab_s49_role (msdb role) are listed, with the Linux note; its sysadmin role grant,
 # LabProxyNoGrant, the disabled LabProxyOff and the Snapshot-only LabProxySnap are not.
+# (No sa grant: SQL Server refuses to grant a proxy to a sysadmin member.)
 # seed-proxies.sql already proved as sa that no other proxy, subsystem or grantee row exists.
 python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYSA"

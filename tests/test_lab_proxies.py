@@ -29,7 +29,7 @@ def seeded_rows(sa_id=5):
     t.server(270, "lab_s49_user", b"\x27")
     t.server(271, "lab_s49_identity", b"\x28")
     t.msdb_role(16390, "lab_s49_role", b"\x41")
-    t.proxy(sa_id, "LabProxyCmd", subs=(3, 12), grants=[(b"\x27", 0), (b"\x41", 2), (b"\x03", 1), (b"\x01", 0)])
+    t.proxy(sa_id, "LabProxyCmd", subs=(3, 12), grants=[(b"\x27", 0), (b"\x41", 2), (b"\x03", 1)])
     t.proxy(sa_id + 1, "LabProxyNoGrant", subs=(3,))
     t.proxy(sa_id + 2, "LabProxyOff", subs=(3,), enabled=0, grants=[(b"\x27", 0)])
     t.proxy(sa_id + 3, "LabProxySnap", subs=(4,), grants=[(b"\x27", 0)])
@@ -137,14 +137,19 @@ class RunLabWiringTests(unittest.TestCase):
             sql = f.read()
         for s in ("LAB ONLY", "LabProxyCmd", "LabProxyNoGrant", "LabProxyOff", "LabProxySnap",
                   "@login_name = N'lab_s49_user'", "@msdb_role = N'lab_s49_role'",
-                  "@fixed_server_role = N'sysadmin'", "@login_name = N'sa'", "ALTER LOGIN lab_s49_user DISABLE",
+                  "@fixed_server_role = N'sysadmin'", "ALTER LOGIN lab_s49_user DISABLE",
                   "ALTER LOGIN lab_s49_identity DISABLE", "NEWID()", "@enabled = 0",
                   "(N'LabProxyCmd', 3), (N'LabProxyCmd', 12)", "(N'LabProxySnap', 4)",
-                  "(N'LabProxyCmd', 1, SUSER_SID(N'sysadmin'))", "(N'LabProxyCmd', 0, SUSER_SID(N'sa'))",
+                  "(N'LabProxyCmd', 1, SUSER_SID(N'sysadmin'))", "WHERE p.name = N'LabProxyCmd') <> 3",
+                  "FROM msdb.dbo.sysproxylogin) <> 5",
                   "(N'LabProxyOff', 0, SUSER_SID(N'lab_s49_user'))",
                   "(N'LabProxySnap', 0, SUSER_SID(N'lab_s49_user'))",
                   "IS_SRVROLEMEMBER(N'sysadmin', N'sa')"):
             self.assertIn(s, sql)
+        # SQL Server refuses a proxy grant to a sysadmin member (lab proof 23 run 1, Msg 50085),
+        # so the seed must not plant one.
+        for bad in ("@login_name = N'sa'", "SUSER_SID(N'sa'))"):
+            self.assertNotIn(bad, sql)
         # The exact-set gate compares both directions.
         gate = sql[sql.index("DECLARE @want"):sql.index("THROW 50086")]
         self.assertEqual(gate.count("EXCEPT"), 2)
