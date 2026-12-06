@@ -1922,6 +1922,75 @@ ORDER BY 1""",
                "check reads sys.configurations only: it does not read the schedulers, process affinity "
                "set by ALTER SERVER CONFIGURATION, or the workload.",
     },
+    {
+        # More surface-area options (S34 covers xp_cmdshell, Ole Automation, Ad Hoc Distributed
+        # Queries, clr enabled and remote admin connections; S57 never repeats them):
+        # 'external scripts enabled' (R/Python/other languages via sp_execute_external_script),
+        # 'Database Mail XPs' (the server can send mail), 'remote access' (deprecated remote stored
+        # procedure calls between instances; default 1) and 'polybase enabled' (external data).
+        # One row per option on in use or configured on, with the value in use, the configured value,
+        # the default and whether a change waits for RECONFIGURE or a restart. concern is per row:
+        # medium for external scripts, low for the rest. Each may be intended, so the note and Fix
+        # are conditional. Reads sys.configurations only (no new grant). Fail closed: when
+        # 'Database Mail XPs' or 'remote access' has no row, an 'unknown' row is stored as a check
+        # error (not judged). 'external scripts enabled' (2016+) and 'polybase enabled' (2019+)
+        # are optional: no row means this version has no such option.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/external-scripts-enabled-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/database-mail-xps-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-access-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/polybase/polybase-installation
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S57", "title": "More surface-area options on (external scripts, Database Mail, remote access, PolyBase)",
+        "area": "Security",
+        "sql": """SELECT c.opt, CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
+ CASE WHEN c.opt = 'remote access' THEN '1' ELSE '0' END,
+ CASE WHEN c.opt = 'external scripts enabled' THEN 'medium' ELSE 'low' END,
+ CASE WHEN c.cfg = c.in_use THEN 'none'
+  WHEN c.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.in_use = 0 THEN 'off in use; configured on, not in use yet'
+  WHEN c.opt = 'external scripts enabled' THEN 'on: callers with permission can run R, Python or other language scripts from T-SQL (sp_execute_external_script) when Machine Learning Services or Language Extensions is installed'
+  WHEN c.opt = 'Database Mail XPs' THEN 'on: Database Mail can send mail from this server; Agent alerts and job notifications often use it'
+  WHEN c.opt = 'remote access' THEN 'on (the default 1): deprecated remote stored procedure calls between SQL Server instances are allowed; linked servers and log shipping status reports can need it'
+  ELSE 'on: PolyBase can query external data sources from T-SQL' END
+FROM (SELECT CAST(name AS nvarchar(35)) AS opt, CAST(value_in_use AS int) AS in_use,
+  CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations
+ WHERE name IN ('external scripts enabled', 'Database Mail XPs', 'remote access', 'polybase enabled')) c
+WHERE c.in_use <> 0 OR c.cfg <> 0
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: Database Mail XPs or remote access has no sys.configurations row'
+WHERE (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name IN ('Database Mail XPs', 'remote access')) < 2
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read Database Mail XPs or remote access in "
+                              "sys.configurations"},
+        "severity": "low",
+        "fix": "Each listed option may be on by design, so do not turn one off before you know who uses it. "
+               "The concern column ranks each row. For external scripts enabled, find who calls "
+               "sp_execute_external_script and which logins hold EXECUTE ANY EXTERNAL SCRIPT; if no one "
+               "needs R, Python or other language scripts in the engine, plan to turn it off. For "
+               "Database Mail XPs, check the Database Mail profiles and accounts in msdb and the SQL "
+               "Agent mail profile first: Agent alerts, operators and job notifications often need it, "
+               "and turning it off silences them. For remote access, Microsoft says it is deprecated and "
+               "will be removed in a future version, and that it affects servers added with "
+               "sp_addlinkedserver as well as sp_addserver: leave it on while linked servers, log "
+               "shipping status reports or the LSAlert job use it. Turning it off needs owner review, "
+               "a workload test and a service restart; plan any move away from remote stored procedure "
+               "calls as separate application work. "
+               "For polybase enabled, list the external data sources and tables in each database "
+               "(sys.external_data_sources, sys.external_tables) and ask their owners. To change an "
+               "option, record the current value and value in use first so it can be set back, then in "
+               "an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (Database Mail XPs "
+               "is an advanced option). Change one option at a time. The pending column says whether a "
+               "configured value waits for RECONFIGURE or, for a static option such as remote access, "
+               "for a service restart, so plan the restart with the owner. This check reads "
+               "sys.configurations only: it does not read who calls these features, the mail "
+               "configuration, linked servers or external data sources.",
+    },
 ]
 
 DB_CHECKS = [

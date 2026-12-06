@@ -94,6 +94,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S40 | Cost threshold for parallelism at the default 5 where parallel plans are possible | low |
 | S54 | Single-use ad hoc plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
 | S55 | `backup checksum default` off in use, or configured differently and waiting for `RECONFIGURE` | low |
+| S57 | More surface-area options on, or configured on: `external scripts enabled` (medium concern), `Database Mail XPs`, `remote access` (on by default; deprecated) and `polybase enabled` (low concern); S34's options are not repeated | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -699,6 +700,34 @@ matches; the lab never sets `priority boost` or `lightweight pooling`, so those 
 stay at `0` as controls and their branches have offline tests only. The sample report shows the lab result:
 S56 lists `max worker threads` only (512 in use and configured).
 
+S57 (low) reads four more surface-area options in `sys.configurations` (which the reader already
+reads; no new grant) that S34 does not cover:
+[`external scripts enabled`](https://learn.microsoft.com/sql/database-engine/configure-windows/external-scripts-enabled-server-configuration-option),
+[`Database Mail XPs`](https://learn.microsoft.com/sql/database-engine/configure-windows/database-mail-xps-server-configuration-option),
+[`remote access`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-access-server-configuration-option)
+and, where present, [`polybase enabled`](https://learn.microsoft.com/sql/relational-databases/polybase/polybase-installation).
+It lists one row per option that is on in use or configured on, with the value in use, the configured
+value, the default (`1` for `remote access`, `0` for the others) and a `pending` column that says
+whether a change waits for `RECONFIGURE` or, for a static option (`is_dynamic` = 0, such as
+`remote access`), a service restart. Each option may be on by design, so the notes and the Fix are
+conditional. The check is low, and a `concern` column ranks each row: medium for
+`external scripts enabled` (callers with permission can run R, Python or other language scripts from
+T-SQL when Machine Learning Services or Language Extensions is installed), low for the others. Most
+servers list `remote access`, because it is on by default; Microsoft says it is deprecated and will be
+removed in a future version; it also affects linked servers (`sp_addlinkedserver`), so the Fix keeps it
+on while linked servers, log shipping status reports or the LSAlert job use it, and treats turning it
+off as an owner-reviewed, tested change that needs a restart. If `Database Mail XPs` or
+`remote access` has no `sys.configurations` row, S57 returns an `unknown` row, stored as a check error
+(not judged), never a pass; `external scripts enabled` (SQL Server 2016+) and `polybase enabled`
+(SQL Server 2019+) are optional. S57 does not read who calls these features, the mail configuration,
+linked servers or external data sources. Lab proof 31 (`lab/seed-dbmailxps.sql`,
+`lab/assert-surface2.py`) turns `Database Mail XPs` on in the throwaway container (no mail profile or
+message is created), reads all four options as sa and checks that every column of the reader's rows
+matches; `remote access` is listed as the container has it, and the lab never turns on
+`external scripts enabled` or `polybase enabled`, so those stay off as controls and their branches
+have offline tests only. The sample report shows the lab result: S57
+lists `Database Mail XPs` and `remote access` only.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1043,7 +1072,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 60 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 61 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
