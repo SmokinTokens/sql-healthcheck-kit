@@ -25,8 +25,8 @@ PENDING_RECONFIGURE = "configured value waits for RECONFIGURE"
 PENDING_RESTART = "configured value waits for a service restart (static option)"
 NOTE_FULL_IN_USE = "full pages (0 or 100) in use; the configured lower default is not in use yet"
 NOTE_BACK_TO_FULL = "below 100 in use; configured back to full pages (0 or 100), not in use yet"
-NOTE_LOW = ("below 100 in use: an index created or rebuilt without its own FILLFACTOR leaves free "
-            "space on each leaf page, so it can need more pages, reads and memory")
+NOTE_LOW = ("below 100 in use: a new index created without its own FILLFACTOR leaves free space on "
+            "each leaf page, so it can need more pages, reads and memory")
 SEEDED = (0, 90, 0)  # in use, configured, is_dynamic
 OFFLINE = "the below-100-in-use and not-judged branches are proven offline only in this run"
 _INT = re.compile(r"[0-9]{1,3}\Z")

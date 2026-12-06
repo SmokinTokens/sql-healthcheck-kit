@@ -737,12 +737,16 @@ default `0` and `100` are the same in all respects (leaf pages filled to capacit
 [Specify fill factor for an index](https://learn.microsoft.com/sql/relational-databases/indexes/specify-fill-factor-for-an-index)),
 so a `0`/`100` swap is not listed. The row shows the value in use, the configured value, the default
 `0`, a `pending` column read from `is_dynamic` (the option is static: Microsoft says the server must be
-restarted before a new value takes effect) and a `note`. A lower server default applies to every index
-created or rebuilt without its own `FILLFACTOR`, so it can leave free space on each leaf page and need
-more pages, reads and memory; it may be set on purpose, so the wording is conditional. The Fix asks the
+restarted before a new value takes effect) and a `note`. A lower server default applies to each new index
+created without its own `FILLFACTOR`, so it can leave free space on each leaf page and need more pages,
+reads and memory; it may be set on purpose, so the wording is conditional. A rebuild that does not name
+`FILLFACTOR` keeps the index's stored fill factor
+([ALTER INDEX](https://learn.microsoft.com/sql/t-sql/statements/alter-index-transact-sql)), so the
+default does not change existing indexes. The Fix asks the
 owner first, names per-index `FILLFACTOR` as the usual tool, reads `sys.indexes.fill_factor` before a
 change, records the current value, and plans the restart with the owner; it says the change does not
-rewrite existing pages and that a rebuild to reclaim space is separate, owner-approved maintenance. If
+rewrite existing pages or change existing indexes, and that changing an index's fill factor is a
+separate, owner-approved rebuild. If
 the option has no `sys.configurations` row, S58 returns an `unknown` row, stored as a check error (not
 judged), never a pass. S58 does not read per-index fill factors, page splits or page density. Lab proof
 32 (`lab/seed-fillfactor.sql`, `lab/assert-fillfactor.py`) configures `90` in the throwaway container;
