@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 20 medium, 15 low** findings.
+**4 high, 21 medium, 15 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -44,6 +44,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S49 SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin - \(instance\): 2 item(s)
 - **MEDIUM** S52 Cross-database ownership chaining on for the instance, or for user databases - \(instance\): 1 item(s)
 - **MEDIUM** S53 Stored procedures in master marked to run at every service start - \(instance\): 1 item(s)
+- **MEDIUM** S56 Risky legacy engine settings (priority boost, fiber mode, worker threads, affinity) - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -276,6 +277,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** Do not unmark or drop a listed procedure at once: it may do needed work at startup (for example create a global temporary table in tempdb), and something may depend on it. Find its owner and purpose first. Microsoft says a startup procedure runs every time the instance starts, with the same permissions as members of the sysadmin role, so treat one that nobody can explain as a possible security incident: keep the evidence (an administrator scripts its definition in SSMS; this report never reads it), compare the created and modified dates with your change records and the SQL Server error log, and review who is a sysadmin member, because only sysadmin members can mark a procedure for startup. Review its code for anything it runs outside SQL Server, logins or permissions it creates, and data it sends elsewhere. If the owners agree it is not needed, in an agreed change window run EXEC sp_procoption @ProcName = N'<procedure>', @OptionName = 'startup', @OptionValue = 'off' (needs sysadmin) before you change or drop the procedure itself; when the last startup procedure is unmarked, SQL Server sets scan for startup procs back to 0 on its own. Setting scan for startup procs to 0 alone leaves the mark in place, takes effect only at the next service start, and anyone who turns the option on again re-arms every marked procedure. This check reads master.sys.procedures, master.sys.schemas and sys.configurations only (plus master.sys.database_permissions to spot denies that could hide a procedure): it never reads the procedure body, so it cannot tell what the procedure does or whether it ran at the last start.
 
+### S56 [MEDIUM] Risky legacy engine settings (priority boost, fiber mode, worker threads, affinity) (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | concern | pending | note |
+|---|---|---|---|---|---|---|
+| max worker threads | 512 | 512 | 0 | low | none | fixed worker thread limit; the default 0 lets SQL Server size it at startup |
+
+**Fix:** Ask the server owner why each listed option was set before changing anything: some are set on purpose, for example on Microsoft Support advice or to share a host's CPUs with other instances. The concern column ranks each row. Microsoft says priority boost can interfere with smooth server functioning, should be used only in exceptional cases, and is deprecated. Microsoft recommends avoiding lightweight pooling (fiber mode) in any version because of known stability and compatibility issues; features such as hierarchyid, replication and Policy-Based Management do not work properly in fiber mode. For max worker threads Microsoft says the default 0 is best for most systems; a fixed value that is too low can leave requests waiting for a worker (THREADPOOL waits), so test any change against the real workload. Microsoft says the default affinity is best in most cases and calls affinity a specialized setting; affinity mask is deprecated in favor of ALTER SERVER CONFIGURATION SET PROCESS AFFINITY, and the same CPU must never be set in both affinity mask and affinity I/O mask. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (advanced options). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or, for a static option, for a service restart, so plan the restart with the owner. This check reads sys.configurations only: it does not read the schedulers, process affinity set by ALTER SERVER CONFIGURATION, or the workload.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -455,7 +464,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S56: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
