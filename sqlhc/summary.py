@@ -67,6 +67,7 @@ IMPACT = {
     "S48": "These large files have small fixed autogrowth steps, which can cause repeated growth pauses and, for logs, additional virtual log files if substantial extra space is needed.",
     "S49": "msdb records enabled OS-step proxy grants not excluded as sysadmin-role or direct-member grants; effective privileges and job-step execution capability are not established.",
     "S50": "Contained database authentication is or will be on, or these databases are contained, so their users with passwords can connect without a server login now or once the option is on.",
+    "S51": "The default trace setting is off or has a change waiting for RECONFIGURE, so its record of configuration changes, object changes and file growth may be absent now or later; confirm what records these instead.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
