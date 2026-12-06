@@ -830,6 +830,9 @@
       "ON: queries can compile with out-of-date statistics while a background request updates them, so a plan may suit the data badly until then; may be deliberate for more predictable response times"
      ]
     ]
+   },
+   "S63": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
