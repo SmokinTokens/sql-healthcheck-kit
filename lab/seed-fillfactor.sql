@@ -5,7 +5,7 @@
 --   0 in use, 90 configured, pending a service restart.
 -- The 'below 100 in use' branches need a restart and are proven offline only.
 -- 'fill factor (%)' is an advanced option. This seed changes no other option: it needs
--- 'show advanced options' already 1 in use (earlier lab seeds such as seed-workers.sql turn it on)
+-- 'show advanced options' already 1 in use and configured (earlier lab seeds such as seed-workers.sql turn it on)
 -- and fails loudly otherwise.
 -- RECONFIGURE clears the plan cache, so lab/run-lab.sh runs this BEFORE seed-plancache.sql.
 -- lab/run-lab.sh then reads the option as sa, and lab/assert-fillfactor.py predicts every column
@@ -18,9 +18,12 @@ IF EXISTS (SELECT 1 FROM sys.configurations
            WHERE name = 'fill factor (%)'
              AND (CAST(value_in_use AS int) <> 0 OR CAST(value AS int) <> 0))
   THROW 50150, 'seed-fillfactor: fill factor (%) is not the default 0 before seeding; run it once on a fresh lab container.', 1;
+-- Both values must be 1: a configured 0 still waiting would be applied by this seed's RECONFIGURE,
+-- which would turn advanced options off as a side effect.
 IF NOT EXISTS (SELECT 1 FROM sys.configurations
-               WHERE name = 'show advanced options' AND CAST(value_in_use AS int) = 1)
-  THROW 50153, 'seed-fillfactor: show advanced options is not 1 in use; run the earlier lab seeds first.', 1;
+               WHERE name = 'show advanced options' AND CAST(value_in_use AS int) = 1
+                 AND CAST(value AS int) = 1)
+  THROW 50153, 'seed-fillfactor: show advanced options is not 1 in use and configured; run the earlier lab seeds first.', 1;
 GO
 EXEC sp_configure 'fill factor', 90;
 RECONFIGURE;
