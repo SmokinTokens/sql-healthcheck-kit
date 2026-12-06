@@ -67,7 +67,9 @@ class AssertTriggersTests(unittest.TestCase):
         self.assertEqual(at.NOTE, s44.NOTE)
         self.assertEqual(at.S44_COLS, s44.S44["cols"])
         self.assertEqual(at.S45_COLS, s44.S45["cols"])
-        rc, out = run_on({"rows": r44}, {"rows": r45})
+        # Success fixture: S45 has both rows (lab_ddl_createdb, then the CDC trigger), as assert-triggers.py requires.
+        self.assertEqual(r45, [P45, PCDC])
+        rc, out = run_on({"rows": [P44]}, {"rows": [P45, PCDC]})
         self.assertEqual(rc, 0, out)
         self.assertTrue(out.startswith("proof:"))
         self.assertIn("offline only", out)
