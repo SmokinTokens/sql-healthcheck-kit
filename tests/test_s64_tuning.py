@@ -173,10 +173,19 @@ class S64CheckTests(unittest.TestCase):
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
         self.assertNotIn("\n", text)
-        for phrase in ("differ from their defaults or have a change waiting", "often deliberate"):
+        for phrase in ("These server tuning settings can", "often set on purpose", "check each with its owner"):
             self.assertIn(phrase, text)
-        for bad in ("must", "will fail", "is wrong"):
+        # IMPACT must stay true for every row branch, including pending-only rows and the unknown
+        # sentinel alone (an option missing while the others sit at their defaults), so it describes
+        # what the settings can do and never claims an observed deviation or a waiting change.
+        for bad in ("must", "will fail", "is wrong", "differ", "change waiting", "are set", "is set"):
             self.assertNotIn(bad, text)
+
+    def test_impact_branches_that_claim_no_deviation_exist(self):
+        # The branches the neutral IMPACT wording has to cover.
+        for name in OPTS:
+            self.assertEqual(run(missing=[name]), [UNKNOWN], name)
+        self.assertEqual(run({"user connections": (0, 500)})[0][1], "0")
 
     def test_fix_is_conservative_and_ordered(self):
         fix = re.sub(r"\s+", " ", S64["fix"])
