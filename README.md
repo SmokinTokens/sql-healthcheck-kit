@@ -554,8 +554,8 @@ does not prove the trace is running, and it does not read the trace files. Lab p
 (`lab/seed-dtrace.sql`, `lab/assert-dtrace.py`) turns the option off in the throwaway
 container; the assert reads the option as sa and checks that the reader's S51 row is exactly
 what the rule predicts, every column compared. The pending-`RECONFIGURE` and not-judged
-branches have offline tests only. S51 has offline tests only so far; the sample report shows
-it as not run until the lab sample is regenerated.
+branches have offline tests only. The sample report shows the lab result:
+with the default trace turned off, S51 lists one row (0 in use and configured).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

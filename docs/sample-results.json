@@ -678,7 +678,13 @@
     ]
    },
    "S51": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "0",
+      "0",
+      "off: the default trace is not recording; the built-in default is 1 (on)"
+     ]
+    ]
    }
   },
   "db": {
