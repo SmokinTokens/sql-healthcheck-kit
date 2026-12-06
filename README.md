@@ -798,8 +798,8 @@ database snapshots skipped). It returns one row per database and setting: `PARAM
 defaults (`SIMPLE`, OFF, OFF) are not listed. All three are often deliberate, so the wording is
 conditional and every row is low: the row makes the setting visible, it is not a defect.
 [Forced parameterization](https://learn.microsoft.com/sql/relational-databases/query-processing-architecture-guide#forced-parameterization)
-can cut compilations, but literals become parameters, so the optimizer can pick plans that suit some
-values badly and is less likely to use indexed views or indexes on computed columns.
+can cut compilations, but eligible literals become parameters (Microsoft lists exceptions), so the
+optimizer can pick plans that suit some values badly and is less likely to use indexed views or indexes on computed columns.
 [Row versioning](https://learn.microsoft.com/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide)
 keeps row versions in the version store in `tempdb`, or in the database itself when accelerated
 database recovery (ADR) is on, so the Fix says to watch that space and long-running transactions.
