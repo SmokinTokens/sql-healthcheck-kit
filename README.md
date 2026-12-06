@@ -91,7 +91,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S38 | tempdb data files differ in size or growth, or use percent growth or no autogrow | low |
 | S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
 | S40 | Cost threshold for parallelism at the default 5 where parallel plans are possible | low |
-| S54 | Single-use ad hoc or prepared plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
+| S54 | Single-use ad hoc plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -623,14 +623,17 @@ S54 (low) reads the
 [`optimize for ad hoc workloads`](https://learn.microsoft.com/sql/database-engine/configure-windows/optimize-for-ad-hoc-workloads-server-configuration-option)
 option and
 [`sys.dm_exec_cached_plans`](https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-cached-plans-transact-sql)
-once. It lists one row when the option is `0` in use and single-use compiled plans (`usecounts = 1`,
-`objtype` `Adhoc` or `Prepared`, `cacheobjtype` `Compiled Plan`) hold at least 512 MB and at least 25%
+once. It lists one row when the option is `0` in use and single-use ad hoc compiled plans (`usecounts = 1`,
+`objtype` `Adhoc`, `cacheobjtype` `Compiled Plan`) hold at least 512 MB and at least 25%
 of all plan cache bytes in that view. Exact bytes decide; the row shows the option in use and configured,
-single-use MB, the ad hoc part of it, total plan cache MB, the percent and the plan count. The note says
-whether ad hoc batches hold at least half of the single-use bytes or prepared statements hold most: Microsoft describes the
-option for workloads with many single-use ad hoc batches, while many single-use prepared plans point to
-parameters sent with varying types or lengths. It is a point-in-time read (the cache changes all the time
-and empties at restart) and it needs only `VIEW SERVER STATE`, which the reader already has. With no
+single-use MB, total plan cache MB, the percent and the plan count. Prepared plans are not counted:
+`usecounts = 1` on a prepared plan does not show that the statement ran only once, and Microsoft
+describes the option for workloads with many single-use ad hoc batches. It is a point-in-time read (the
+cache changes all the time and empties at restart). Permissions: SQL Server 2019 and earlier need
+`VIEW SERVER STATE` for `sys.dm_exec_cached_plans`; SQL Server 2022 and later need
+`VIEW SERVER PERFORMANCE STATE`, which `VIEW SERVER STATE` implies
+([GRANT Server Permissions](https://learn.microsoft.com/sql/t-sql/statements/grant-server-permissions-transact-sql)).
+The reader already holds `VIEW SERVER STATE`, so S54 needs no new grant. With no
 `sys.configurations` row for the option, S54 returns an `unknown` row, stored as a check error (not
 judged), never a pass. The Fix is conditional: read again at a busy time, agree any change with the
 workload owner, record the current value, and note that the option affects only new plans and hides the

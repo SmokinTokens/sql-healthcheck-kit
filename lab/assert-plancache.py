@@ -5,11 +5,12 @@ workloads' at 0. A lab plan cache is far below S54's 512 MB threshold, so S54 it
 nothing here. To prove the numbers anyway, lab/run-lab.sh runs S54's own SQL with only the
 threshold line changed to 0 (print it with --print-zero-sql), first as sa and then as hc_reader,
 one output row each as '<optimize_in_use>|<optimize_configured>|<single_use_mb>|
-<adhoc_single_use_mb>|<plan_cache_mb>|<single_use_pct>|<single_use_plans>|<note>'.
+<plan_cache_mb>|<single_use_pct>|<single_use_plans>|<note>'. S54 counts only ad hoc plans
+(objtype Adhoc), so sa's read counts the same planted ad hoc batches.
 
 The proof holds only if:
-  * sa's read shows the fixture: option 0 in use and configured, at least 2,000 single-use plans,
-    and the ad hoc part is most of the single-use bytes (the ad hoc note);
+  * sa's read shows the fixture: option 0 in use and configured, at least 2,000 single-use ad hoc
+    plans, and the ad hoc note;
   * sa's numbers are clearly on one side of the shipped thresholds (inconclusive otherwise);
   * hc_reader's zero-threshold read sees the same cache: the same option values and note, at least
     2,000 single-use plans, and plan count, MB and percent within a small drift of sa's read (the two reads are
@@ -29,19 +30,19 @@ import re
 import sys
 from decimal import Decimal
 
-WIDTH = 8
-COLS = ["optimize_in_use", "optimize_configured", "single_use_mb", "adhoc_single_use_mb",
+WIDTH = 7
+COLS = ["optimize_in_use", "optimize_configured", "single_use_mb",
         "plan_cache_mb", "single_use_pct", "single_use_plans", "note"]
 THRESHOLD_LINE = " CROSS JOIN (SELECT CAST(536870912 AS bigint) AS min_bytes, CAST(25 AS bigint) AS min_pct) t"
 ZERO_LINE = " CROSS JOIN (SELECT CAST(0 AS bigint) AS min_bytes, CAST(0 AS bigint) AS min_pct) t"
 MIN_MB, MIN_PCT = 512.0, 25.0
 PLANTED = 2000
-NOTE_ADHOC = "at least half the single-use bytes are ad hoc batches, the case the option is meant for"
+NOTE_ADHOC = "single-use ad hoc batches fill the cache, the case the option is meant for"
 # Drift bounds are exact: cells hold one decimal place and are compared as Decimal, so a
 # difference of exactly the bound passes (binary floats would make 32.2 - 31.2 > 1.0).
 DRIFT_PLANS, DRIFT_MB, DRIFT_PCT = 20, Decimal("5.0"), Decimal("1.0")
 _MB = r"(0|[1-9][0-9]{0,11})\.[0-9]"
-READ_RE = re.compile(rf"([01])\|([01])\|{_MB}\|{_MB}\|{_MB}\|(100\.0|(?:0|[1-9][0-9]?)\.[0-9])\|"
+READ_RE = re.compile(rf"([01])\|([01])\|{_MB}\|{_MB}\|(100\.0|(?:0|[1-9][0-9]?)\.[0-9])\|"
                      r"(0|[1-9][0-9]{0,8})\|([A-Za-z0-9 ,;-]{1,200})", re.ASCII)
 
 
@@ -67,7 +68,7 @@ def _finite_float(s):
 
 
 def parse_read(text):
-    """Return the 8 string cells of one zero-threshold row, or None."""
+    """Return the 7 string cells of one zero-threshold row, or None."""
     if not isinstance(text, str):
         return None
     if not READ_RE.fullmatch(text):
@@ -81,19 +82,19 @@ def parse_read(text):
 def numeric_diff(got, want):
     """Columns of two parsed rows whose numbers differ by more than the drift bounds."""
     bad = []
-    for i in (2, 3, 4):
+    for i in (2, 3):
         if abs(Decimal(got[i]) - Decimal(want[i])) > DRIFT_MB:
             bad.append(COLS[i])
-    if abs(Decimal(got[5]) - Decimal(want[5])) > DRIFT_PCT:
+    if abs(Decimal(got[4]) - Decimal(want[4])) > DRIFT_PCT:
+        bad.append(COLS[4])
+    if abs(int(got[5]) - int(want[5])) > DRIFT_PLANS:
         bad.append(COLS[5])
-    if abs(int(got[6]) - int(want[6])) > DRIFT_PLANS:
-        bad.append(COLS[6])
     return bad
 
 
 def predict(sa):
     """S54's shipped rule applied to sa's zero-threshold row: [] or [row]."""
-    single, pct = float(sa[2]), float(sa[5])
+    single, pct = float(sa[2]), float(sa[4])
     if sa[0] == "0" and single >= MIN_MB and pct >= MIN_PCT:
         return [sa]
     return []
@@ -101,7 +102,7 @@ def predict(sa):
 
 def conclusive(sa):
     """False when sa's numbers sit so close to a threshold that drift could flip the result."""
-    single, pct = float(sa[2]), float(sa[5])
+    single, pct = float(sa[2]), float(sa[4])
     return abs(single - MIN_MB) > DRIFT_MB and abs(pct - MIN_PCT) > 1.0
 
 
@@ -109,16 +110,16 @@ def main(path, sa_text, reader_text):
     sa = parse_read(sa_text)
     rd = parse_read(reader_text)
     if sa is None or rd is None:
-        print("FAIL: SA_READ and READER_READ must each be one zero-threshold S54 row of 8 '|' cells")
+        print("FAIL: SA_READ and READER_READ must each be one zero-threshold S54 row of 7 '|' cells")
         return 1
-    if sa[0:2] != ["0", "0"] or int(sa[6]) < PLANTED or sa[7] != NOTE_ADHOC:
-        print(f"FAIL: sa's read does not show the fixture (option 0/0, >= {PLANTED} single-use plans, ad hoc note)")
+    if sa[0:2] != ["0", "0"] or int(sa[5]) < PLANTED or sa[6] != NOTE_ADHOC:
+        print(f"FAIL: sa's read does not show the fixture (option 0/0, >= {PLANTED} single-use ad hoc plans, ad hoc note)")
         return 1
     if not conclusive(sa):
         print("FAIL: sa's numbers sit too close to an S54 threshold; the lab result is inconclusive")
         return 1
-    bad = [c for i, c in enumerate(COLS) if i in (0, 1, 7) and rd[i] != sa[i]]
-    if int(rd[6]) < PLANTED:
+    bad = [c for i, c in enumerate(COLS) if i in (0, 1, 6) and rd[i] != sa[i]]
+    if int(rd[5]) < PLANTED:
         bad.append("single_use_plans (reader sees fewer than the planted plans)")
     bad += numeric_diff(rd, sa)
     if bad:
@@ -162,13 +163,13 @@ def main(path, sa_text, reader_text):
         if r is None:
             print(f"FAIL: S54 row is not {WIDTH} well-formed cells")
             return 1
-        diff = [COLS[i] for i in (0, 1, 7) if r[i] != w[i]] + numeric_diff(r, w)
+        diff = [COLS[i] for i in (0, 1, 6) if r[i] != w[i]] + numeric_diff(r, w)
         if diff:
             print(f"FAIL: S54 row differs from sa's read in: {', '.join(diff)}")
             return 1
     print(f"proof: hc_reader ran S54 and listed {len(rows)} row(s) as sa's numbers predict "
-          f"({sa[6]} single-use plans, {sa[2]} MB of {sa[4]} MB = {sa[5]}%, option 0); with the "
-          f"thresholds at 0 the reader saw the same cache ({rd[6]} plans, {rd[2]} MB)")
+          f"({sa[5]} single-use ad hoc plans, {sa[2]} MB of {sa[3]} MB = {sa[4]}%, option 0); with the "
+          f"thresholds at 0 the reader saw the same cache ({rd[5]} plans, {rd[2]} MB)")
     return 0
 
 

@@ -365,9 +365,10 @@ echo "ok: scan for startup procs and startup procedures in master (sa, sys.confi
 python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"
 
 # Read S54's own SQL with only its threshold line set to 0 (assert-plancache.py prints it), once
-# as sa and once as hc_reader, one row each as '<in use>|<configured>|<single MB>|<ad hoc MB>|
-# <total MB>|<pct>|<plans>|<note>'. seed-plancache.sql cached 2,000 distinct single-use ad hoc
-# batches with optimize for ad hoc workloads at 0. Only CR/LF are stripped: the note holds spaces.
+# as sa and once as hc_reader, one row each as '<in use>|<configured>|<single ad hoc MB>|
+# <total MB>|<pct>|<plans>|<note>' (S54 counts Adhoc plans only). seed-plancache.sql cached 2,000
+# distinct single-use ad hoc batches with optimize for ad hoc workloads at 0. Only CR/LF are
+# stripped: the note holds spaces.
 S54ZERO=$(python3 "$HERE/assert-plancache.py" --print-zero-sql) || { echo "FAIL: could not build the S54 zero-threshold SQL"; exit 1; }
 PLANCACHE_SA=$(printf '%s\n' "$S54ZERO" |
   SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
@@ -378,7 +379,7 @@ PLANCACHE_RD=$(printf '%s\n' "$S54ZERO" |
 for v in "$PLANCACHE_SA" "$PLANCACHE_RD"; do
   case "$v" in ''|*[!A-Za-z0-9.\ ,\;\|-]*) echo "FAIL: could not read the plan cache numbers (sa and hc_reader)"; exit 1;; esac
 done
-echo "ok: plan cache with S54 thresholds at 0 (sa): $(printf '%s' "$PLANCACHE_SA" | cut -d'|' -f1-7)"
+echo "ok: plan cache with S54 thresholds at 0 (sa): $(printf '%s' "$PLANCACHE_SA" | cut -d'|' -f1-6)"
 
 # Proof 28: the reader login ran S54 (single-use plan cache) and its result is exactly what the
 # shipped 512 MB / 25% thresholds predict from sa's numbers (a lab cache is far smaller, so no
