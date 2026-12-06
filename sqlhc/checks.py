@@ -1473,6 +1473,81 @@ ORDER BY 1, 2, 4, 6""",
                "confirm it. A grantee shown as '(principal not found)' points to a dropped principal: "
                "match it by grantee_sid.",
     },
+    {
+        # Contained database authentication: the server option (sys.configurations, listed when
+        # on now or configured on) and every database whose containment is not NONE
+        # (sys.databases.containment, SQL Server 2012+). Users with passwords in a contained
+        # database authenticate at the database, without a server login. Rows describe the
+        # settings only; contained users are not listed and their use is not proved.
+        # Fail closed: no sys.configurations row for the option, or databases with files in
+        # sys.master_files but no visible sys.databases row, give an 'unknown' row (stored as a
+        # check error). One severity per check, so the server row is low too, not info.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/contained-database-authentication-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/databases/security-best-practices-with-contained-databases
+        # https://learn.microsoft.com/sql/relational-databases/databases/contained-databases
+        # https://learn.microsoft.com/sql/relational-databases/security/auditing/sql-server-audit-action-groups-and-actions
+        "id": "S50", "title": "Contained database authentication on, or partially contained databases",
+        "area": "Security",
+        "sql": """SELECT '(server option)', '(instance)', CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
+ CASE WHEN c.in_use = 1 AND c.cfg = 1
+   THEN 'on: contained databases can be created or attached, and their users with passwords can connect without a server login'
+  WHEN c.in_use = 1 THEN 'on now; configured off, waits for RECONFIGURE'
+  ELSE 'off now; configured on, takes effect at RECONFIGURE' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'contained database authentication') c
+WHERE c.in_use = 1 OR c.cfg = 1
+UNION ALL
+SELECT d.name, COALESCE(d.containment_desc, CONCAT('containment ', d.containment)),
+ COALESCE(CAST(c.in_use AS varchar(11)), 'unknown'), COALESCE(CAST(c.cfg AS varchar(11)), 'unknown'),
+ CASE WHEN c.in_use IS NULL THEN 'unknown: no contained database authentication value in sys.configurations'
+  WHEN c.in_use = 1 THEN 'contained users with passwords can connect to this database without a server login'
+  ELSE 'contained database authentication is off in use, so contained users cannot connect now; they can once it is on' END
+FROM sys.databases d
+LEFT JOIN (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'contained database authentication') c ON 1 = 1
+WHERE d.containment <> 0
+UNION ALL
+SELECT '(server option)', '(instance)', 'unknown', 'unknown',
+ 'unknown: no contained database authentication value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'contained database authentication')
+UNION ALL
+SELECT '(not visible to this login)', 'unknown', 'unknown', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; containment unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["name", "containment", "cda_in_use", "cda_configured", "note"],
+        # cda_in_use is '0' or '1' on every real row, so 'unknown' there can only be a sentinel.
+        "unjudged": {"col": "cda_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the contained database authentication "
+                              "setting in sys.configurations, or cannot see every database in sys.databases "
+                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "low",
+        "fix": "Change nothing until each listed database's owner says whether contained users are intended. "
+               "Do not turn the server option off as a first step: Microsoft says setting it to 0 disables "
+               "contained database authentication for every contained database, so applications that sign in "
+               "as contained users stop connecting. Also do not drop contained users or change a database's "
+               "containment as cleanup; that is a separate owner-approved migration. First, in each listed "
+               "database, record its users with passwords (sys.database_principals where authentication_type_desc "
+               "is DATABASE) and who holds ALTER ANY USER (for example db_owner and db_accessadmin members): "
+               "Microsoft says those users can grant access to the instance without the server administrators, "
+               "and contained users do not appear in the server's login list. If only the server option row "
+               "is listed (no database is contained), agree with the owners to set the option to 0 with "
+               "sp_configure and RECONFIGURE in an approved window, after recording the current value so it "
+               "can be set back. While any database is still contained, a plain RECONFIGURE does not apply 0: "
+               "Microsoft documents RECONFIGURE WITH OVERRIDE for that case, and it cuts off every contained "
+               "user on the instance, so treat it as a separate owner-approved, instance-wide authentication "
+               "change with a tested rollback, never as routine cleanup. If contained users are needed, "
+               "follow Microsoft's security best practices for contained databases: limit ALTER ANY USER, "
+               "prefer Windows authentication, do not give contained users the same names as server logins, "
+               "keep the guest user disabled in other databases (D08), keep AUTO_CLOSE off (S04), restrict "
+               "access to the database and backup files (they hold the password hashes), and audit sign-ins "
+               "with the SUCCESSFUL_DATABASE_AUTHENTICATION_GROUP and FAILED_DATABASE_AUTHENTICATION_GROUP "
+               "audit action groups. A row with the option off in use means contained users cannot connect "
+               "now but can as soon as it is turned on. This check reads sys.configurations, sys.databases and "
+               "sys.master_files only; it does not list contained users or prove that anyone uses them.",
+    },
 ]
 
 DB_CHECKS = [
