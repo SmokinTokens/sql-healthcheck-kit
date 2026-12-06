@@ -647,7 +647,7 @@ The reader already holds `VIEW SERVER STATE`, so S54 needs no new grant. With no
 judged), never a pass. The Fix is conditional: read again at a busy time, agree any change with the
 workload owner, record the current value, and note that the option affects only new plans and hides the
 cached plan of single-use queries; it never advises clearing the plan cache. Lab proof 28
-(`lab/seed-plancache.sql`, `lab/assert-plancache.py`) runs 2,000 distinct single-use ad hoc batches in
+(`lab/seed-plancache.sql`, `lab/assert-plancache.py`) runs 5,000 distinct single-use ad hoc batches in
 the throwaway container. The lab cache is far below 512 MB, so the assert does not expect a row: it runs
 S54's own SQL as sa with both thresholds set to 0 (the only text change), checks that the planted batches
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
