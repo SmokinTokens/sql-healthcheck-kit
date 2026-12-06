@@ -1673,9 +1673,14 @@ ORDER BY 1, 2""",
         # startup procs' option. Microsoft: such a procedure runs every time the instance starts,
         # with the same permissions as sysadmin members; startup procedures must be in master.
         # A common place to hide persistence. The body is never read (no OBJECT_DEFINITION, no
-        # sys.sql_modules). Fail closed: without VIEW ANY DEFINITION master's procedures may be
-        # hidden, and with no sys.configurations row the option is unknown; both give an
-        # 'unknown' row (stored as a check error).
+        # sys.sql_modules). Fail closed: catalog views hide what the login cannot see, so the
+        # server-level VIEW ANY DEFINITION probe alone is not enough (a narrower deny can hide one
+        # procedure). An 'unknown' row (stored as a check error) is returned when the login lacks
+        # effective VIEW DEFINITION on the server, on master or on master's dbo schema (where
+        # startup procedures must live), or when master.sys.database_permissions shows any
+        # VIEW DEFINITION or CONTROL deny on the database, an object or a schema (any grantee:
+        # conservative), or when the option has no sys.configurations row. An object-level deny
+        # whose own permission row is also hidden from the login cannot be detected.
         # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-procoption-transact-sql
         # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-scan-for-startup-procs-server-configuration-option
         # https://learn.microsoft.com/sql/relational-databases/stored-procedures/execute-a-stored-procedure
@@ -1698,8 +1703,12 @@ SELECT '(server option)', 'scan for startup procs', 'unknown', 'unknown', 'unkno
 WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'scan for startup procs')
 UNION ALL
 SELECT '(master procedures)', '(not visible to this login)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
- 'unknown: this login lacks VIEW ANY DEFINITION, so procedures in master may be hidden'
+ 'unknown: this login cannot be shown to see every procedure in master (VIEW ANY DEFINITION, VIEW DEFINITION on master or its dbo schema missing, or a VIEW DEFINITION or CONTROL deny in master)'
 WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ OR COALESCE(HAS_PERMS_BY_NAME('master', 'DATABASE', 'VIEW DEFINITION'), 0) <> 1
+ OR COALESCE(HAS_PERMS_BY_NAME('dbo', 'SCHEMA', 'VIEW DEFINITION'), 0) <> 1
+ OR EXISTS (SELECT 1 FROM master.sys.database_permissions dp
+  WHERE dp.state = 'D' AND dp.permission_name IN ('VIEW DEFINITION', 'CONTROL') AND dp.class IN (0, 1, 3))
 ORDER BY 1, 2""",
         "cols": ["schema", "procedure", "object_id", "type", "created", "modified",
                  "scan_in_use", "scan_configured", "note"],
@@ -1708,7 +1717,7 @@ ORDER BY 1, 2""",
         "unjudged": {"col": "scan_in_use", "value": "unknown",
                      "error": "not judged: this login cannot read the scan for startup procs setting in "
                               "sys.configurations, or cannot be shown to see every procedure in master "
-                              "(needs VIEW ANY DEFINITION)"},
+                              "(needs VIEW ANY DEFINITION and no VIEW DEFINITION or CONTROL deny in master)"},
         "severity": "medium",
         "fix": "Do not unmark or drop a listed procedure at once: it may do needed work at startup (for "
                "example create a global temporary table in tempdb), and something may depend on it. Find its "
@@ -1725,7 +1734,8 @@ ORDER BY 1, 2""",
                "procs back to 0 on its own. Setting scan for startup procs to 0 alone leaves the mark in place, "
                "takes effect only at the next service start, and anyone who turns the option on again re-arms "
                "every marked procedure. This check reads master.sys.procedures, master.sys.schemas and "
-               "sys.configurations only: it never reads the procedure body, so it cannot tell what the "
+               "sys.configurations only (plus master.sys.database_permissions to spot denies that could "
+               "hide a procedure): it never reads the procedure body, so it cannot tell what the "
                "procedure does or whether it ran at the last start.",
     },
 ]

@@ -599,9 +599,13 @@ instance starts with the same permissions as `sysadmin` members, and only `sysad
 mark one, so a startup procedure nobody can explain is a common place to hide persistence. The
 `note` says whether the procedure runs at the next start (option configured `1`) or stays
 dormant while the option is `0`; marking the first procedure sets the option to `1` on its own,
-and it takes effect at the next service start. Without `VIEW ANY DEFINITION`, or with no
-`sys.configurations` row for the option, S53 returns an `unknown` row and is stored as a check
-error (not judged), never a pass. The Fix changes nothing at once: it asks for the owner and
+and it takes effect at the next service start. Catalog views hide what a login cannot see, so
+S53 returns an `unknown` row, stored as a check error (not judged) and never a pass, when the
+reader lacks effective `VIEW ANY DEFINITION`, lacks `VIEW DEFINITION` on `master` or its `dbo`
+schema, when `master.sys.database_permissions` shows any `VIEW DEFINITION` or `CONTROL` deny
+on the database, a schema or an object (any grantee, to stay on the safe side), or when the
+option has no `sys.configurations` row. An object-level deny whose permission row is also
+hidden from the reader cannot be detected. The Fix changes nothing at once: it asks for the owner and
 purpose, keeps the evidence (an administrator scripts the definition; the report never reads
 it), compares the dates with change records and the error log, reviews `sysadmin` membership,
 and only after the owners agree unmarks the procedure with `sp_procoption ... 'off'` before
