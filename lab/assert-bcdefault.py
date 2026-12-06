@@ -18,8 +18,8 @@ import sys
 
 WIDTH = 3
 COLS = ["bc_in_use", "bc_configured", "note"]
-NOTE_OFF = ("off: a backup that does not say WITH CHECKSUM skips page-checksum verification "
-            "(compressed backups use CHECKSUM by default)")
+NOTE_OFF = ("off: a backup that does not say WITH CHECKSUM may skip page-checksum verification "
+            "(compressed backups use CHECKSUM by default; trace flag 3023 is not checked)")
 NOTE_OFF_PENDING_ON = "off now; configured on, takes effect at RECONFIGURE"
 NOTE_ON_PENDING_OFF = "on now; configured off, the default turns off at the next RECONFIGURE"
 OFFLINE = "the pending-RECONFIGURE and not-judged branches are proven offline only in this run"
