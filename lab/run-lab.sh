@@ -62,6 +62,8 @@ as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-startup.sql"
 # seed-workers runs RECONFIGURE, which clears the plan cache, so it runs before seed-plancache.
 as_sa "$HERE/seed-workers.sql"
+# seed-dbmailxps runs RECONFIGURE too, so it also runs before seed-plancache.
+as_sa "$HERE/seed-dbmailxps.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
@@ -415,3 +417,18 @@ echo "ok: S56 engine options (sa, sys.configurations): $(printf '%s' "$LEGACYOPT
 # sa's read predicts, every column compared: the planted max worker threads row, and none of the
 # controls left at 0 (priority boost, lightweight pooling, affinity masks).
 python3 "$HERE/assert-legacyopts.py" "$OUT/results.json" "$LEGACYOPTS"
+
+# Read, as sa and independent of S57, every S57 option in sys.configurations as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-dbmailxps.sql turned
+# Database Mail XPs on and left external scripts enabled and polybase enabled off; remote access
+# stays as the container has it. Only CR/LF are stripped: option names hold spaces.
+SURFACE2=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS int) AS varchar(11)), '|', CAST(CAST(value AS int) AS varchar(11)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('external scripts enabled', 'Database Mail XPs', 'remote access', 'polybase enabled') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || SURFACE2=""
+case "$SURFACE2" in ''|*[!A-Za-z0-9\ \|\;-]*) echo "FAIL: could not read the S57 surface-area options as sa"; exit 1;; esac
+echo "ok: S57 surface-area options (sa, sys.configurations): $(printf '%s' "$SURFACE2" | tr -cd ';' | wc -c) option(s); $(printf '%s' "$SURFACE2" | tr ';' '\n' | grep -E '^O\|(Database Mail XPs|remote access)\|' | tr '\n' ' ')"
+
+# Proof 31: the reader login ran S57 (more surface-area options) and listed exactly the rows
+# sa's read predicts, every column compared: the planted Database Mail XPs row, remote access as
+# the container has it (default 1), and none of the controls left off (external scripts, PolyBase).
+python3 "$HERE/assert-surface2.py" "$OUT/results.json" "$SURFACE2"
