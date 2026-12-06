@@ -1,7 +1,7 @@
 """LAB ONLY: check that S54 ran as hc_reader and judged the plan cache as sa's numbers predict.
 
 lab/seed-plancache.sql runs 5,000 distinct single-use ad hoc batches with 'optimize for ad hoc
-workloads' at 0. A lab plan cache is far below S54's 512 MB threshold, so S54 itself should list
+workloads' at 0. The lab's single-use ad hoc plans stay far below S54's 512 MB threshold, so S54 itself should list
 nothing here. To prove the numbers anyway, lab/run-lab.sh runs S54's own SQL with only the
 threshold line changed to 0 (print it with --print-zero-sql), first as sa and then as hc_reader,
 one output row each as '<optimize_in_use>|<optimize_configured>|<single_use_mb>|
