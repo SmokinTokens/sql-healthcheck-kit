@@ -575,10 +575,10 @@
     "rows": [
      [
       "lab_logon_allow",
-      "535672956",
+      "567673070",
       "SQL_TRIGGER",
-      "2026-12-05 20:42:09",
-      "2026-12-05 20:42:09",
+      "2026-12-06 22:34:34",
+      "2026-12-06 22:34:34",
       "enabled LOGON trigger: runs at every login; a ROLLBACK or a failing error in it rejects the login, sysadmin too"
      ]
     ]
@@ -587,11 +587,19 @@
     "rows": [
      [
       "lab_ddl_createdb",
-      "551673013",
+      "583673127",
       "SQL_TRIGGER",
       "1",
-      "2026-12-05 20:42:09",
-      "2026-12-05 20:42:09"
+      "2026-12-06 22:34:34",
+      "2026-12-06 22:34:34"
+     ],
+     [
+      "tr_MScdc_db_ddl_event",
+      "599673184",
+      "SQL_TRIGGER",
+      "2",
+      "2026-12-06 22:34:35",
+      "2026-12-06 22:34:35"
      ]
     ]
    },
@@ -814,6 +822,16 @@
       "allow snapshot isolation",
       "ON",
       "ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
+     ]
+    ]
+   },
+   "S61": {
+    "rows": [
+     [
+      "CdcOn",
+      "change data capture",
+      "NOTHING",
+      "CDC on: the log truncation point does not advance until the capture process has read the changes marked for capture (the CDC capture job, or the Log Reader Agent when transactional replication also runs), so if that process stops, the log can keep growing; may be deliberate"
      ]
     ]
    },

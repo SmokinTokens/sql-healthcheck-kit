@@ -2229,6 +2229,103 @@ ORDER BY 1, 2""",
                "not read which sessions use these isolation levels, plan quality, or version store size.",
     },
     {
+        # S61: change data capture and replication markers in user databases (low, informational).
+        # Read-only; sys.databases (and sys.master_files for the hidden-database sentinel), which
+        # the reader already reads, so no new grant.
+        #   is_cdc_enabled 1: change data capture is on. The log truncation point does not advance
+        #     until the capture process (CDC capture job, or the Log Reader Agent when transactional
+        #     replication also runs) has read the changes marked for capture (log_reuse_wait
+        #     REPLICATION), even in SIMPLE recovery. Enabling only the database creates no capture job.
+        #   is_published 1: transactional or snapshot publication database.
+        #   is_merge_published 1: merge publication database.
+        #   is_distributor 1: the distribution database of a replication topology.
+        #   is_subscribed is not read: Learn says the column is not used and always returns 0.
+        # log_reuse_wait_desc is the reason recorded at the last checkpoint, shown as a detail.
+        # Every row is low and the wording is conditional: these features are usually deliberate.
+        # Only ONLINE user databases are judged (S41 lists the rest). Fail closed: an ONLINE user
+        # database with a NULL or undocumented flag, or databases with files in sys.master_files
+        # but no visible sys.databases row, give an 'unknown' row (stored as a check error).
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/track-changes/about-change-data-capture-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/logs/the-transaction-log-sql-server
+        # https://learn.microsoft.com/troubleshoot/sql/database-engine/replication/monitor-long-running-transactions-and-log-growth
+        # https://learn.microsoft.com/sql/relational-databases/track-changes/change-data-capture-and-other-sql-server-features
+        # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sys-sp-cdc-help-jobs-transact-sql
+        "id": "S61", "title": "Change data capture or replication (publication, merge publication, distribution) in user databases",
+        "area": "Configuration",
+        "sql": """SELECT d.name, 'change data capture', COALESCE(d.log_reuse_wait_desc, '(not recorded)'),
+ 'CDC on: the log truncation point does not advance until the capture process has read the changes marked for capture (the CDC capture job, or the Log Reader Agent when transactional replication also runs), so if that process stops, the log can keep growing; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_cdc_enabled = 1
+UNION ALL
+SELECT d.name, 'publication', COALESCE(d.log_reuse_wait_desc, '(not recorded)'),
+ 'transactional or snapshot publication: for transactional publications, log records marked for replication stay in the log until the Log Reader Agent has read them, so if it stops the log can keep growing; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_published = 1
+UNION ALL
+SELECT d.name, 'merge publication', COALESCE(d.log_reuse_wait_desc, '(not recorded)'),
+ 'merge publication: changes are tracked in this database for merge agents; listed so the replication topology is visible; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_merge_published = 1
+UNION ALL
+SELECT d.name, 'distribution database', COALESCE(d.log_reuse_wait_desc, '(not recorded)'),
+ 'distribution database: it stores replicated commands until distribution cleanup removes them, so it can keep growing if agents or cleanup jobs stop; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_distributor = 1
+UNION ALL
+SELECT '(not readable)', 'unknown', '(sys.databases)',
+ CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented change data capture, publication, merge publication or distributor flag (for example closed by AUTO_CLOSE)')
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND (d.is_cdc_enabled IS NULL OR d.is_cdc_enabled NOT IN (0, 1)
+  OR d.is_published IS NULL OR d.is_published NOT IN (0, 1)
+  OR d.is_merge_published IS NULL OR d.is_merge_published NOT IN (0, 1)
+  OR d.is_distributor IS NULL OR d.is_distributor NOT IN (0, 1))
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT '(not visible to this login)', 'unknown', '(sys.databases)',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; flags unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["database", "feature", "log_reuse_wait", "note"],
+        # feature is one of four fixed labels on every real row, so 'unknown' there can only be a
+        # sentinel.
+        "unjudged": {"col": "feature", "value": "unknown",
+                     "error": "not judged: this login cannot read the change data capture, publication, merge "
+                              "publication or distributor flag of every ONLINE user database in sys.databases, "
+                              "or cannot see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "low",
+        "fix": "Change nothing until each listed database's owner confirms the feature is intended: change data "
+               "capture and replication are usually deliberate, and this check only makes them visible. Never "
+               "disable change data capture or remove replication as routine cleanup: disabling CDC drops its "
+               "change tables and the change data in them, and removing replication breaks the subscribers that "
+               "depend on it. For a change data capture database, Microsoft says the log truncation point does "
+               "not advance until the capture process has read the changes marked for capture, even in SIMPLE "
+               "recovery. If tables are enabled for capture, confirm the applicable capture process is running: "
+               "the CDC capture job under SQL Server Agent, or the Log Reader Agent when transactional "
+               "replication supplies capture (then there is no separate capture job); database-level CDC "
+               "enablement alone need not create a capture job. sys.sp_cdc_help_jobs, run in that database by a "
+               "db_owner member, lists the CDC job configuration only, not whether a job is running: check the "
+               "Agent job history for that. For a transactional publication, confirm the Log Reader Agent is running (Replication "
+               "Monitor). For a distribution database, confirm the distribution agents and the distribution "
+               "cleanup job are running and watch its size. The log_reuse_wait column is the reason recorded at "
+               "the last checkpoint, not current pressure: a short REPLICATION wait is normal while the capture "
+               "process or Log Reader Agent catches up. If REPLICATION stays and the log keeps growing, have the DBA "
+               "find why the job stopped and restart it with the owner (D10 also shows log space held in each "
+               "database). Never mark transactions as already replicated (sp_repldone) or switch the recovery "
+               "model just to free log space: that can lose changes the capture process or subscribers still need. "
+               "Databases that are not ONLINE are not judged here (S41 lists them). This check reads "
+               "sys.databases and sys.master_files only: it does not read job status, agent history, latency "
+               "or log size, and it does not list subscriber databases (sys.databases.is_subscribed is not used "
+               "and always returns 0).",
+    },
+    {
         # S62: asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) in user databases.
         # Read-only; sys.databases (and sys.master_files for the hidden-database sentinel), which
         # the reader already reads, so no new grant.
