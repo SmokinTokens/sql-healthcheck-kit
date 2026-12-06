@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from sqlhc.checks import SERVER_CHECKS  # noqa: E402
-from test_s54_plancache import MB, NOTE_ADHOC, NOTE_CFG, NOTE_PREP, big, plan, run as run_sql  # noqa: E402
+from test_s54_plancache import MB, NOTE_ADHOC, NOTE_CFG, big, plan, run as run_sql  # noqa: E402
 
 S54 = next(c for c in SERVER_CHECKS if c["id"] == "S54")
 _spec = importlib.util.spec_from_file_location("assert_plancache", ASSERT)
@@ -24,8 +24,8 @@ assert _spec is not None and _spec.loader is not None
 AX = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(AX)
 
-SA = f"0|0|18.4|18.4|42.0|43.8|2051|{NOTE_ADHOC}"
-RD = f"0|0|18.5|18.5|42.2|43.8|2053|{NOTE_ADHOC}"
+SA = f"0|0|18.4|42.0|43.8|2051|{NOTE_ADHOC}"
+RD = f"0|0|18.5|42.2|43.8|2053|{NOTE_ADHOC}"
 
 
 def run_on(check, sa_text=SA, rd_text=RD, raw=None):
@@ -73,7 +73,7 @@ class AssertPlanCacheTests(unittest.TestCase):
                 self.assertEqual(AX.predict(zrows[0]), run_sql(plans, in_use=in_use, cfg=cfg),
                                  (len(plans), in_use, cfg))
             else:
-                self.assertTrue(abs(float(zrows[0][2]) - 512) <= 5 or abs(float(zrows[0][5]) - 25) <= 1, zrows)
+                self.assertTrue(abs(float(zrows[0][2]) - 512) <= 5 or abs(float(zrows[0][4]) - 25) <= 1, zrows)
         clear = [p for p, i, c in cases if i == 0 and AX.conclusive(run_sql(p, sql=zero)[0])]
         self.assertGreaterEqual(len(clear), 3)
 
@@ -83,8 +83,8 @@ class AssertPlanCacheTests(unittest.TestCase):
         self.assertIn("proof: hc_reader ran S54 and listed 0 row(s)", out)
 
     def test_pass_listed_when_sa_predicts_a_row(self):
-        sa = f"0|0|900.0|880.0|1000.0|90.0|40000|{NOTE_ADHOC}"
-        rd = f"0|0|900.2|880.2|1000.2|90.0|40002|{NOTE_ADHOC}"
+        sa = f"0|0|900.0|1000.0|90.0|40000|{NOTE_ADHOC}"
+        rd = f"0|0|900.2|1000.2|90.0|40002|{NOTE_ADHOC}"
         row = sa.split("|")
         rc, out = run_on({"rows": [row]}, sa, rd)
         self.assertEqual(rc, 0, out)
@@ -92,19 +92,19 @@ class AssertPlanCacheTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("predict 1", out)
         bad = list(row)
-        bad[7] = NOTE_PREP
+        bad[6] = NOTE_CFG
         rc, out = run_on({"rows": [bad]}, sa, rd)
         self.assertEqual(rc, 1)
         self.assertIn("note", out)
         # Each numeric column off by more than its drift bound fails and is named.
-        for i, v in ((2, "950.0"), (3, "800.0"), (4, "1100.0"), (5, "80.0"), (6, "39000")):
+        for i, v in ((2, "950.0"), (3, "1100.0"), (4, "80.0"), (5, "39000")):
             bad = list(row)
             bad[i] = v
             rc, out = run_on({"rows": [bad]}, sa, rd)
             self.assertEqual(rc, 1, (i, v))
             self.assertIn(AX.COLS[i], out, (i, v))
         # Malformed cells in a listed row fail (NaN, Infinity, text, superscript, >100%).
-        for i, v in ((2, "NaN"), (3, "Infinity"), (4, "x"), (6, "\u00b9"), (5, "100.9"), (5, "-1.0"), (6, "1e3")):
+        for i, v in ((2, "NaN"), (3, "Infinity"), (3, "x"), (5, "\u00b9"), (4, "100.9"), (4, "-1.0"), (5, "1e3")):
             bad = list(row)
             bad[i] = v
             rc, out = run_on({"rows": [bad]}, sa, rd)
@@ -114,32 +114,31 @@ class AssertPlanCacheTests(unittest.TestCase):
     def test_failures(self):
         row = SA.split("|")
         for check, msg in (({"rows": [row]}, "predict 0"), ({"error": "not judged: x"}, "errored"),
-                           ({"rows": [row[:-1]]}, "rows of 8 strings"), ({"rows": "x"}, "rows of 8 strings")):
+                           ({"rows": [row[:-1]]}, "rows of 7 strings"), ({"rows": "x"}, "rows of 7 strings")):
             rc, out = run_on(check)
             self.assertEqual(rc, 1, check)
             self.assertIn(msg, out, check)
 
     def test_sa_read_must_show_the_fixture(self):
-        for sa in (f"1|1|18.4|18.4|42.0|43.8|2051|{NOTE_ADHOC}", f"0|1|18.4|18.4|42.0|43.8|2051|{NOTE_CFG}",
-                   f"0|0|18.4|18.4|42.0|43.8|1999|{NOTE_ADHOC}", f"0|0|18.4|0.0|42.0|43.8|2051|{NOTE_PREP}"):
+        for sa in (f"1|1|18.4|42.0|43.8|2051|{NOTE_ADHOC}", f"0|1|18.4|42.0|43.8|2051|{NOTE_CFG}",
+                   f"0|0|18.4|42.0|43.8|1999|{NOTE_ADHOC}", f"0|0|18.4|42.0|43.8|2051|not the ad hoc note"):
             rc, out = run_on({"rows": []}, sa)
             self.assertEqual(rc, 1, sa)
             self.assertIn("does not show the fixture", out, sa)
 
     def test_near_threshold_is_inconclusive(self):
-        for sa in (f"0|0|510.0|510.0|900.0|56.7|9000|{NOTE_ADHOC}", f"0|0|900.0|900.0|3600.0|25.0|9000|{NOTE_ADHOC}"):
+        for sa in (f"0|0|510.0|900.0|56.7|9000|{NOTE_ADHOC}", f"0|0|900.0|3600.0|25.0|9000|{NOTE_ADHOC}"):
             rc, out = run_on({"rows": []}, sa, sa)
             self.assertEqual(rc, 1, sa)
             self.assertIn("inconclusive", out)
 
     def test_reader_read_must_match_sa(self):
-        for rd, col in ((f"0|0|18.5|18.5|42.2|43.8|1990|{NOTE_ADHOC}", "fewer than the planted"),
-                        (f"0|0|18.5|18.5|42.2|43.8|2100|{NOTE_ADHOC}", "single_use_plans"),
-                        (f"0|0|30.0|18.5|42.2|43.8|2053|{NOTE_ADHOC}", "single_use_mb"),
-                        (f"0|0|18.5|30.0|42.2|43.8|2053|{NOTE_ADHOC}", "adhoc_single_use_mb"),
-                        (f"0|0|18.5|18.5|60.0|43.8|2053|{NOTE_ADHOC}", "plan_cache_mb"),
-                        (f"0|0|18.5|18.5|42.2|1.0|2053|{NOTE_ADHOC}", "single_use_pct"),
-                        (f"0|1|18.5|18.5|42.2|43.8|2053|{NOTE_CFG}", "optimize_configured")):
+        for rd, col in ((f"0|0|18.5|42.2|43.8|1990|{NOTE_ADHOC}", "fewer than the planted"),
+                        (f"0|0|18.5|42.2|43.8|2100|{NOTE_ADHOC}", "single_use_plans"),
+                        (f"0|0|30.0|42.2|43.8|2053|{NOTE_ADHOC}", "single_use_mb"),
+                        (f"0|0|18.5|60.0|43.8|2053|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|18.5|42.2|1.0|2053|{NOTE_ADHOC}", "single_use_pct"),
+                        (f"0|1|18.5|42.2|43.8|2053|{NOTE_CFG}", "optimize_configured")):
             rc, out = run_on({"rows": []}, SA, rd)
             self.assertEqual(rc, 1, rd)
             self.assertIn(col, out, rd)
@@ -147,29 +146,28 @@ class AssertPlanCacheTests(unittest.TestCase):
     def test_drift_bounds_are_exact(self):
         # Exactly at each bound passes; one tenth (or one plan) beyond fails. 32.2 - 31.2 is
         # 1.0000000000000036 in binary floats, so this also guards the decimal compare.
-        sa = f"0|0|18.4|18.4|59.0|31.2|2051|{NOTE_ADHOC}"
-        ok = f"0|0|23.4|23.4|64.0|32.2|2071|{NOTE_ADHOC}"
+        sa = f"0|0|18.4|59.0|31.2|2051|{NOTE_ADHOC}"
+        ok = f"0|0|23.4|64.0|32.2|2071|{NOTE_ADHOC}"
         rc, out = run_on({"rows": []}, sa, ok)
         self.assertEqual(rc, 0, out)
-        for rd, col in ((f"0|0|23.5|23.4|64.0|32.2|2071|{NOTE_ADHOC}", "single_use_mb"),
-                        (f"0|0|23.4|23.5|64.0|32.2|2071|{NOTE_ADHOC}", "adhoc_single_use_mb"),
-                        (f"0|0|23.4|23.4|64.1|32.2|2071|{NOTE_ADHOC}", "plan_cache_mb"),
-                        (f"0|0|23.4|23.4|64.0|32.3|2071|{NOTE_ADHOC}", "single_use_pct"),
-                        (f"0|0|23.4|23.4|64.0|32.2|2072|{NOTE_ADHOC}", "single_use_plans")):
+        for rd, col in ((f"0|0|23.5|64.0|32.2|2071|{NOTE_ADHOC}", "single_use_mb"),
+                        (f"0|0|23.4|64.1|32.2|2071|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|23.4|64.0|32.3|2071|{NOTE_ADHOC}", "single_use_pct"),
+                        (f"0|0|23.4|64.0|32.2|2072|{NOTE_ADHOC}", "single_use_plans")):
             rc, out = run_on({"rows": []}, sa, rd)
             self.assertEqual(rc, 1, rd)
             self.assertIn(col, out, rd)
-        self.assertEqual(AX.numeric_diff("0|0|18.4|18.4|59.0|32.2|2051|a".split("|"),
-                                         "0|0|18.4|18.4|59.0|31.2|2051|a".split("|")), [])
+        self.assertEqual(AX.numeric_diff("0|0|18.4|59.0|32.2|2051|a".split("|"),
+                                         "0|0|18.4|59.0|31.2|2051|a".split("|")), [])
 
     def test_malformed_reads(self):
         for v in ("", "0|0|18.4", SA + "|x", SA.replace("18.4", "18"), SA.replace("2051", "02051"),
                   SA.replace("2051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"), SA.replace("43.8", "100.9"),
-                  SA.replace("0|0|", "2|0|", 1), SA.replace(NOTE_ADHOC, "x|y"), "1e999|0|1.0|1.0|1.0|1.0|1|a"):
+                  SA.replace("0|0|", "2|0|", 1), SA.replace(NOTE_ADHOC, "x|y"), "1e999|0|1.0|1.0|1.0|1|a"):
             for args in ((v, RD), (SA, v)):
                 rc, out = run_on({"rows": []}, *args)
                 self.assertEqual(rc, 1, args)
-                self.assertIn("8 '|' cells", out, args)
+                self.assertIn("7 '|' cells", out, args)
 
     def test_invalid_input(self):
         for raw in ("not json", "[]", '{"results": []}', '{"results": {"server": []}}',

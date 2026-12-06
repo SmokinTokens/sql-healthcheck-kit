@@ -1740,49 +1740,49 @@ ORDER BY 1, 2""",
     },
     {
         # Single-use plan cache bloat with 'optimize for ad hoc workloads' off (value_in_use 0).
-        # One row (singleton) when single-use compiled plans (usecounts = 1, objtype Adhoc or
-        # Prepared, cacheobjtype 'Compiled Plan') in sys.dm_exec_cached_plans hold at least
-        # 512 MB AND at least 25% of all plan cache bytes in that DMV. Exact bytes decide; MB
-        # and percent are display only. The thresholds sit in one derived table (t) so the lab
-        # can run the same text with them at 0. Microsoft describes the option for workloads
-        # with many single-use ad hoc batches; prepared statements are a different cause (query
-        # parameter types and lengths that vary), so the note says whether ad hoc batches hold at
-        # least half of the bytes or prepared statements hold most. A point-in-time read: the cache changes all the time and is emptied at restart.
-        # Needs VIEW SERVER STATE (the reader has it); without it the DMV read fails and the
-        # runner stores a check error. No sys.configurations row = 'unknown' (not judged).
+        # One row (singleton) when single-use ad hoc compiled plans (usecounts = 1, objtype
+        # Adhoc, cacheobjtype 'Compiled Plan') in sys.dm_exec_cached_plans hold at least 512 MB
+        # AND at least 25% of all plan cache bytes in that DMV. Exact bytes decide; MB and
+        # percent are display only. The thresholds sit in one derived table (t) so the lab can
+        # run the same text with them at 0. Prepared plans are not counted: usecounts = 1 on a
+        # prepared plan does not show the statement ran only once, and Microsoft describes the
+        # option for workloads with many single-use ad hoc batches. A point-in-time read: the
+        # cache changes all the time and is emptied at restart.
+        # Permission for sys.dm_exec_cached_plans: VIEW SERVER STATE on SQL Server 2019 and
+        # earlier; VIEW SERVER PERFORMANCE STATE on SQL Server 2022 and later, which VIEW SERVER
+        # STATE implies (GRANT Server Permissions). The reader already holds VIEW SERVER STATE;
+        # without it the DMV read fails and the runner stores a check error. No
+        # sys.configurations row = 'unknown' (not judged).
         # https://learn.microsoft.com/sql/database-engine/configure-windows/optimize-for-ad-hoc-workloads-server-configuration-option
         # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-cached-plans-transact-sql
+        # https://learn.microsoft.com/sql/t-sql/statements/grant-server-permissions-transact-sql
         "id": "S54", "title": "Single-use plans fill the plan cache while optimize for ad hoc workloads is off",
         "area": "Performance",
         "sql": """SELECT CAST(x.opt AS varchar(11)), CAST(x.opt_cfg AS varchar(11)),
  CAST(CAST(x.single_b / 1048576.0 AS decimal(19, 1)) AS varchar(24)),
- CAST(CAST(x.adhoc_b / 1048576.0 AS decimal(19, 1)) AS varchar(24)),
  CAST(CAST(x.total_b / 1048576.0 AS decimal(19, 1)) AS varchar(24)),
  CAST(CAST(100.0 * x.single_b / NULLIF(x.total_b, 0) AS decimal(5, 1)) AS varchar(8)),
  CAST(x.single_n AS varchar(20)),
- CASE WHEN x.opt_cfg = 1 THEN 'single-use plans fill the cache; the option is configured 1 and waits for RECONFIGURE'
-  WHEN x.adhoc_b * 2 >= x.single_b THEN 'at least half the single-use bytes are ad hoc batches, the case the option is meant for'
-  ELSE 'most single-use bytes are prepared statements, which point to parameter types or lengths that vary; the option is described for ad hoc batches' END
+ CASE WHEN x.opt_cfg = 1 THEN 'single-use ad hoc plans fill the cache; the option is configured 1 and waits for RECONFIGURE'
+  ELSE 'single-use ad hoc batches fill the cache, the case the option is meant for' END
 FROM (
- SELECT c.opt, c.opt_cfg, p.single_b, p.adhoc_b, p.total_b, p.single_n, t.min_bytes, t.min_pct
+ SELECT c.opt, c.opt_cfg, p.single_b, p.total_b, p.single_n, t.min_bytes, t.min_pct
  FROM (SELECT CAST(value_in_use AS int) AS opt, CAST(value AS int) AS opt_cfg
   FROM sys.configurations WHERE name = 'optimize for ad hoc workloads') c
  CROSS JOIN (SELECT COALESCE(SUM(CAST(size_in_bytes AS bigint)), 0) AS total_b,
-  COALESCE(SUM(CASE WHEN usecounts = 1 AND objtype IN ('Adhoc', 'Prepared') AND cacheobjtype = 'Compiled Plan'
+  COALESCE(SUM(CASE WHEN usecounts = 1 AND objtype = 'Adhoc' AND cacheobjtype = 'Compiled Plan'
    THEN CAST(size_in_bytes AS bigint) ELSE 0 END), 0) AS single_b,
   COALESCE(SUM(CASE WHEN usecounts = 1 AND objtype = 'Adhoc' AND cacheobjtype = 'Compiled Plan'
-   THEN CAST(size_in_bytes AS bigint) ELSE 0 END), 0) AS adhoc_b,
-  COALESCE(SUM(CASE WHEN usecounts = 1 AND objtype IN ('Adhoc', 'Prepared') AND cacheobjtype = 'Compiled Plan'
    THEN 1 ELSE 0 END), 0) AS single_n
   FROM sys.dm_exec_cached_plans) p
  CROSS JOIN (SELECT CAST(536870912 AS bigint) AS min_bytes, CAST(25 AS bigint) AS min_pct) t
 ) x
 WHERE x.opt = 0 AND x.single_b >= x.min_bytes AND x.single_b * 100 >= x.min_pct * x.total_b
 UNION ALL
-SELECT 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+SELECT 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
  'unknown: no optimize for ad hoc workloads value in sys.configurations'
 WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize for ad hoc workloads')""",
-        "cols": ["optimize_in_use", "optimize_configured", "single_use_mb", "adhoc_single_use_mb",
+        "cols": ["optimize_in_use", "optimize_configured", "single_use_mb",
                  "plan_cache_mb", "single_use_pct", "single_use_plans", "note"],
         "unjudged": {"col": "optimize_in_use", "value": "unknown",
                      "error": "not judged: this login cannot read the optimize for ad hoc workloads setting "
@@ -1791,20 +1791,20 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
         "fix": "Treat this as a question for the workload owner, not a setting to flip at once: the plan "
                "cache changes all the time, so read it again at a busy time and on another day before you "
                "act. Microsoft describes optimize for ad hoc workloads for workloads with many single-use "
-               "ad hoc batches; it is not a rule for every server. When at least half the single-use bytes are ad hoc "
-               "batches, the option makes SQL Server keep a small plan stub the first time a batch runs and "
-               "the full plan only when it runs again, which can free plan cache memory. The cost: you can "
-               "no longer see the cached execution plan of a single-use query (Query Store can help). Agree "
-               "the change with the owner, record the current value so it can be set back, then run "
-               "sp_configure 'optimize for ad hoc workloads', 1 and RECONFIGURE (an advanced option) in an "
-               "agreed window. No restart is needed, and it affects only new plans: plans already cached "
-               "stay until they age out or the cache is cleared, so do not clear the plan cache just to "
-               "see the effect (every query would compile again). When most single-use bytes are prepared "
-               "statements, first ask the application owner to send each parameter with one consistent "
-               "type and length, and to parameterize queries that send literal values. Forced "
+               "ad hoc batches; it is not a rule for every server. With the option on, SQL Server keeps a "
+               "small plan stub the first time an ad hoc batch runs and the full plan only when it runs "
+               "again, which can free plan cache memory. The cost: you can no longer see the cached "
+               "execution plan of a single-use query (Query Store can help). Agree the change with the "
+               "owner, record the current value so it can be set back, then run sp_configure 'optimize "
+               "for ad hoc workloads', 1 and RECONFIGURE (an advanced option) in an agreed window. No "
+               "restart is needed, and it affects only new plans: plans already cached stay until they "
+               "age out or the cache is cleared, so do not clear the plan cache just to see the effect "
+               "(every query would compile again). The application owner can also cut single-use ad hoc "
+               "batches at the source by parameterizing queries that send literal values. Forced "
                "parameterization is a separate, tested database change that can cause "
-               "parameter-sensitive plans. This check reads sys.configurations and "
-               "sys.dm_exec_cached_plans once; it does not read query text or plans.",
+               "parameter-sensitive plans. Prepared statements are not counted: a use count of 1 on a "
+               "prepared plan does not show the statement ran only once. This check reads "
+               "sys.configurations and sys.dm_exec_cached_plans once; it does not read query text or plans.",
     },
 ]
 
