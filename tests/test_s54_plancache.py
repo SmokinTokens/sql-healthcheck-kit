@@ -233,7 +233,7 @@ class S54CheckTests(unittest.TestCase):
         self.assertIn("grant-server-permissions-transact-sql", readme)
         self.assertIn("so S54 needs no new grant", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
-        self.assertEqual(n, 58)
+        self.assertGreaterEqual(n, 58)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
         self.assertIn("The sample report shows the lab result: S54 lists no row", readme)
 

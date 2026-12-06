@@ -385,3 +385,16 @@ echo "ok: plan cache with S54 thresholds at 0 (sa): $(printf '%s' "$PLANCACHE_SA
 # shipped 512 MB / 25% thresholds predict from sa's numbers (a lab cache is far smaller, so no
 # row), and with the thresholds at 0 the reader saw the same cache as sa, planted plans counted.
 python3 "$HERE/assert-plancache.py" "$OUT/results.json" "$PLANCACHE_SA" "$PLANCACHE_RD"
+
+# Read, as sa and independent of S55, the backup checksum default option as
+# 'BC|<value_in_use>|<value>;'. S55 needs no seed: the option belongs to the server, the lab never
+# changes it, and a fresh container keeps the default 0 (off).
+BCDEFAULT=$(echo "SET NOCOUNT ON; SELECT CONCAT('BC|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'backup checksum default'), 'NULL|NULL'), ';');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || BCDEFAULT=""
+case "$BCDEFAULT" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read backup checksum default as sa"; exit 1;; esac
+echo "ok: backup checksum default (sa, sys.configurations): $BCDEFAULT"
+
+# Proof 29: the reader login ran S55 (backup checksum default) and listed exactly the rows sa's
+# read predicts: the one 'off' row on a fresh container (0 in use and configured).
+python3 "$HERE/assert-bcdefault.py" "$OUT/results.json" "$BCDEFAULT"
