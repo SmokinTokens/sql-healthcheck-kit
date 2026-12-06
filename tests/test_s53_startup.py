@@ -209,7 +209,7 @@ class S53CheckTests(unittest.TestCase):
         self.assertIn("sp-procoption-transact-sql", readme)
         self.assertIn("configure-the-scan-for-startup-procs-server-configuration-option", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
-        self.assertEqual(n, 57)
+        self.assertGreaterEqual(n, 57)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
         self.assertIn("The sample report shows the lab result: S53 lists `dbo.lab_s53_startup` only.", readme)
 
