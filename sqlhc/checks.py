@@ -1391,6 +1391,88 @@ ORDER BY 1, 2""",
                "step does not move data, shrink the file or remove existing VLFs. Better still, pre-size "
                "files so autogrowth is a safety net, not routine.",
     },
+    {
+        # Enabled SQL Agent proxies that may run operating-system job steps (subsystem ids
+        # 2 ActiveScripting, 3 CmdExec, 12 PowerShell, fixed by sp_grant_proxy_to_subsystem),
+        # one row per recorded grantee (msdb.dbo.sysproxylogin) other than the sysadmin fixed
+        # server role and logins that are DIRECT members of sysadmin. Membership through a
+        # Windows group or a nested server role is not resolved, so such a login is still
+        # listed. A listed principal also needs an Agent role in msdb (SQLAgentUserRole or
+        # higher) to create a job step that uses the proxy; this check does not read that.
+        # msdb.dbo.sysproxies, sysproxysubsystem and sysproxylogin are readable only by
+        # sysadmin unless granted: sql/grant-reader.sql grants these exact columns only (never
+        # description or user_sid). Unreadable tables make the check error (Msg 229/230),
+        # stored as not run, never clean. sys.credentials gives the credential name and
+        # identity only; no secret is readable from any catalog view. Without VIEW ANY
+        # DEFINITION, logins and credentials are hidden, so one 'unknown' row is returned and
+        # stored as a check error. A grantee row whose principal cannot be resolved is kept
+        # (never dropped by a NULL comparison) and shown by SID. Linux does not support these
+        # Agent subsystems; rows are still listed (msdb holds the grant) with a Linux note.
+        # https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxies-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxylogin-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxysubsystem-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-grant-proxy-to-subsystem-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-credentials-transact-sql
+        # https://learn.microsoft.com/ssms/agent/create-a-sql-server-agent-proxy
+        "id": "S49", "title": "SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted outside sysadmin",
+        "area": "Security",
+        "sql": """SELECT p.name, CONCAT(p.proxy_id, ''),
+ STUFF(CONCAT(
+  CASE WHEN EXISTS (SELECT ps.proxy_id FROM msdb.dbo.sysproxysubsystem ps
+   WHERE ps.proxy_id = p.proxy_id AND ps.subsystem_id = 3) THEN ', CmdExec' ELSE '' END,
+  CASE WHEN EXISTS (SELECT ps.proxy_id FROM msdb.dbo.sysproxysubsystem ps
+   WHERE ps.proxy_id = p.proxy_id AND ps.subsystem_id = 12) THEN ', PowerShell' ELSE '' END,
+  CASE WHEN EXISTS (SELECT ps.proxy_id FROM msdb.dbo.sysproxysubsystem ps
+   WHERE ps.proxy_id = p.proxy_id AND ps.subsystem_id = 2) THEN ', ActiveScripting' ELSE '' END), 1, 2, ''),
+ COALESCE(sp.name, dp.name, '(principal not found)'),
+ CASE pl.flags WHEN 0 THEN 'login' WHEN 1 THEN 'server role' WHEN 2 THEN 'msdb role'
+  ELSE CONCAT('unknown flags ', pl.flags) END,
+ COALESCE(CONVERT(varchar(200), pl.sid, 1), '(no sid)'),
+ COALESCE(c.name, '(credential not visible)'), COALESCE(c.credential_identity, '(not visible)'),
+ CASE WHEN @@VERSION LIKE N'%on Linux%'
+  THEN 'Linux: these Agent subsystems are not supported here, so no job step can use this proxy on this server'
+  ELSE 'recorded proxy grant not excluded as the sysadmin role or a direct sysadmin member; effective rights, Agent role membership and job-step execution are not checked' END
+FROM msdb.dbo.sysproxies p
+JOIN msdb.dbo.sysproxylogin pl ON pl.proxy_id = p.proxy_id
+LEFT JOIN sys.server_principals sp ON pl.flags IN (0, 1) AND sp.sid = pl.sid
+LEFT JOIN msdb.sys.database_principals dp ON pl.flags = 2 AND dp.sid = pl.sid AND dp.type = 'R'
+LEFT JOIN sys.credentials c ON c.credential_id = p.credential_id
+WHERE p.enabled = 1
+ AND EXISTS (SELECT ps.proxy_id FROM msdb.dbo.sysproxysubsystem ps
+  WHERE ps.proxy_id = p.proxy_id AND ps.subsystem_id IN (2, 3, 12))
+ AND NOT (pl.flags = 1 AND COALESCE(sp.name, '') = 'sysadmin')
+ AND NOT (pl.flags = 0 AND EXISTS (SELECT rm.member_principal_id FROM sys.server_role_members rm
+  JOIN sys.server_principals r ON r.principal_id = rm.role_principal_id
+  WHERE rm.member_principal_id = sp.principal_id AND r.name = 'sysadmin'))
+UNION ALL
+SELECT '(proxies)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: this login lacks VIEW ANY DEFINITION, so logins, roles and credentials are hidden'
+WHERE COALESCE(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) <> 1
+ORDER BY 1, 2, 4, 6""",
+        "cols": ["proxy", "proxy_id", "subsystems", "grantee", "grantee_type", "grantee_sid",
+                 "credential", "credential_identity", "note"],
+        # proxy_id is numeric on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "proxy_id", "value": "unknown",
+                     "error": "not judged: this login lacks VIEW ANY DEFINITION, so it cannot see every "
+                              "proxy grantee and credential"},
+        "severity": "medium",
+        "fix": "Do not delete or disable the proxy at once: jobs that use it fail when it changes. First "
+               "list the job steps that use this proxy (msdb.dbo.sysjobsteps.proxy_id, read as a sysadmin) "
+               "and agree with their owners who really needs to run operating-system steps. Check what the "
+               "credential identity can reach on the server, the file shares and the network, and cut it "
+               "down to the least those jobs need. Then, in an agreed window, remove each principal that "
+               "should not use the proxy (EXEC msdb.dbo.sp_revoke_login_from_proxy @name = N'<grantee>', "
+               "@proxy_name = N'<proxy>'): jobs owned by a removed login that use this proxy then fail, so "
+               "move those steps first. A grant to an msdb role (public above all) reaches every member, "
+               "now and later: prefer a grant to the few named logins that need it. Remove a subsystem "
+               "the proxy does not need with sp_revoke_proxy_from_subsystem. Never put the credential "
+               "secret in a ticket or report. This check reads proxy metadata only: it does not read "
+               "job steps or Agent role membership in msdb, does not test the credential and does not "
+               "show what the identity may do. Only direct sysadmin membership is excluded: a login "
+               "that is sysadmin through a Windows group or a nested server role is still listed; "
+               "confirm it. A grantee shown as '(principal not found)' points to a dropped principal: "
+               "match it by grantee_sid.",
+    },
 ]
 
 DB_CHECKS = [

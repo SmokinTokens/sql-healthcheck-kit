@@ -69,6 +69,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S42 | Server permissions granted to the `public` server role beyond Microsoft's defaults (`VIEW ANY DATABASE`, `CONNECT` on the default TSQL endpoints) | medium |
 | S43 | Linked servers with a catch-all login mapping to one fixed remote login (logins without their own mapping share it) | medium |
 | S44 | Enabled server logon triggers (run at every login; a fault can block logins, sysadmin too) | medium |
+| S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting with a recorded grant outside the `sysadmin` role and its direct members (credential name and identity only, never the secret) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -466,6 +467,43 @@ what the rule predicts, every column compared. The 2 TB log limit branch has off
 only. The sample report shows the lab result: S48 lists exactly the 1 MB data file, the
 63 MB data file and the 1 MB log in `GrowthSmall`, and none of the controls.
 
+S49 (medium) reads the SQL Agent proxy tables in `msdb`
+([`sysproxies`](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxies-transact-sql),
+[`sysproxysubsystem`](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxysubsystem-transact-sql),
+[`sysproxylogin`](https://learn.microsoft.com/sql/relational-databases/system-tables/dbo-sysproxylogin-transact-sql))
+plus [`sys.credentials`](https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-credentials-transact-sql)
+and lists each enabled proxy that may run Operating System (CmdExec), PowerShell or
+ActiveScripting job steps (subsystem ids 3, 12 and 2 in
+[`sp_grant_proxy_to_subsystem`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-grant-proxy-to-subsystem-transact-sql)),
+one row per recorded grantee other than the `sysadmin` role and logins that are its direct
+members: other logins, other fixed server roles and any `msdb` role (`public` included).
+Only direct members are excluded, so a login that is sysadmin through a Windows group or a
+nested server role is still listed. A listed principal also needs an Agent role in `msdb`
+(`SQLAgentUserRole` or higher) to create a job step that uses the proxy
+([Create a SQL Server Agent proxy](https://learn.microsoft.com/ssms/agent/create-a-sql-server-agent-proxy));
+S49 does not read that membership, so a row is a recorded grant, not proof that the
+principal can run a step. Each row shows the grantee's exact SID in `grantee_sid` (compare
+keys on it, never on the name), and a grantee whose principal no longer exists is shown as
+`(principal not found)`, never dropped. Each row shows the credential name and identity
+only: no secret is readable from any catalog view. The proxy tables are readable only by
+sysadmin, so `sql/grant-reader.sql` grants column-level `SELECT` on exactly the columns S49
+reads (never `description` or `user_sid`); without those grants S49 errors and is listed as
+not run, never clean. Without `VIEW ANY DEFINITION` logins and credentials are hidden, so S49
+is stored as not judged. On Linux these Agent subsystems are not supported, so every row
+says so. S49 does not read job steps or test the credential. Lab proof 23
+(`lab/seed-proxies.sql`, `lab/assert-proxies.py`) plants a credential and an enabled CmdExec
+and PowerShell proxy granted to a disabled low-privilege login and an `msdb` role (both must
+be listed), and to the `sysadmin` role (not listed), plus controls: a proxy with no grantee,
+a disabled proxy and a Snapshot-only proxy, both granted to the same login. The seed checks
+the exact (proxy, type, SID) grantee set in both directions, so each control rests on its own
+row. It plants no grant to `sa`: SQL Server refuses to grant a proxy to a sysadmin member
+(members of sysadmin can use any proxy anyway), so the direct-member exclusion is tested
+offline only. The Linux container may not register these
+subsystems, so the seed writes the subsystem rows directly when `sp_grant_proxy_to_subsystem`
+refuses (lab only; it proves the metadata read, not that a step can run). The sample
+report shows the lab result: S49 lists the two `LabProxyCmd` grants (the `msdb` role and the
+login), with the Linux note.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -810,7 +848,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 52 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 53 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
