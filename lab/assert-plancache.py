@@ -27,6 +27,7 @@ import math
 import os
 import re
 import sys
+from decimal import Decimal
 
 WIDTH = 8
 COLS = ["optimize_in_use", "optimize_configured", "single_use_mb", "adhoc_single_use_mb",
@@ -36,7 +37,9 @@ ZERO_LINE = " CROSS JOIN (SELECT CAST(0 AS bigint) AS min_bytes, CAST(0 AS bigin
 MIN_MB, MIN_PCT = 512.0, 25.0
 PLANTED = 2000
 NOTE_ADHOC = "at least half the single-use bytes are ad hoc batches, the case the option is meant for"
-DRIFT_PLANS, DRIFT_MB, DRIFT_PCT = 20, 5.0, 1.0
+# Drift bounds are exact: cells hold one decimal place and are compared as Decimal, so a
+# difference of exactly the bound passes (binary floats would make 32.2 - 31.2 > 1.0).
+DRIFT_PLANS, DRIFT_MB, DRIFT_PCT = 20, Decimal("5.0"), Decimal("1.0")
 _MB = r"(0|[1-9][0-9]{0,11})\.[0-9]"
 READ_RE = re.compile(rf"([01])\|([01])\|{_MB}\|{_MB}\|{_MB}\|(100\.0|(?:0|[1-9][0-9]?)\.[0-9])\|"
                      r"(0|[1-9][0-9]{0,8})\|([A-Za-z0-9 ,;-]{1,200})", re.ASCII)
@@ -79,9 +82,9 @@ def numeric_diff(got, want):
     """Columns of two parsed rows whose numbers differ by more than the drift bounds."""
     bad = []
     for i in (2, 3, 4):
-        if abs(float(got[i]) - float(want[i])) > DRIFT_MB:
+        if abs(Decimal(got[i]) - Decimal(want[i])) > DRIFT_MB:
             bad.append(COLS[i])
-    if abs(float(got[5]) - float(want[5])) > DRIFT_PCT:
+    if abs(Decimal(got[5]) - Decimal(want[5])) > DRIFT_PCT:
         bad.append(COLS[5])
     if abs(int(got[6]) - int(want[6])) > DRIFT_PLANS:
         bad.append(COLS[6])

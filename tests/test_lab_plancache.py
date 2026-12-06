@@ -144,6 +144,24 @@ class AssertPlanCacheTests(unittest.TestCase):
             self.assertEqual(rc, 1, rd)
             self.assertIn(col, out, rd)
 
+    def test_drift_bounds_are_exact(self):
+        # Exactly at each bound passes; one tenth (or one plan) beyond fails. 32.2 - 31.2 is
+        # 1.0000000000000036 in binary floats, so this also guards the decimal compare.
+        sa = f"0|0|18.4|18.4|59.0|31.2|2051|{NOTE_ADHOC}"
+        ok = f"0|0|23.4|23.4|64.0|32.2|2071|{NOTE_ADHOC}"
+        rc, out = run_on({"rows": []}, sa, ok)
+        self.assertEqual(rc, 0, out)
+        for rd, col in ((f"0|0|23.5|23.4|64.0|32.2|2071|{NOTE_ADHOC}", "single_use_mb"),
+                        (f"0|0|23.4|23.5|64.0|32.2|2071|{NOTE_ADHOC}", "adhoc_single_use_mb"),
+                        (f"0|0|23.4|23.4|64.1|32.2|2071|{NOTE_ADHOC}", "plan_cache_mb"),
+                        (f"0|0|23.4|23.4|64.0|32.3|2071|{NOTE_ADHOC}", "single_use_pct"),
+                        (f"0|0|23.4|23.4|64.0|32.2|2072|{NOTE_ADHOC}", "single_use_plans")):
+            rc, out = run_on({"rows": []}, sa, rd)
+            self.assertEqual(rc, 1, rd)
+            self.assertIn(col, out, rd)
+        self.assertEqual(AX.numeric_diff("0|0|18.4|18.4|59.0|32.2|2051|a".split("|"),
+                                         "0|0|18.4|18.4|59.0|31.2|2051|a".split("|")), [])
+
     def test_malformed_reads(self):
         for v in ("", "0|0|18.4", SA + "|x", SA.replace("18.4", "18"), SA.replace("2051", "02051"),
                   SA.replace("2051", "\u00b9"), SA.replace("43.8", "NULL"), SA.replace("43.8", "143.8"), SA.replace("43.8", "100.9"),
