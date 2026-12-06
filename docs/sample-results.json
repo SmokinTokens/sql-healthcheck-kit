@@ -816,6 +816,9 @@
       "ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
      ]
     ]
+   },
+   "S62": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

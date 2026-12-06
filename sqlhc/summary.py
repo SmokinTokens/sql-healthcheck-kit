@@ -77,6 +77,7 @@ IMPACT = {
     "S58": "The server default fill factor is or will be below 100, so new indexes created without their own fill factor may leave free space on each page and need more reads and memory.",
     "S59": "These user databases may let commits return before they are on disk, so recent work can be lost on a crash, restart or failover, or still use legacy automatic checkpoints; check each with its owner.",
     "S60": "Parameterization and row versioning settings in these user databases can change query plans or grow the version store in tempdb or the database; they may be deliberate, so check each with its owner.",
+    "S62": "Service Broker or asynchronous statistics update is on in these user databases, so queued work can run inside them or plans can use stale statistics; both may be deliberate, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
