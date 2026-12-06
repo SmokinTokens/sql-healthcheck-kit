@@ -105,9 +105,10 @@ KEY_COLS = {
     "S47": [],
     "S48": ["database", "file"],
     # S49: one row per (proxy, grantee), keyed by the numeric proxy_id plus the grantee type and
-    # name (msdb sysproxylogin holds one row per principal); a renamed proxy, another subsystem
-    # set or credential is changed, not fixed plus new.
-    "S49": ["proxy_id", "grantee_type", "grantee"],
+    # exact SID (msdb sysproxylogin holds one row per principal), never the display name: a
+    # renamed proxy or principal, another subsystem set or credential is changed; a same-name
+    # principal with a new SID is fixed plus new.
+    "S49": ["proxy_id", "grantee_type", "grantee_sid"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

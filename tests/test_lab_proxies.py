@@ -36,7 +36,11 @@ def seeded_rows(sa_id=5):
     return t.run(s49.LINVER)
 
 
-def run_on(check, sa_id="5", raw=None):
+SA = ("5", "0x27", "0x41")
+SA_READ = "|".join(SA)
+
+
+def run_on(check, sa_id=SA_READ, raw=None):
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "results.json")
         with open(p, "w", encoding="utf-8") as f:
@@ -54,7 +58,7 @@ def run_on(check, sa_id="5", raw=None):
 class AssertProxiesTests(unittest.TestCase):
     def test_planted_rows_match_the_real_query(self):
         rows = seeded_rows()
-        self.assertEqual(rows, ap.planted("5"))
+        self.assertEqual(rows, ap.planted(*SA))
         self.assertEqual(ap.LINUX, s49.LINUX)
         self.assertEqual(ap.COLS, s49.S49["cols"])
         rc, out = run_on({"rows": rows})
@@ -65,7 +69,7 @@ class AssertProxiesTests(unittest.TestCase):
     def test_each_column_corrupted_fails(self):
         for n in range(2):
             for i, col in enumerate(ap.COLS):
-                rows = ap.planted("5")
+                rows = ap.planted(*SA)
                 rows[n][i] = rows[n][i] + "x"
                 rc, out = run_on({"rows": rows})
                 self.assertEqual(rc, 1, (n, col))
@@ -73,25 +77,28 @@ class AssertProxiesTests(unittest.TestCase):
                 self.assertIn(f"row {n + 1}", out)
 
     def test_wrong_count_or_order_fails(self):
-        p = ap.planted("5")
+        p = ap.planted(*SA)
         for rows in ([], [p[0]], [p[1], p[0]], p + [p[1]], [p[0], p[0]]):
             rc, out = run_on({"rows": rows})
             self.assertEqual(rc, 1, rows)
             self.assertTrue(out.startswith("FAIL"))
 
     def test_error_or_missing_check_fails(self):
-        for check in (None, {"error": "not run"}, {"rows": ap.planted("5"), "error": "x"}, {"rows": "x"},
-                      {"rows": [["a"] * 7]}, {"rows": [[1] * 8]}, []):
+        for check in (None, {"error": "not run"}, {"rows": ap.planted(*SA), "error": "x"}, {"rows": "x"},
+                      {"rows": [["a"] * 8]}, {"rows": [[1] * 9]}, []):
             rc, out = run_on(check)
             self.assertEqual(rc, 1, check)
             self.assertTrue(out.startswith("FAIL"), check)
 
     def test_bad_sa_id(self):
-        for bad in ("", "0", "05", "NULL", "-5", "5 ", "\u00b5", "\u0665", "1234567890", "9" * 5000):
-            rc, out = run_on({"rows": ap.planted("5")}, sa_id=bad)
+        for bad in ("", "5", "0|0x27|0x41", "05|0x27|0x41", "5|0x27", "5|0x27|0x41|0x1", "5|0x27|0x27",
+                    "5|0x2|0x41", "5|0xzz|0x41", "5|0x27|NULL", "5|27|0x41", "5|0x27|0x41 ", "\u00b5|0x27|0x41",
+                    "5|0x" + "A" * 400 + "|0x41", "1234567890|0x27|0x41", "9" * 5000):
+            rc, out = run_on({"rows": ap.planted(*SA)}, sa_id=bad)
             self.assertEqual(rc, 1, repr(bad[:20]))
-            self.assertTrue(out.startswith("FAIL: SA_ID"), repr(bad[:20]))
-        self.assertEqual(run_on({"rows": ap.planted("5")}, sa_id="6")[0], 1)
+            self.assertTrue(out.startswith("FAIL: SA_READ"), repr(bad[:20]))
+        for other in ("6|0x27|0x41", "5|0x28|0x41", "5|0x27|0x42"):
+            self.assertEqual(run_on({"rows": ap.planted(*SA)}, sa_id=other)[0], 1, other)
 
     def test_invalid_input(self):
         for raw in ("", "[]", '{"results": []}', '{"results": {"server": []}}', '{"results": {"server": {}}}',
@@ -115,13 +122,15 @@ class RunLabWiringTests(unittest.TestCase):
         reader_run = sh.index("python3 -m sqlhc --server localhost --user hc_reader")
         self.assertLess(seed, sh.index('as_sa "$ROOT/sql/grant-reader.sql"'))
         self.assertLess(seed, reader_run)
-        self.assertLess(reader_run, sh.index("PROXYID=$("))
-        self.assertLess(sh.index("PROXYID=$("),
-                        sh.index('python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYID"'))
-        block = sh[sh.index("PROXYID=$("):sh.index("assert-proxies.py")]
+        self.assertLess(reader_run, sh.index("PROXYSA=$("))
+        self.assertLess(sh.index("PROXYSA=$("),
+                        sh.index('python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYSA"'))
+        block = sh[sh.index("PROXYSA=$("):sh.index("assert-proxies.py")]
         self.assertIn("-U sa", block)
-        self.assertIn("name = N'LabProxyCmd'", block)
-        self.assertIn("*[!0-9]*) echo \"FAIL: could not read the LabProxyCmd proxy_id as sa\"; exit 1", block)
+        for s in ("name = N'LabProxyCmd'", "SUSER_SID(N'lab_s49_user')", "name = N'lab_s49_role'",
+                  "CONVERT(varchar(200), sid, 1)", "*NULL*|"):
+            self.assertIn(s, block)
+        self.assertIn("echo \"FAIL: could not read the LabProxyCmd proxy_id and grantee sids as sa\"; exit 1", block)
 
     def test_seed_plants_and_verifies(self):
         with open(os.path.join(ROOT, "lab", "seed-proxies.sql"), encoding="utf-8") as f:
@@ -130,9 +139,16 @@ class RunLabWiringTests(unittest.TestCase):
                   "@login_name = N'lab_s49_user'", "@msdb_role = N'lab_s49_role'",
                   "@fixed_server_role = N'sysadmin'", "@login_name = N'sa'", "ALTER LOGIN lab_s49_user DISABLE",
                   "ALTER LOGIN lab_s49_identity DISABLE", "NEWID()", "@enabled = 0",
-                  "(N'LabProxyCmd', 3), (N'LabProxyCmd', 12)", "(N'LabProxySnap', 4)"):
+                  "(N'LabProxyCmd', 3), (N'LabProxyCmd', 12)", "(N'LabProxySnap', 4)",
+                  "(N'LabProxyCmd', 1, SUSER_SID(N'sysadmin'))", "(N'LabProxyCmd', 0, SUSER_SID(N'sa'))",
+                  "(N'LabProxyOff', 0, SUSER_SID(N'lab_s49_user'))",
+                  "(N'LabProxySnap', 0, SUSER_SID(N'lab_s49_user'))",
+                  "IS_SRVROLEMEMBER(N'sysadmin', N'sa')"):
             self.assertIn(s, sql)
-        for n in range(50080, 50087):
+        # The exact-set gate compares both directions.
+        gate = sql[sql.index("DECLARE @want"):sql.index("THROW 50086")]
+        self.assertEqual(gate.count("EXCEPT"), 2)
+        for n in range(50080, 50088):
             self.assertIn(f"THROW {n}", sql)
         # Nothing runs a job, and no secret literal is planted or printed.
         for bad in ("sp_start_job", "sp_add_job", "xp_cmdshell", "SECRET = N'", "PRINT @secret", "PRINT @pw"):
