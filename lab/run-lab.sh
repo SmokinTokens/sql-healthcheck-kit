@@ -60,6 +60,8 @@ as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-startup.sql"
+# seed-workers runs RECONFIGURE, which clears the plan cache, so it runs before seed-plancache.
+as_sa "$HERE/seed-workers.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
@@ -398,3 +400,18 @@ echo "ok: backup checksum default (sa, sys.configurations): $BCDEFAULT"
 # Proof 29: the reader login ran S55 (backup checksum default) and listed exactly the rows sa's
 # read predicts: the one 'off' row on a fresh container (0 in use and configured).
 python3 "$HERE/assert-bcdefault.py" "$OUT/results.json" "$BCDEFAULT"
+
+# Read, as sa and independent of S56, every S56 option in sys.configurations as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-workers.sql configured
+# max worker threads 512 and left priority boost, lightweight pooling and the affinity masks at 0.
+# Only CR/LF are stripped: option names hold spaces.
+LEGACYOPTS=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS int) AS varchar(11)), '|', CAST(CAST(value AS int) AS varchar(11)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('priority boost', 'lightweight pooling', 'max worker threads', 'affinity mask', 'affinity I/O mask', 'affinity64 mask', 'affinity64 I/O mask') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || LEGACYOPTS=""
+case "$LEGACYOPTS" in ''|*[!A-Za-z0-9/\ \|\;-]*) echo "FAIL: could not read the S56 engine options as sa"; exit 1;; esac
+echo "ok: S56 engine options (sa, sys.configurations): $(printf '%s' "$LEGACYOPTS" | tr -cd ';' | wc -c) option(s); $(printf '%s' "$LEGACYOPTS" | tr ';' '\n' | grep '^O|max worker threads|')"
+
+# Proof 30: the reader login ran S56 (risky legacy engine settings) and listed exactly the rows
+# sa's read predicts, every column compared: the planted max worker threads row, and none of the
+# controls left at 0 (priority boost, lightweight pooling, affinity masks).
+python3 "$HERE/assert-legacyopts.py" "$OUT/results.json" "$LEGACYOPTS"
