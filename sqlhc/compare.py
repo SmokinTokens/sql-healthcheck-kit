@@ -126,6 +126,9 @@ KEY_COLS = {
     "S53": ["schema", "procedure"],
     # S54: at most one row (the instance's plan cache), so a singleton; sizes and note are details.
     "S54": [],
+    # S55: at most one row (the backup checksum default option); values and note are details,
+    # so off -> pending-on is changed, not fixed plus new.
+    "S55": [],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

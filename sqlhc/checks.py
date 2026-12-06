@@ -1806,6 +1806,53 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
                "prepared plan does not show the statement ran only once. This check reads "
                "sys.configurations and sys.dm_exec_cached_plans once; it does not read query text or plans.",
     },
+    {
+        # Backup checksum default (server option 'backup checksum default', default 0): a BACKUP
+        # that names neither CHECKSUM nor NO_CHECKSUM may skip page-checksum verification (compressed
+        # backups use CHECKSUM by default; trace flag 3023 also turns checksums on and is not read). Listed when 0 in use, or when the
+        # configured value differs from the value in use (waits for RECONFIGURE). Singleton: at
+        # most one row. Reads sys.configurations only (the reader already does); backup history
+        # (S26) shows which real backups used checksums, and an explicit NO_CHECKSUM overrides the
+        # option, so this row is a server default, not proof about any backup. Fail closed: no
+        # sys.configurations row gives an 'unknown' row, stored as a check error (not judged).
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default
+        # https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql
+        # https://learn.microsoft.com/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server
+        "id": "S55", "title": "Backup checksum default off, or waiting for RECONFIGURE",
+        "area": "Recoverability",
+        "sql": """SELECT CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
+ CASE WHEN c.in_use = 0 AND c.cfg = 0
+   THEN 'off: a backup that does not say WITH CHECKSUM may skip page-checksum verification (compressed backups use CHECKSUM by default; trace flag 3023 is not checked)'
+  WHEN c.in_use = 0 THEN 'off now; configured on, takes effect at RECONFIGURE'
+  ELSE 'on now; configured off, the default turns off at the next RECONFIGURE' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg
+ FROM sys.configurations WHERE name = 'backup checksum default') c
+WHERE c.in_use = 0 OR c.cfg <> c.in_use
+UNION ALL
+SELECT 'unknown', 'unknown', 'unknown: no backup checksum default value in sys.configurations'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'backup checksum default')""",
+        "cols": ["bc_in_use", "bc_configured", "note"],
+        # bc_in_use is '0' or '1' on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "bc_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read the backup checksum default setting in "
+                              "sys.configurations"},
+        "severity": "low",
+        "fix": "Ask the backup owner first: a job that explicitly says WITH CHECKSUM already uses "
+               "checksums. This server default affects only backups that say neither CHECKSUM nor "
+               "NO_CHECKSUM, including tools that do not expose those options, such as log shipping "
+               "or maintenance plans (Microsoft names them). Microsoft says checksums can affect "
+               "workload and backup throughput, so agree a test with the owner. If a backup finds a bad "
+               "page, it stops with error 3043 under the default STOP_ON_ERROR, so decide who reacts to "
+               "a failed backup before the change. To turn the default on, record the current value, "
+               "then in an agreed window run sp_configure 'backup checksum default', 1; RECONFIGURE; "
+               "(Microsoft: it takes effect immediately; set the recorded value back if backups cause "
+               "trouble). A backup that says NO_CHECKSUM still overrides it. To see which backups "
+               "already used checksums, read has_backup_checksums in msdb.dbo.backupset (S26 does this "
+               "for the last full backup). A backup checksum does not replace a restore test or "
+               "DBCC CHECKDB. A configured value that differs from the value in use waits for "
+               "RECONFIGURE. This check reads sys.configurations only: it does not read how backups "
+               "are taken or whether any backup used CHECKSUM.",
+    },
 ]
 
 DB_CHECKS = [
