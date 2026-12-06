@@ -725,7 +725,8 @@ linked servers or external data sources. Lab proof 31 (`lab/seed-dbmailxps.sql`,
 message is created), reads all four options as sa and checks that every column of the reader's rows
 matches; `remote access` is listed as the container has it, and the lab never turns on
 `external scripts enabled` or `polybase enabled`, so those stay off as controls and their branches
-have offline tests only. S57 has not run in the lab yet: the sample report shows it as not run.
+have offline tests only. The sample report shows the lab result: S57
+lists `Database Mail XPs` and `remote access` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

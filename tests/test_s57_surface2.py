@@ -214,7 +214,7 @@ class S57CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 31 (`lab/seed-dbmailxps.sql`, `lab/assert-surface2.py`)", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
         self.assertIn("never turns on `external scripts enabled` or `polybase enabled`", readme)
-        self.assertIn("S57 has not run in the lab yet: the sample report shows it as not run.", readme)
+        self.assertIn("The sample report shows the lab result: S57 lists `Database Mail XPs` and `remote access` only.", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 61)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -224,11 +224,12 @@ class S57CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S57", f.read())
 
-    def test_sample_marks_s57_not_run(self):
-        # The sample predates S57; the Lead's lab run replaces this placeholder.
+    def test_sample_has_real_s57_result(self):
+        # Lab run 2026-12-06: Database Mail XPs (seeded on) and remote access (container default 1) listed.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s57 = json.load(f)["results"]["server"]["S57"]
-        self.assertTrue(s57["error"].startswith("not run"))
+        self.assertNotIn("error", s57)
+        self.assertEqual([r[:3] for r in s57["rows"]], [["Database Mail XPs", "1", "1"], ["remote access", "1", "1"]])
 
     def test_compare_keys_on_option(self):
         def res(s57):
