@@ -657,8 +657,8 @@ nor `NO_CHECKSUM` does not verify page checksums, except for compressed backups,
 `CHECKSUM` by default
 ([BACKUP](https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql),
 [Enable or disable backup checksums](https://learn.microsoft.com/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server)).
-Microsoft names log shipping and maintenance-plan backups as tools that cannot pass the option,
-so the server default is the only lever there. An explicit `NO_CHECKSUM` overrides the option, and a
+Microsoft names log shipping and maintenance-plan backups as tools that do not expose the option,
+so the server default gives them a checksum default. An explicit `NO_CHECKSUM` overrides the option, and a
 job that already says `WITH CHECKSUM` does not need it: the row is a server default, not proof that
 any backup lacks a checksum (S26 reads `has_backup_checksums` for the last full backup of each
 database). If the option has no `sys.configurations` row, S55 returns an `unknown` row, stored as

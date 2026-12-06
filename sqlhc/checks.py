@@ -1837,8 +1837,9 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'backup ch
                      "error": "not judged: this login cannot read the backup checksum default setting in "
                               "sys.configurations"},
         "severity": "low",
-        "fix": "Ask the backup owner first: a backup job may already say WITH CHECKSUM, and then this "
-               "server default only matters for tools that cannot pass the option, such as log shipping "
+        "fix": "Ask the backup owner first: a job that explicitly says WITH CHECKSUM already uses "
+               "checksums. This server default affects only backups that say neither CHECKSUM nor "
+               "NO_CHECKSUM, including tools that do not expose those options, such as log shipping "
                "or maintenance plans (Microsoft names them). Microsoft says checksums can affect "
                "workload and backup throughput, so agree a test with the owner. If a backup finds a bad "
                "page, it stops with error 3043 under the default STOP_ON_ERROR, so decide who reacts to "
