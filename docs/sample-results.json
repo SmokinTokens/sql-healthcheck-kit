@@ -796,7 +796,26 @@
     ]
    },
    "S60": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "ParamForced",
+      "parameterization",
+      "FORCED",
+      "FORCED: eligible literals in ad hoc queries become parameters (Microsoft lists exceptions), so queries that differ only in values can share one plan that may suit some values badly; may be deliberate"
+     ],
+     [
+      "RcsiOn",
+      "read committed snapshot",
+      "ON",
+      "ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block each other less, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
+     ],
+     [
+      "SnapAllow",
+      "allow snapshot isolation",
+      "ON",
+      "ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate"
+     ]
+    ]
    }
   },
   "db": {
