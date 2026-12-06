@@ -653,8 +653,8 @@ server option in `sys.configurations` (which the reader already reads; no new gr
 returns at most one row: when the option is `0` in use (the default), or when the configured
 value differs from the value in use (a `note` says whether the change turns the default on or
 off at the next `RECONFIGURE`). With the option off, a `BACKUP` that says neither `CHECKSUM`
-nor `NO_CHECKSUM` does not verify page checksums, except for compressed backups, which use
-`CHECKSUM` by default
+nor `NO_CHECKSUM` may skip page-checksum verification: compressed backups use `CHECKSUM` by
+default, and trace flag 3023, which S55 does not read, also turns backup checksums on
 ([BACKUP](https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql),
 [Enable or disable backup checksums](https://learn.microsoft.com/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server)).
 Microsoft names log shipping and maintenance-plan backups as tools that do not expose the option,

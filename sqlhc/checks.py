@@ -1808,8 +1808,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
     },
     {
         # Backup checksum default (server option 'backup checksum default', default 0): a BACKUP
-        # that names neither CHECKSUM nor NO_CHECKSUM skips page-checksum verification (except
-        # compressed backups, which use CHECKSUM by default). Listed when 0 in use, or when the
+        # that names neither CHECKSUM nor NO_CHECKSUM may skip page-checksum verification (compressed
+        # backups use CHECKSUM by default; trace flag 3023 also turns checksums on and is not read). Listed when 0 in use, or when the
         # configured value differs from the value in use (waits for RECONFIGURE). Singleton: at
         # most one row. Reads sys.configurations only (the reader already does); backup history
         # (S26) shows which real backups used checksums, and an explicit NO_CHECKSUM overrides the
@@ -1822,7 +1822,7 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
         "area": "Recoverability",
         "sql": """SELECT CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)),
  CASE WHEN c.in_use = 0 AND c.cfg = 0
-   THEN 'off: a backup that does not say WITH CHECKSUM skips page-checksum verification (compressed backups use CHECKSUM by default)'
+   THEN 'off: a backup that does not say WITH CHECKSUM may skip page-checksum verification (compressed backups use CHECKSUM by default; trace flag 3023 is not checked)'
   WHEN c.in_use = 0 THEN 'off now; configured on, takes effect at RECONFIGURE'
   ELSE 'on now; configured off, the default turns off at the next RECONFIGURE' END
 FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg

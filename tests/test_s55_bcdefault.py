@@ -22,8 +22,8 @@ from sqlhc.summary import AREA_RANK, IMPACT  # noqa: E402
 
 S55 = next(c for c in SERVER_CHECKS if c["id"] == "S55")
 OPT = "backup checksum default"
-NOTE_OFF = ("off: a backup that does not say WITH CHECKSUM skips page-checksum verification "
-            "(compressed backups use CHECKSUM by default)")
+NOTE_OFF = ("off: a backup that does not say WITH CHECKSUM may skip page-checksum verification "
+            "(compressed backups use CHECKSUM by default; trace flag 3023 is not checked)")
 NOTE_OFF_PENDING_ON = "off now; configured on, takes effect at RECONFIGURE"
 NOTE_ON_PENDING_OFF = "on now; configured off, the default turns off at the next RECONFIGURE"
 NOTE_NO_OPT = "unknown: no backup checksum default value in sys.configurations"
@@ -144,6 +144,10 @@ class S55CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 29 (`lab/assert-bcdefault.py`)", readme)
         self.assertIn("configure-windows/backup-checksum-default", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
+        self.assertIn("may skip page-checksum verification: compressed backups use `CHECKSUM` by default, "
+                      "and trace flag 3023, which S55 does not read, also turns backup checksums on", readme)
+        self.assertNotIn("does not verify page checksums", readme)
+        self.assertNotIn("the only lever", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 59)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
