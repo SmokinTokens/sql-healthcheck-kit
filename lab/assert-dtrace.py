@@ -13,6 +13,7 @@ Usage: python3 lab/assert-dtrace.py OUT_DIR/results.json SA_READ
 Exit 0 = proof holds; 1 = invalid input, S51 errored, or the planted setting was misjudged.
 """
 import json
+import math
 import sys
 
 WIDTH = 3
@@ -24,6 +25,14 @@ NOTE_ON_PENDING_OFF = "on now; configured off, the default trace stops at the ne
 
 def _reject_constant(name):
     raise ValueError(name)
+
+
+def _finite_float(s):
+    # parse_constant sees only NaN/Infinity literals; 1e999 overflows to inf via parse_float.
+    v = float(s)
+    if not math.isfinite(v):
+        raise ValueError(s)
+    return v
 
 
 def _bit(s):
@@ -64,7 +73,7 @@ def main(path, sa_text):
         return 1
     try:
         with open(path, encoding="utf-8") as f:
-            data = json.load(f, parse_constant=_reject_constant)
+            data = json.load(f, parse_constant=_reject_constant, parse_float=_finite_float)
     except (OSError, ValueError, RecursionError):
         print("FAIL: cannot read results JSON")
         return 1
