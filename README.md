@@ -714,7 +714,9 @@ conditional. The check is low, and a `concern` column ranks each row: medium for
 `external scripts enabled` (callers with permission can run R, Python or other language scripts from
 T-SQL when Machine Learning Services or Language Extensions is installed), low for the others. Most
 servers list `remote access`, because it is on by default; Microsoft says it is deprecated and will be
-removed in a future version, and log shipping status reports still need it. If `Database Mail XPs` or
+removed in a future version; it also affects linked servers (`sp_addlinkedserver`), so the Fix keeps it
+on while linked servers, log shipping status reports or the LSAlert job use it, and treats turning it
+off as an owner-reviewed, tested change that needs a restart. If `Database Mail XPs` or
 `remote access` has no `sys.configurations` row, S57 returns an `unknown` row, stored as a check error
 (not judged), never a pass; `external scripts enabled` (SQL Server 2016+) and `polybase enabled`
 (SQL Server 2019+) are optional. S57 does not read who calls these features, the mail configuration,
