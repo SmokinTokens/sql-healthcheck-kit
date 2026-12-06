@@ -2140,6 +2140,93 @@ ORDER BY 1, 2""",
                "sys.master_files only: it does not read which transactions use delayed durability, the recovery "
                "interval option, or actual recovery times.",
     },
+    {
+        # S60: forced parameterization and row versioning (snapshot isolation, read committed
+        # snapshot) in user databases. Read-only; sys.databases (and sys.master_files for the
+        # hidden-database sentinel), which the reader already reads, so no new grant.
+        #   is_parameterization_forced 1: PARAMETERIZATION FORCED (default SIMPLE).
+        #   snapshot_isolation_state 1 ON, 2 PENDING_OFF (IN_TRANSITION_TO_OFF), 3 PENDING_ON
+        #     (IN_TRANSITION_TO_ON); 0 OFF is the default and not listed.
+        #   is_read_committed_snapshot_on 1: READ_COMMITTED_SNAPSHOT ON (default OFF).
+        # Row versions live in the tempdb version store, or in the database's own persistent
+        # version store when accelerated database recovery (ADR) is on. All three settings are
+        # often deliberate, so every row is low and the wording is conditional. Only ONLINE user
+        # databases are judged (S41 lists the rest). Fail closed: an ONLINE user database with a
+        # NULL or undocumented value, or databases with files in sys.master_files but no visible
+        # sys.databases row, give an 'unknown' row (stored as a check error).
+        # https://learn.microsoft.com/sql/relational-databases/query-processing-architecture-guide#forced-parameterization
+        # https://learn.microsoft.com/sql/relational-databases/sql-server-transaction-locking-and-row-versioning-guide
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-database-transact-sql-set-options
+        # https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-databases-transact-sql
+        "id": "S60", "title": "Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases",
+        "area": "Performance",
+        "sql": """SELECT d.name, 'parameterization', 'FORCED',
+ 'FORCED: literals in ad hoc queries are replaced by parameters, so queries that differ only in values can share one plan that may suit some values badly; may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_parameterization_forced = 1
+UNION ALL
+SELECT d.name, 'allow snapshot isolation',
+ CASE d.snapshot_isolation_state WHEN 1 THEN 'ON' WHEN 2 THEN 'PENDING_OFF' ELSE 'PENDING_ON' END,
+ CASE d.snapshot_isolation_state
+  WHEN 1 THEN 'ON: transactions may use SNAPSHOT isolation, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate'
+  WHEN 2 THEN 'PENDING_OFF: being turned off; it waits for the transactions that were active when it was set to finish'
+  ELSE 'PENDING_ON: being turned on; row versions start once the transactions that were changing data when it was set have finished' END
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.snapshot_isolation_state IN (1, 2, 3)
+UNION ALL
+SELECT d.name, 'read committed snapshot', 'ON',
+ 'ON: READ COMMITTED reads use row versions instead of shared locks, so readers and writers block each other less, and changes keep row versions in the version store (tempdb, or this database when ADR is on); may be deliberate'
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND d.is_read_committed_snapshot_on = 1
+UNION ALL
+SELECT '(not readable)', '(sys.databases)', 'unknown',
+ CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented parameterization, snapshot isolation or read committed snapshot value (for example closed by AUTO_CLOSE)')
+FROM sys.databases d
+WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
+ AND (d.is_parameterization_forced IS NULL OR d.is_parameterization_forced NOT IN (0, 1)
+  OR d.snapshot_isolation_state IS NULL OR d.snapshot_isolation_state NOT IN (0, 1, 2, 3)
+  OR d.is_read_committed_snapshot_on IS NULL OR d.is_read_committed_snapshot_on NOT IN (0, 1))
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT '(not visible to this login)', '(sys.databases)', 'unknown',
+ CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; settings unknown')
+FROM (SELECT DISTINCT mf.database_id FROM sys.master_files mf
+ WHERE NOT EXISTS (SELECT 1 FROM sys.databases d2 WHERE d2.database_id = mf.database_id)) h
+HAVING COUNT(*) > 0
+ORDER BY 1, 2""",
+        "cols": ["database", "setting", "value", "note"],
+        # value is FORCED, ON, PENDING_ON or PENDING_OFF on every real row, so 'unknown' there
+        # can only be a sentinel.
+        "unjudged": {"col": "value", "value": "unknown",
+                     "error": "not judged: this login cannot read the parameterization, snapshot isolation or "
+                              "read committed snapshot setting of every ONLINE user database in sys.databases, "
+                              "or cannot see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "severity": "low",
+        "fix": "Change nothing until each listed database's owner says whether the setting is intended: all three "
+               "are often deliberate, and this check only makes them visible. Never turn a listed setting off as "
+               "routine cleanup. For PARAMETERIZATION FORCED, Microsoft says it can cut compilations for "
+               "workloads with many similar ad hoc queries, but because literals become parameters the optimizer "
+               "can choose plans that suit some values badly and is less likely to use indexed views or indexes on "
+               "computed columns. If the owner suspects bad plans, compare plans and timings for the affected "
+               "queries first; a TEMPLATE plan guide with the PARAMETERIZATION SIMPLE hint can change one query "
+               "form without changing the database. Changing the database option affects every ad hoc query in it, "
+               "and Microsoft says setting it flushes that database's cached plans, so record the current value, "
+               "test with the owner, and change it only in an agreed window. For ALLOW_SNAPSHOT_ISOLATION and READ_COMMITTED_SNAPSHOT, "
+               "Microsoft says changes keep row versions in the version store: in tempdb, or in the database itself "
+               "when accelerated database recovery (ADR) is on. Watch that space: size tempdb (or the database) for "
+               "it, and look for long-running transactions, which keep old versions from being cleaned up. Turning "
+               "ALLOW_SNAPSHOT_ISOLATION off makes transactions that ask for SNAPSHOT isolation fail. Turning "
+               "READ_COMMITTED_SNAPSHOT off makes READ COMMITTED reads take shared locks again, so readers and "
+               "writers can block each other, and code written for versioned reads may behave differently; Microsoft "
+               "also says the ALTER DATABASE that changes it must be the only connection in the database. So treat "
+               "either change as a tested application change with the owner, never a quick fix. A PENDING row is "
+               "a change still in progress: check it again later before acting. Databases that are not ONLINE are "
+               "not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does "
+               "not read which sessions use these isolation levels, plan quality, or version store size.",
+    },
 ]
 
 DB_CHECKS = [

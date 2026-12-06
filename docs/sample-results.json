@@ -794,6 +794,9 @@
       "legacy automatic checkpoints (paced by the server recovery interval option); indirect checkpoints with 60 seconds are the default for databases created on SQL Server 2016 and later"
      ]
     ]
+   },
+   "S60": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
