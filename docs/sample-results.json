@@ -676,6 +676,9 @@
       "contained users with passwords can connect to this database without a server login"
      ]
     ]
+   },
+   "S51": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

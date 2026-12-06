@@ -742,7 +742,9 @@ class EndToEndTests(unittest.TestCase):
         for i, c in enumerate(conn.calls):
             # sqlcmd sends CRLF line ends plus a trailing newline before GO; the export normalises both.
             sent = c["sql"].replace("\n", "\r\n") + "\r\n"
-            xe.append(xe_line(f"2026-01-01T00:00:{i:02d}.000", c["db"], 100 + i, i, sent, token=conn.host_token))
+            # Roll seconds into minutes: with 60+ calls a bare {i:02d} second makes '00:00:60' (malformed).
+            xe.append(xe_line(f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}.000", c["db"], 100 + i, i, sent,
+                              token=conn.host_token))
             tdb.append({"check": c["check"], "db": c["db"], "tempdb_kb": 0})
         with tempfile.TemporaryDirectory() as d:
             cp, xp, tp = (os.path.join(d, n) for n in ("calls-1.json", "xe.txt", "t.json"))

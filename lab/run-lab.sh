@@ -57,6 +57,7 @@ as_sa "$HERE/seed-growth.sql"
 as_sa "$HERE/seed-proxies.sql"
 
 as_sa "$HERE/seed-contained.sql"
+as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -315,3 +316,15 @@ echo "ok: contained database authentication and containment (sa, sys.configurati
 # items sa's read predicts: the server option (on) and ContainPartial (PARTIAL), not the
 # ContainNone control.
 python3 "$HERE/assert-contained.py" "$OUT/results.json" "$CONTAINED"
+
+# Read, as sa and independent of S51, the default trace option as 'DT|<value_in_use>|<value>;'.
+# seed-dtrace.sql turned it off (0 in use and configured).
+DTRACE=$(echo "SET NOCOUNT ON; SELECT CONCAT('DT|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) FROM sys.configurations WHERE name = 'default trace enabled'), 'NULL|NULL'), ';');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || DTRACE=""
+case "$DTRACE" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read default trace enabled as sa"; exit 1;; esac
+echo "ok: default trace enabled (sa, sys.configurations): $DTRACE"
+
+# Proof 25: the reader login ran S51 (default trace turned off) and listed exactly the one row
+# sa's read predicts: default trace enabled 0 in use and configured.
+python3 "$HERE/assert-dtrace.py" "$OUT/results.json" "$DTRACE"

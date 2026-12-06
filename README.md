@@ -76,6 +76,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | D10 | Log space held: `log_reuse_wait_desc` is not `NOTHING` or `CHECKPOINT` | medium |
 | S46 | Server audit runtime and unfiltered failed-login specification gaps (metadata only) | low |
 | S50 | `contained database authentication` on (or configured on), and each database whose containment is not `NONE` | low |
+| S51 | `default trace enabled` off in use, or configured differently and waiting for `RECONFIGURE` | low |
 | S06 | Percent-based file growth | low |
 | S48 | Fixed autogrowth under 64 MB on a data or log file of 1 GB or more (not tempdb) | low |
 | S10 | `sa` login enabled | low |
@@ -535,6 +536,27 @@ exactly what the rule predicts, every column compared. The pending-`RECONFIGURE`
 not-judged branches have offline tests only. The sample report shows the lab result: S50 lists the `(server option)` row (on) and
 `ContainPartial` (`PARTIAL`); the `ContainNone` control is not listed.
 
+S51 (low) reads the
+[`default trace enabled`](https://learn.microsoft.com/sql/database-engine/configure-windows/default-trace-enabled-server-configuration-option)
+server option in `sys.configurations` (which the reader already reads; no new grant). It
+returns at most one row: when the option is `0` in use, or when the configured value differs
+from the value in use (a `note` says whether the change turns the trace on or stops it at the
+next `RECONFIGURE`). The default is `1`. The default trace is SQL Server's built-in log of
+configuration changes, object creates and drops, file growth and similar events, which many
+DBA tools and incident reviews read. If the option has no `sys.configurations` row, S51
+returns an `unknown` row and is stored as a check error (not judged), never a pass. Microsoft
+marks the default trace as deprecated and recommends Extended Events, so the Fix first asks
+the owner why it is off and accepts an Extended Events replacement as a valid reason; to turn
+it back on, it records the current values, uses `sp_configure` (an advanced option) and
+`RECONFIGURE` in an agreed window (no restart needed) and sets `show advanced options` back.
+S51 reads settings only: it does not read `sys.traces` (that needs `ALTER TRACE`), so it
+does not prove the trace is running, and it does not read the trace files. Lab proof 25
+(`lab/seed-dtrace.sql`, `lab/assert-dtrace.py`) turns the option off in the throwaway
+container; the assert reads the option as sa and checks that the reader's S51 row is exactly
+what the rule predicts, every column compared. The pending-`RECONFIGURE` and not-judged
+branches have offline tests only. S51 has offline tests only so far; the sample report shows
+it as not run until the lab sample is regenerated.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -879,7 +901,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 54 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 55 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
