@@ -65,6 +65,7 @@ IMPACT = {
     "S46": "Audit metadata shows no started audit, no unfiltered failed-login capture specification, or an enabled audit not STARTED; this is not proof of event delivery or compliance.",
     "S47": "SQL Server Agent is not reported Running or is not set to start automatically, so scheduled jobs such as backups and alerts may not run now or after a restart.",
     "S48": "These large files have small fixed autogrowth steps, which can cause repeated growth pauses and, for logs, additional virtual log files if substantial extra space is needed.",
+    "S49": "A principal that is not sysadmin may run operating-system job steps through these enabled Agent proxies, as the proxy credential's identity, if Agent and these subsystems run on this server.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
