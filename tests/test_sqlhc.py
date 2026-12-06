@@ -203,7 +203,7 @@ class ReportTests(unittest.TestCase):
     def test_every_check_has_one_impact_line(self):
         ids = {c["id"] for c in SERVER_CHECKS + DB_CHECKS}
         self.assertEqual(set(IMPACT), ids)
-        self.assertEqual(len(IMPACT), 52)
+        self.assertEqual(len(IMPACT), 53)
         for cid, text in IMPACT.items():
             self.assertTrue(text.endswith("."), cid)
             self.assertNotIn("\n", text, cid)
@@ -1119,9 +1119,10 @@ class GrantReaderScriptTests(unittest.TestCase):
                   "GRANT CONNECT ANY DATABASE TO hc_reader", "GRANT SELECT ON dbo.backupset TO hc_reader"):
             self.assertIn(g, self.code)
         # 4 base grants + 4 column-level msdb Agent job grants (see AgentJobTests)
-        # + 3 column-level Agent alert grants (S32, tests/test_s32_alerts.py).
-        self.assertEqual(self.code.count("GRANT "), 11)
-        self.assertEqual(self.code.count("GRANT SELECT ("), 7)
+        # + 3 column-level Agent alert grants (S32, tests/test_s32_alerts.py)
+        # + 3 column-level Agent proxy grants (S49, tests/test_s49_proxies.py).
+        self.assertEqual(self.code.count("GRANT "), 14)
+        self.assertEqual(self.code.count("GRANT SELECT ("), 10)
 
     def test_no_sp_executesql_for_bin2_servers(self):
         # SQL Server 2022 (Linux, CU28) with server collation Latin1_General_100_BIN2

@@ -54,6 +54,7 @@ as_sa "$HERE/seed-dbstate.sql"
 as_sa "$HERE/seed-public.sql"
 as_sa "$HERE/seed-linked.sql"
 as_sa "$HERE/seed-growth.sql"
+as_sa "$HERE/seed-proxies.sql"
 as_sa "$HERE/seed-triggers.sql"
 as_sa "$ROOT/sql/grant-reader.sql"
 as_sa "$HERE/workload.sql"
@@ -282,3 +283,19 @@ echo "ok: data/log files outside tempdb (sa, sys.master_files): $(printf '%s' "$
 # the files sa's read predicts: GrowthSmall's 1 MB data, 63 MB data and 1 MB log files, and none
 # of its 64 MB, 10%, 1023 MB, at-max data, at-max log or growth-0 controls.
 python3 "$HERE/assert-growth.py" "$OUT/results.json" "$GROWTH"
+
+# Read, as sa and independent of S49, 'proxy_id|user_sid|role_sid': the planted LabProxyCmd
+# proxy_id, SUSER_SID('lab_s49_user') and lab_s49_role's msdb sid (CONVERT style 1, '0x...').
+PROXYSA=$(echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(proxy_id AS varchar(11)) FROM msdb.dbo.sysproxies WHERE name = N'LabProxyCmd'), 'NULL') + '|' + COALESCE(CONVERT(varchar(200), SUSER_SID(N'lab_s49_user'), 1), 'NULL') + '|' + COALESCE((SELECT CONVERT(varchar(200), sid, 1) FROM msdb.sys.database_principals WHERE name = N'lab_s49_role' AND type = 'R'), 'NULL');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || PROXYSA=""
+case "$PROXYSA" in ''|*NULL*|*[!0-9A-Fx\|]*) echo "FAIL: could not read the LabProxyCmd proxy_id and grantee sids as sa"; exit 1;; esac
+echo "ok: LabProxyCmd proxy_id|lab_s49_user sid|lab_s49_role sid (sa) = $PROXYSA"
+
+# Proof 23: the reader login ran S49 (Agent proxies for OS subsystems granted to non-sysadmins)
+# with only its column-level msdb grants: exactly LabProxyCmd's grants to lab_s49_user (login)
+# and lab_s49_role (msdb role) are listed, with the Linux note; its sysadmin role grant,
+# LabProxyNoGrant, the disabled LabProxyOff and the Snapshot-only LabProxySnap are not.
+# (No sa grant: SQL Server refuses to grant a proxy to a sysadmin member.)
+# seed-proxies.sql already proved as sa that no other proxy, subsystem or grantee row exists.
+python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYSA"

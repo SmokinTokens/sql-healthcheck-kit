@@ -31,8 +31,10 @@ GRANT VIEW ANY DEFINITION TO hc_reader;     -- catalog metadata (indexes, constr
 GRANT CONNECT ANY DATABASE TO hc_reader;    -- connect to each database for its catalog views
 -- EXEC (...) not sp_executesql: on a Latin1_General_100_BIN2 server, SQL Server 2022 on
 -- Linux fails every sp_executesql call with Msg 17750 (seen in lab, CU28).
--- msdb: backup history, plus SQL Agent job names, history outcome and schedules (S24, S25).
--- Column-level SELECT only: never sysjobhistory.message (step output) or sysjobs.owner_sid.
+-- msdb: backup history, plus SQL Agent job names, history outcome and schedules (S24, S25),
+-- alerts (S32) and proxy grants (S49: proxy name, credential id, subsystems, grantee sid).
+-- Column-level SELECT only: never sysjobhistory.message (step output), sysjobs.owner_sid or
+-- sysproxies.description/user_sid. No credential secret is readable from any catalog view.
 -- Not SQLAgentReaderRole: its members are also SQLAgentUserRole and can create and run jobs.
 EXEC (N'USE msdb; CREATE USER hc_reader FOR LOGIN hc_reader; GRANT SELECT ON dbo.backupset TO hc_reader;
 GRANT SELECT (job_id, name, enabled) ON dbo.sysjobs TO hc_reader;
@@ -41,5 +43,8 @@ GRANT SELECT (job_id, schedule_id) ON dbo.sysjobschedules TO hc_reader;
 GRANT SELECT (schedule_id, enabled) ON dbo.sysschedules TO hc_reader;
 GRANT SELECT (id, message_id, severity, enabled, database_name, event_description_keyword) ON dbo.sysalerts TO hc_reader;
 GRANT SELECT (alert_id, operator_id, notification_method) ON dbo.sysnotifications TO hc_reader;
-GRANT SELECT (id, enabled) ON dbo.sysoperators TO hc_reader;');
+GRANT SELECT (id, enabled) ON dbo.sysoperators TO hc_reader;
+GRANT SELECT (proxy_id, name, credential_id, enabled) ON dbo.sysproxies TO hc_reader;
+GRANT SELECT (proxy_id, subsystem_id) ON dbo.sysproxysubsystem TO hc_reader;
+GRANT SELECT (proxy_id, sid, flags) ON dbo.sysproxylogin TO hc_reader;');
 GO
