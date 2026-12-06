@@ -848,6 +848,9 @@
       "ON: an AFTER trigger can fire itself again through its own changes while the server nested triggers option allows nesting (up to 32 levels); the default is OFF; may be deliberate"
      ]
     ]
+   },
+   "S64": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
