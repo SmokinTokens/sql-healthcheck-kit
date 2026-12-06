@@ -197,7 +197,7 @@ class S59CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 33 (`lab/seed-durability.sql`, `lab/assert-durability.py`)", readme)
         self.assertIn("logs/control-transaction-durability", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("S59 has not run in the lab yet: the sample report shows it as not run.", readme)
+        self.assertIn("The sample report shows the lab result: S59 lists `DurAllowed`, `DurForced` and `LegacyCkpt` only.", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 63)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -207,10 +207,14 @@ class S59CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S59", f.read())
 
-    def test_sample_marks_s59_not_run(self):
+    def test_sample_has_real_s59_result(self):
+        # Lab run 2026-12-06: the three seeded databases listed; DurControl and system databases not.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s59 = json.load(f)["results"]["server"]["S59"]
-        self.assertEqual(s59, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s59)
+        self.assertEqual([r[:3] for r in s59["rows"]], [["DurAllowed", "delayed durability", "ALLOWED"],
+                                                        ["DurForced", "delayed durability", "FORCED"],
+                                                        ["LegacyCkpt", "target recovery time", "0"]])
 
     def test_compare_keys_on_database_and_setting(self):
         def res(s59):
