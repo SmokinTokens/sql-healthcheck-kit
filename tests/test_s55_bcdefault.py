@@ -111,7 +111,8 @@ class S55CheckTests(unittest.TestCase):
     def test_fix_is_conservative_and_ordered(self):
         fix = re.sub(r"\s+", " ", S55["fix"])
         order = ["Ask the backup owner first",
-                 "a backup job may already say WITH CHECKSUM",
+                 "a job that explicitly says WITH CHECKSUM already uses checksums",
+                 "affects only backups that say neither CHECKSUM nor NO_CHECKSUM",
                  "log shipping or maintenance plans",
                  "can affect workload and backup throughput",
                  "error 3043", "STOP_ON_ERROR",
@@ -127,7 +128,8 @@ class S55CheckTests(unittest.TestCase):
         pos = [fix.find(p) for p in order]
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
-        for bad in ("CONTINUE_AFTER_ERROR", "WITH OVERRIDE", "restart the service", "NO_CHECKSUM,"):
+        for bad in ("CONTINUE_AFTER_ERROR", "WITH OVERRIDE", "restart the service", "only lever",
+                    "only matters for tools"):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
