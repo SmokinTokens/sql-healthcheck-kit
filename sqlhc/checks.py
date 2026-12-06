@@ -1993,7 +1993,8 @@ ORDER BY 1""",
     },
     {
         # Server default fill factor: the 'fill factor (%)' option sets how full SQL Server fills
-        # each leaf page when an index is created or rebuilt without its own FILLFACTOR. The
+        # each leaf page when an index is created without its own FILLFACTOR (a rebuild without
+        # FILLFACTOR keeps the index's stored sys.indexes.fill_factor). The
         # default 0 and 100 are the same in all respects (full pages; Microsoft Learn). At most one
         # row: when the value in use or the configured value is not 0 or 100 (a 0 <-> 100 swap
         # changes nothing, so it is not listed). The option is static (is_dynamic = 0): Microsoft
@@ -2014,7 +2015,7 @@ ORDER BY 1""",
    THEN 'full pages (0 or 100) in use; the configured lower default is not in use yet'
   WHEN c.cfg IN (0, 100)
    THEN 'below 100 in use; configured back to full pages (0 or 100), not in use yet'
-  ELSE 'below 100 in use: an index created or rebuilt without its own FILLFACTOR leaves free space on each leaf page, so it can need more pages, reads and memory' END
+  ELSE 'below 100 in use: a new index created without its own FILLFACTOR leaves free space on each leaf page, so it can need more pages, reads and memory' END
 FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg,
   CAST(is_dynamic AS int) AS dyn
  FROM sys.configurations WHERE name = 'fill factor (%)') c
@@ -2033,15 +2034,17 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill fact
                "FILLFACTOR (CREATE INDEX or ALTER INDEX ... REBUILD WITH (FILLFACTOR = n)) is the usual "
                "tool, because it leaves free space only where an index needs it. Microsoft calls this an "
                "advanced option to be changed only by an experienced database professional. The server "
-               "default applies only when an index is created or rebuilt without its own FILLFACTOR; "
-               "changing it does not rewrite existing pages. Before a change, read "
+               "default applies when an index is created without its own FILLFACTOR; a rebuild that "
+               "does not name FILLFACTOR keeps the index's stored fill factor, so changing the default "
+               "neither rewrites existing pages nor changes existing indexes. Before a change, read "
                "sys.indexes.fill_factor in each database and give an explicit FILLFACTOR to the indexes "
                "that need free space. To change it, record the current value and value in use first so "
                "it can be set back, then in an agreed window run sp_configure 'fill factor', 100; "
                "RECONFIGURE; (advanced option; 0 and 100 are the same). Microsoft says the server must "
                "be restarted before the new value takes effect, so plan the restart with the owner. "
-               "Rebuilding indexes to reclaim free space is separate, owner-approved maintenance: it "
-               "uses log and disk space and can block. The pending column says whether a configured "
+               "Changing an existing index's fill factor needs an explicit ALTER INDEX ... REBUILD WITH "
+               "(FILLFACTOR = n): that is separate, owner-approved maintenance that uses log and disk "
+               "space and can block. The pending column says whether a configured "
                "value waits for a restart. This check reads sys.configurations only: it does not read "
                "per-index fill factors, page splits or page density.",
     },

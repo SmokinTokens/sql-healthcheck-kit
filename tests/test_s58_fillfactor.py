@@ -26,8 +26,8 @@ RESTART = "configured value waits for a service restart (static option)"
 RECONF = "configured value waits for RECONFIGURE"
 NOTE_FULL = "full pages (0 or 100) in use; the configured lower default is not in use yet"
 NOTE_BACK = "below 100 in use; configured back to full pages (0 or 100), not in use yet"
-NOTE_LOW = ("below 100 in use: an index created or rebuilt without its own FILLFACTOR leaves free "
-            "space on each leaf page, so it can need more pages, reads and memory")
+NOTE_LOW = ("below 100 in use: a new index created without its own FILLFACTOR leaves free space on "
+            "each leaf page, so it can need more pages, reads and memory")
 NOTE_NO_OPT = "unknown: no fill factor (%) value in sys.configurations"
 UNKNOWN = ["unknown", "unknown", "0", "unknown", NOTE_NO_OPT]
 
@@ -134,7 +134,9 @@ class S58CheckTests(unittest.TestCase):
                  "Per-index FILLFACTOR",
                  "is the usual tool",
                  "experienced database professional",
-                 "does not rewrite existing pages",
+                 "created without its own FILLFACTOR",
+                 "keeps the index's stored fill factor",
+                 "neither rewrites existing pages nor changes existing indexes",
                  "sys.indexes.fill_factor",
                  "record the current value",
                  "in an agreed window",
@@ -142,11 +144,16 @@ class S58CheckTests(unittest.TestCase):
                  "0 and 100 are the same",
                  "server must be restarted",
                  "plan the restart with the owner",
+                 "explicit ALTER INDEX ... REBUILD WITH (FILLFACTOR = n)",
                  "separate, owner-approved maintenance",
                  "This check reads sys.configurations only"]
         pos = [fix.find(p) for p in order]
         self.assertNotIn(-1, pos, list(zip(order, pos)))
         self.assertEqual(pos, sorted(pos))
+        # A rebuild without FILLFACTOR keeps the stored value (ALTER INDEX), so no text may say
+        # the server default applies to rebuilds.
+        for text in (fix, S58["sql"], IMPACT["S58"]):
+            self.assertNotRegex(text, r"(?i)created or rebuilt|rebuilt without")
         for bad in ("WITH OVERRIDE", "REBUILD ALL", "restart the service now", "DROP"):
             self.assertNotIn(bad, fix)
 
@@ -164,6 +171,9 @@ class S58CheckTests(unittest.TestCase):
         self.assertIn("configure-the-fill-factor-server-configuration-option", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
         self.assertIn("S58 has not run in the lab yet: the sample report shows it as not run.", readme)
+        self.assertIn("A rebuild that does not name `FILLFACTOR` keeps the index's stored fill factor", readme)
+        self.assertIn("statements/alter-index-transact-sql", readme)
+        self.assertNotIn("created or rebuilt without its own `FILLFACTOR`", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 62)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)

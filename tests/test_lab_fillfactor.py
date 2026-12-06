@@ -129,13 +129,18 @@ class SeedTests(unittest.TestCase):
 
     def test_plants_ninety_and_gates(self):
         self.assertIn("LAB ONLY. Never run this on a real server.", self.sql)
-        self.assertIn("EXEC sp_configure 'show advanced options', 1;", self.sql)
         self.assertIn("EXEC sp_configure 'fill factor', 90;", self.sql)
-        self.assertEqual(self.sql.count("RECONFIGURE;"), 2)
+        # The seed changes no other option: exactly one sp_configure call and one RECONFIGURE.
+        self.assertEqual(self.sql.count("EXEC sp_configure"), 1)
+        self.assertNotIn("EXEC sp_configure 'show advanced options'", self.sql)
+        self.assertEqual(self.sql.count("RECONFIGURE;"), 1)
         self.assertNotIn("WITH OVERRIDE", self.sql)
         self.assertNotIn("SHUTDOWN", self.sql.upper())
-        for code in ("50150", "50151", "50152"):
+        for code in ("50150", "50151", "50152", "50153"):
             self.assertIn(f"THROW {code}", self.sql)
+        # It needs show advanced options already on in use, checked before the change.
+        self.assertLess(self.sql.index("THROW 50153"), self.sql.index("'fill factor', 90"))
+        self.assertIn("name = 'show advanced options' AND CAST(value_in_use AS int) = 1", self.sql)
         # The gate before seeding refuses a non-default start; the gates after check 90 configured,
         # 0 in use and the option static (no restart happened).
         self.assertLess(self.sql.index("THROW 50150"), self.sql.index("'fill factor', 90"))
@@ -157,6 +162,10 @@ class RunLabWiringTests(unittest.TestCase):
         self.assertLess(seed, sh.index('as_sa "$HERE/seed-triggers.sql"'))
         self.assertLess(seed, sh.index('as_sa "$ROOT/sql/grant-reader.sql"'))
         self.assertEqual(sh.count('seed-fillfactor.sql"'), 1)
+        # An earlier seed turns show advanced options on (seed-fillfactor only checks it).
+        with open(os.path.join(ROOT, "lab", "seed-workers.sql"), encoding="utf-8") as f:
+            self.assertIn("EXEC sp_configure 'show advanced options', 1;", f.read())
+        self.assertLess(sh.index('as_sa "$HERE/seed-workers.sql"'), seed)
 
     def test_read_and_assert_wired(self):
         sh = self.sh
