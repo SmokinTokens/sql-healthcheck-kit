@@ -69,7 +69,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S42 | Server permissions granted to the `public` server role beyond Microsoft's defaults (`VIEW ANY DATABASE`, `CONNECT` on the default TSQL endpoints) | medium |
 | S43 | Linked servers with a catch-all login mapping to one fixed remote login (logins without their own mapping share it) | medium |
 | S44 | Enabled server logon triggers (run at every login; a fault can block logins, sysadmin too) | medium |
-| S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting granted to a principal other than sysadmin (credential name and identity only, never the secret) | medium |
+| S49 | Enabled SQL Agent proxies for CmdExec, PowerShell or ActiveScripting with a recorded grant outside the `sysadmin` role and its direct members (credential name and identity only, never the secret) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -475,25 +475,31 @@ plus [`sys.credentials`](https://learn.microsoft.com/sql/relational-databases/sy
 and lists each enabled proxy that may run Operating System (CmdExec), PowerShell or
 ActiveScripting job steps (subsystem ids 3, 12 and 2 in
 [`sp_grant_proxy_to_subsystem`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-grant-proxy-to-subsystem-transact-sql)),
-one row per grantee that is not sysadmin: a login that is not a direct member of `sysadmin`,
-a fixed server role other than `sysadmin`, or any `msdb` role (`public` included). Such a
-principal may run operating-system commands in a job step as the credential's identity
-([Create a SQL Server Agent proxy](https://learn.microsoft.com/ssms/agent/create-a-sql-server-agent-proxy)).
-Each row shows the credential name and identity only: no secret is readable from any
-catalog view. The proxy tables are readable only by sysadmin, so `sql/grant-reader.sql`
-grants column-level `SELECT` on exactly the columns S49 reads (never `description` or
-`user_sid`); without those grants S49 errors and is listed as not run, never clean. Without
-`VIEW ANY DEFINITION` logins and credentials are hidden, so S49 is stored as not judged.
-A Windows login that is sysadmin only through a Windows group is still listed. A grantee
-whose principal no longer exists is shown by SID. On Linux these Agent subsystems are not
-supported, so every row says so. S49 does not read job steps or test the credential. Lab
-proof 23 (`lab/seed-proxies.sql`, `lab/assert-proxies.py`) plants a credential and an
-enabled CmdExec and PowerShell proxy granted to a disabled low-privilege login and an `msdb`
-role (both must be listed), and to `sysadmin` and `sa` (not listed), plus controls: a proxy
-with no grantee, a disabled proxy and a Snapshot-only proxy. The Linux container may not
-register these subsystems, so the seed writes the subsystem rows directly when
-`sp_grant_proxy_to_subsystem` refuses (lab only). S49 has offline tests only so far; the
-sample report shows it as not run until the lab sample is regenerated.
+one row per recorded grantee other than the `sysadmin` role and logins that are its direct
+members: other logins, other fixed server roles and any `msdb` role (`public` included).
+Only direct members are excluded, so a login that is sysadmin through a Windows group or a
+nested server role is still listed. A listed principal also needs an Agent role in `msdb`
+(`SQLAgentUserRole` or higher) to create a job step that uses the proxy
+([Create a SQL Server Agent proxy](https://learn.microsoft.com/ssms/agent/create-a-sql-server-agent-proxy));
+S49 does not read that membership, so a row is a recorded grant, not proof that the
+principal can run a step. Each row shows the grantee's exact SID in `grantee_sid` (compare
+keys on it, never on the name), and a grantee whose principal no longer exists is shown as
+`(principal not found)`, never dropped. Each row shows the credential name and identity
+only: no secret is readable from any catalog view. The proxy tables are readable only by
+sysadmin, so `sql/grant-reader.sql` grants column-level `SELECT` on exactly the columns S49
+reads (never `description` or `user_sid`); without those grants S49 errors and is listed as
+not run, never clean. Without `VIEW ANY DEFINITION` logins and credentials are hidden, so S49
+is stored as not judged. On Linux these Agent subsystems are not supported, so every row
+says so. S49 does not read job steps or test the credential. Lab proof 23
+(`lab/seed-proxies.sql`, `lab/assert-proxies.py`) plants a credential and an enabled CmdExec
+and PowerShell proxy granted to a disabled low-privilege login and an `msdb` role (both must
+be listed), and to `sysadmin` and `sa` (not listed), plus controls: a proxy with no grantee,
+a disabled proxy and a Snapshot-only proxy, both granted to the same login. The seed checks
+the exact (proxy, type, SID) grantee set in both directions and that `sa` is a direct sysadmin
+member, so each control rests on its own row. The Linux container may not register these
+subsystems, so the seed writes the subsystem rows directly when `sp_grant_proxy_to_subsystem`
+refuses (lab only; it proves the metadata read, not that a step can run). S49 has offline
+tests only so far; the sample report shows it as not run until the lab sample is regenerated.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

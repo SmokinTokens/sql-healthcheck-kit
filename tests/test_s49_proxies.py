@@ -28,10 +28,11 @@ GRANTED = {
     "sysproxylogin": {"proxy_id", "sid", "flags"},
 }
 ALIAS = {"p": "sysproxies", "ps": "sysproxysubsystem", "pl": "sysproxylogin"}
-WIN = "a non-sysadmin principal may run operating-system job steps as the credential identity"
+WIN = ("proxy grant recorded for a principal that is not sysadmin or a direct sysadmin member; with an "
+       "Agent role in msdb it may run OS job steps as the credential identity")
 LINUX = ("Linux: these Agent subsystems are not supported here, so no job step can use this proxy "
          "on this server")
-UNKNOWN = ["(proxies)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
+UNKNOWN = ["(proxies)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
            "unknown: this login lacks VIEW ANY DEFINITION, so logins, roles and credentials are hidden"]
 WINVER = "Microsoft SQL Server 2022 (RTM) - 16.0 ... on Windows Server 2022 Datacenter"
 LINVER = "Microsoft SQL Server 2022 (RTM-CU28) - 16.0 ... on Linux (Ubuntu 22.04.5 LTS)"
@@ -120,8 +121,8 @@ class Db:
         return [[str(x) for x in r] for r in rows]
 
 
-def row(proxy, pid, subs, grantee, gtype, cred="cred", ident="DOMAIN\\svc_jobs", note=WIN):
-    return [proxy, str(pid), subs, grantee, gtype, cred, ident, note]
+def row(proxy, pid, subs, grantee, gtype, sid, cred="cred", ident="DOMAIN\\svc_jobs", note=WIN):
+    return [proxy, str(pid), subs, grantee, gtype, "0x" + sid.hex().upper(), cred, ident, note]
 
 
 class S49ShapeTests(unittest.TestCase):
@@ -131,7 +132,7 @@ class S49ShapeTests(unittest.TestCase):
         self.assertEqual(S49["area"], "Security")
         self.assertIn(S49["area"], AREA_RANK)
         self.assertEqual(S49["cols"], ["proxy", "proxy_id", "subsystems", "grantee", "grantee_type",
-                                       "credential", "credential_identity", "note"])
+                                       "grantee_sid", "credential", "credential_identity", "note"])
         self.assertEqual(S49["unjudged"], {"col": "proxy_id", "value": "unknown",
                                            "error": S49["unjudged"]["error"]})
         self.assertTrue(S49["unjudged"]["error"].startswith("not judged:"))
@@ -174,15 +175,15 @@ class S49RowTests(unittest.TestCase):
         t.server(300, "app_user", b"\x30")
         t.msdb_role(16400, "etl_role", b"\x41")
         t.proxy(1, "OsProxy", subs=(3, 12), grants=[(b"\x30", 0), (b"\x41", 2)])
-        self.assertEqual(t.run(), [row("OsProxy", 1, "CmdExec, PowerShell", "app_user", "login"),
-                                   row("OsProxy", 1, "CmdExec, PowerShell", "etl_role", "msdb role")])
+        self.assertEqual(t.run(), [row("OsProxy", 1, "CmdExec, PowerShell", "app_user", "login", b"\x30"),
+                                   row("OsProxy", 1, "CmdExec, PowerShell", "etl_role", "msdb role", b"\x41")])
 
     def test_msdb_public_and_non_sysadmin_server_role_listed(self):
         t = Db()
         t.server(10, "processadmin", b"\x0a", "R")
         t.proxy(1, "P", subs=(2,), grants=[(b"\x00", 2), (b"\x0a", 1)])
-        self.assertEqual(t.run(), [row("P", 1, "ActiveScripting", "processadmin", "server role"),
-                                   row("P", 1, "ActiveScripting", "public", "msdb role")])
+        self.assertEqual(t.run(), [row("P", 1, "ActiveScripting", "processadmin", "server role", b"\x0a"),
+                                   row("P", 1, "ActiveScripting", "public", "msdb role", b"\x00")])
 
     def test_all_three_subsystems_in_fixed_order(self):
         t = Db()
@@ -203,7 +204,7 @@ class S49RowTests(unittest.TestCase):
         t.server(10, "serveradmin", b"\x0a", "R")
         t.member(10, 300)
         t.proxy(1, "P", grants=[(b"\x30", 0)])
-        self.assertEqual(t.run(), [row("P", 1, "CmdExec", "ops", "login")])
+        self.assertEqual(t.run(), [row("P", 1, "CmdExec", "ops", "login", b"\x30")])
 
     def test_controls_not_listed(self):
         t = Db()
@@ -218,24 +219,32 @@ class S49RowTests(unittest.TestCase):
 
     def test_principal_without_match_and_hidden_credential(self):
         t = Db()
-        t.proxy(7, "P", cred=99, grants=[(b"\xab\xcd", 0), (b"\x03", 2), (b"\x00", 7)])
+        t.proxy(7, "P", cred=99, grants=[(b"\xab\xcd", 0), (b"\x03", 2), (b"\x00", 7), (b"\xee", 1)])
         rows = t.run()
-        # A dropped login: SID shown, still listed (sysproxylogin keeps the row).
-        self.assertIn(row("P", 7, "CmdExec", "(principal not found: 0xABCD)", "login",
-                          "(credential not visible)", "(not visible)"), rows)
+        nf, hid = "(principal not found)", ("(credential not visible)", "(not visible)")
+        # A dropped login: still listed (sysproxylogin keeps the row), SID in grantee_sid.
+        self.assertIn(row("P", 7, "CmdExec", nf, "login", b"\xab\xcd", *hid), rows)
         # flags 2 must match an msdb role, never a server principal with the same sid.
-        self.assertIn(row("P", 7, "CmdExec", "(principal not found: 0x03)", "msdb role",
-                          "(credential not visible)", "(not visible)"), rows)
+        self.assertIn(row("P", 7, "CmdExec", nf, "msdb role", b"\x03", *hid), rows)
         # Undocumented flags value: shown, never silently dropped.
-        self.assertIn(row("P", 7, "CmdExec", "(principal not found: 0x00)", "unknown flags 7",
-                          "(credential not visible)", "(not visible)"), rows)
-        self.assertEqual(len(rows), 3)
+        self.assertIn(row("P", 7, "CmdExec", nf, "unknown flags 7", b"\x00", *hid), rows)
+        # An unresolved flags 1 sid is kept: only a resolved sysadmin role is excluded.
+        self.assertIn(row("P", 7, "CmdExec", nf, "server role", b"\xee", *hid), rows)
+        self.assertEqual(len(rows), 4)
+
+    def test_login_named_like_a_fallback_label_keeps_its_own_sid(self):
+        t = Db()
+        t.server(300, "(principal not found)", b"\x30")
+        t.proxy(1, "P", grants=[(b"\x30", 0), (b"\x31", 0)])
+        rows = t.run()
+        self.assertEqual([r[3] for r in rows], ["(principal not found)"] * 2)
+        self.assertEqual(sorted(r[5] for r in rows), ["0x30", "0x31"])
 
     def test_linux_note(self):
         t = Db()
         t.server(300, "u", b"\x30")
         t.proxy(1, "P", grants=[(b"\x30", 0)])
-        self.assertEqual(t.run(LINVER), [row("P", 1, "CmdExec", "u", "login", note=LINUX)])
+        self.assertEqual(t.run(LINVER), [row("P", 1, "CmdExec", "u", "login", b"\x30", note=LINUX)])
 
     def test_sorted_by_proxy_then_grantee(self):
         t = Db()
@@ -250,7 +259,7 @@ class S49RowTests(unittest.TestCase):
         self.assertEqual(t.run(), [UNKNOWN])
         t.server(300, "u", b"\x30")
         t.proxy(1, "P", grants=[(b"\x30", 0)])
-        self.assertEqual(t.run(), [UNKNOWN, row("P", 1, "CmdExec", "u", "login")])
+        self.assertEqual(t.run(), [UNKNOWN, row("P", 1, "CmdExec", "u", "login", b"\x30")])
 
 
 class S49TextTests(unittest.TestCase):
@@ -265,7 +274,8 @@ class S49TextTests(unittest.TestCase):
                        "sp_revoke_login_from_proxy", "jobs owned by a removed login that use this proxy then fail",
                        "move those steps first", "public above all", "sp_revoke_proxy_from_subsystem",
                        "Never put the credential secret", "does not test the credential",
-                       "sysadmin only through a group is still listed"):
+                       "Windows group or a nested server role is still listed", "Agent role membership in msdb",
+                       "match it by grantee_sid"):
             self.assertIn(phrase, fix)
         self.assertLess(fix.index("Do not delete"), fix.index("First list the job steps"))
         self.assertLess(fix.index("First list the job steps"), fix.index("in an agreed window"))
@@ -277,11 +287,14 @@ class S49TextTests(unittest.TestCase):
         text = IMPACT["S49"]
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
-        for word in ("not sysadmin", "may run", "credential's identity", "if Agent and these subsystems run"):
+        for word in ("msdb records", "outside the sysadmin role and its direct members", "may be able to",
+                     "credential identity"):
             self.assertIn(word, text)
+        for bad in ("non-sysadmin", "can run", "will run"):
+            self.assertNotIn(bad, text)
 
     def test_compare_key_and_not_capped(self):
-        self.assertEqual(KEY_COLS["S49"], ["proxy_id", "grantee_type", "grantee"])
+        self.assertEqual(KEY_COLS["S49"], ["proxy_id", "grantee_type", "grantee_sid"])
         self.assertNotIn("S49", CAPPED)
 
     def test_compare(self):
@@ -294,17 +307,23 @@ class S49TextTests(unittest.TestCase):
 
         def st(before, after):
             return sorted(x["status"] for x in compare(before, after)["items"] if x["check"] == "S49")
-        a = row("P", 1, "CmdExec", "u", "login")
+        a = row("P", 1, "CmdExec", "u", "login", b"\x30")
         self.assertEqual(st(res([a]), res([])), ["fixed"])
         self.assertEqual(st(res([]), res([a])), ["new"])
-        for i, v in ((0, "Renamed"), (2, "CmdExec, PowerShell"), (5, "cred2"), (6, "other"), (7, LINUX)):
+        # Renamed proxy or principal, other subsystems, credential or note: changed.
+        for i, v in ((0, "Renamed"), (2, "CmdExec, PowerShell"), (3, "u_renamed"), (6, "cred2"), (7, "other"),
+                     (8, LINUX)):
             b = list(a)
             b[i] = v
             self.assertEqual(st(res([a]), res([b])), ["changed"], i)
-        # Another grantee on the same proxy is a new row, the old one fixed.
+        # Same name, another SID (login dropped and recreated): fixed plus new.
         c = list(a)
-        c[3] = "v"
+        c[5] = "0x31"
         self.assertEqual(st(res([a]), res([c])), ["fixed", "new"])
+        # Two unresolved principals share the display label but never the key.
+        n1 = row("P", 1, "CmdExec", "(principal not found)", "login", b"\x30")
+        n2 = row("P", 1, "CmdExec", "(principal not found)", "login", b"\x31")
+        self.assertEqual(st(res([n1]), res([n2])), ["fixed", "new"])
         # A login and an msdb role of the same name are different rows.
         d = list(a)
         d[4] = "msdb role"
@@ -319,7 +338,7 @@ class S49TextTests(unittest.TestCase):
 
             def query(self, sql, db):
                 return 0, self.out, ""
-        a = row("P", 1, "CmdExec", "unknown", "login")   # a login literally named 'unknown'
+        a = row("P", 1, "CmdExec", "unknown", "login", b"\x30")   # a login literally named 'unknown'
         self.assertEqual(run_check(FakeConn([UNKNOWN]), S49, "master"), {"error": S49["unjudged"]["error"]})
         self.assertEqual(run_check(FakeConn([a, UNKNOWN]), S49, "master"), {"error": S49["unjudged"]["error"]})
         self.assertEqual(run_check(FakeConn([a]), S49, "master"), {"rows": [a]})
@@ -329,7 +348,9 @@ class S49TextTests(unittest.TestCase):
             readme = self.norm(f.read())
         self.assertIn("| S49 |", readme)
         for phrase in ("S49 (medium) reads", "column-level `SELECT`", "never `description` or `user_sid`",
-                       "Lab proof 23", "not judged", "no secret", "Linux", "offline tests only"):
+                       "Lab proof 23", "not judged", "no secret", "Linux", "offline tests only",
+                       "direct members", "nested server role", "`SQLAgentUserRole`", "`grantee_sid`",
+                       "both directions"):
             self.assertIn(phrase, readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
 

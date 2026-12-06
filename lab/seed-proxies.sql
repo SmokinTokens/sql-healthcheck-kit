@@ -95,11 +95,35 @@ IF (SELECT COUNT(*) FROM msdb.dbo.sysproxylogin pl JOIN msdb.dbo.sysproxies p ON
               WHERE p.name = N'LabProxyNoGrant')
    OR (SELECT COUNT(*) FROM msdb.dbo.sysproxylogin) <> 6
   THROW 50085, 'seed-proxies: proxy grantees are not exactly as planted.', 1;
-IF NOT EXISTS (SELECT 1 FROM msdb.dbo.sysproxylogin pl JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id
-               WHERE p.name = N'LabProxyCmd' AND pl.flags = 2 AND pl.sid = (SELECT sid FROM msdb.sys.database_principals
-                 WHERE name = N'lab_s49_role' AND type = 'R'))
-   OR NOT EXISTS (SELECT 1 FROM msdb.dbo.sysproxylogin pl JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id
-               WHERE p.name = N'LabProxyCmd' AND pl.flags = 0 AND pl.sid = SUSER_SID(N'lab_s49_user'))
-  THROW 50086, 'seed-proxies: LabProxyCmd grants to lab_s49_user (login) and lab_s49_role (msdb role) missing.', 1;
+-- Exact grantee set, compared in both directions: every planted (proxy, flags, sid) exists and
+-- no other row does. Each negative control depends on its own row (sysadmin role flags 1,
+-- sa login flags 0, lab_s49_user on the disabled and the Snapshot-only proxy).
+DECLARE @want TABLE (proxy sysname, flags int, sid varbinary(85));
+INSERT INTO @want VALUES
+  (N'LabProxyCmd', 0, SUSER_SID(N'lab_s49_user')),
+  (N'LabProxyCmd', 2, (SELECT sid FROM msdb.sys.database_principals WHERE name = N'lab_s49_role' AND type = 'R')),
+  (N'LabProxyCmd', 1, SUSER_SID(N'sysadmin')),
+  (N'LabProxyCmd', 0, SUSER_SID(N'sa')),
+  (N'LabProxyOff', 0, SUSER_SID(N'lab_s49_user')),
+  (N'LabProxySnap', 0, SUSER_SID(N'lab_s49_user'));
+IF EXISTS (SELECT 1 FROM @want WHERE sid IS NULL)
+   OR EXISTS (SELECT w.proxy, w.flags, w.sid FROM @want w
+              EXCEPT SELECT p.name, pl.flags, pl.sid FROM msdb.dbo.sysproxylogin pl
+                     JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id)
+   OR EXISTS (SELECT p.name, pl.flags, pl.sid FROM msdb.dbo.sysproxylogin pl
+                     JOIN msdb.dbo.sysproxies p ON p.proxy_id = pl.proxy_id
+              EXCEPT SELECT w.proxy, w.flags, w.sid FROM @want w)
+  THROW 50086, 'seed-proxies: proxy grantee rows (proxy, flags, sid) are not exactly as planted.', 1;
+-- The exclusions S49 relies on: sa is a DIRECT sysadmin member, lab_s49_user is not a member of
+-- any server role, and lab_s49_role is a role in msdb.
+IF IS_SRVROLEMEMBER(N'sysadmin', N'sa') <> 1
+   OR NOT EXISTS (SELECT 1 FROM sys.server_role_members rm
+                  JOIN sys.server_principals r ON r.principal_id = rm.role_principal_id
+                  JOIN sys.server_principals m ON m.principal_id = rm.member_principal_id
+                  WHERE r.name = N'sysadmin' AND m.name = N'sa')
+   OR EXISTS (SELECT 1 FROM sys.server_role_members rm
+              JOIN sys.server_principals m ON m.principal_id = rm.member_principal_id
+              WHERE m.name = N'lab_s49_user')
+  THROW 50087, 'seed-proxies: sa is not a direct sysadmin member, or lab_s49_user holds a server role.', 1;
 PRINT 'seed-proxies: LabProxyCmd granted to lab_s49_user and lab_s49_role; four controls planted';
 GO
