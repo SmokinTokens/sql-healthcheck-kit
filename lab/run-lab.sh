@@ -60,6 +60,7 @@ as_sa "$HERE/seed-contained.sql"
 as_sa "$HERE/seed-dtrace.sql"
 as_sa "$HERE/seed-xdbchain.sql"
 as_sa "$HERE/seed-durability.sql"
+as_sa "$HERE/seed-versioning.sql"
 as_sa "$HERE/seed-startup.sql"
 # seed-workers runs RECONFIGURE, which clears the plan cache, so it runs before seed-plancache.
 as_sa "$HERE/seed-workers.sql"
@@ -465,3 +466,19 @@ echo "ok: delayed durability and target recovery time (sa, sys.databases): $(pri
 # (ALLOWED, low) and LegacyCkpt (target recovery time 0, low); not the DurControl control or the
 # system databases.
 python3 "$HERE/assert-durability.py" "$OUT/results.json" "$DURABILITY"
+
+# Read, as sa and independent of S60, every database's parameterization and row versioning
+# settings as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_parameterization_forced>|<snapshot_isolation_state>|<is_read_committed_snapshot_on>;'
+# (NULL read as -1). seed-versioning.sql planted ParamForced (FORCED), SnapAllow (ALLOW_SNAPSHOT_ISOLATION
+# ON), RcsiOn (READ_COMMITTED_SNAPSHOT ON) and the VerControl control (defaults).
+VERSIONING=$(echo "SET NOCOUNT ON; SELECT CONCAT('DB|', CAST(database_id AS varchar(11)), '|', name COLLATE DATABASE_DEFAULT, '|', CAST(COALESCE(CAST(state AS int), -1) AS varchar(11)), '|', CASE WHEN source_database_id IS NULL THEN '0' ELSE '1' END, '|', CAST(COALESCE(CAST(is_parameterization_forced AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(snapshot_isolation_state AS int), -1) AS varchar(11)), '|', CAST(COALESCE(CAST(is_read_committed_snapshot_on AS int), -1) AS varchar(11)), ';') FROM sys.databases ORDER BY database_id;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || VERSIONING=""
+case "$VERSIONING" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read parameterization and row versioning settings as sa"; exit 1;; esac
+echo "ok: parameterization and row versioning (sa, sys.databases): $(printf '%s' "$VERSIONING" | tr -cd ';' | wc -c) database(s)"
+
+# Proof 34: the reader login ran S60 (forced parameterization and row versioning) and listed exactly
+# the rows sa's read predicts, every column compared: ParamForced (parameterization FORCED),
+# SnapAllow (allow snapshot isolation ON) and RcsiOn (read committed snapshot ON); not the
+# VerControl control or the system databases.
+python3 "$HERE/assert-versioning.py" "$OUT/results.json" "$VERSIONING"
