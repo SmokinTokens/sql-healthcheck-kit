@@ -92,6 +92,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S39 | Lock pages in memory in use with max server memory at the default (or memory model unknown) | low |
 | S40 | Cost threshold for parallelism at the default 5 where parallel plans are possible | low |
 | S54 | Single-use ad hoc plans hold at least 512 MB and 25% of the plan cache while `optimize for ad hoc workloads` is off | low |
+| S55 | `backup checksum default` off in use, or configured differently and waiting for `RECONFIGURE` | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -646,6 +647,31 @@ shipped thresholds (no row here). The threshold logic itself has offline tests o
 the byte). The sample report shows the lab result: S54
 lists no row (single-use plans were 39% of a 317 MB cache, below the 512 MB floor).
 
+S55 (low) reads the
+[`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
+server option in `sys.configurations` (which the reader already reads; no new grant). It
+returns at most one row: when the option is `0` in use (the default), or when the configured
+value differs from the value in use (a `note` says whether the change turns the default on or
+off at the next `RECONFIGURE`). With the option off, a `BACKUP` that says neither `CHECKSUM`
+nor `NO_CHECKSUM` may skip page-checksum verification: compressed backups use `CHECKSUM` by
+default, and trace flag 3023, which S55 does not read, also turns backup checksums on
+([BACKUP](https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql),
+[Enable or disable backup checksums](https://learn.microsoft.com/sql/relational-databases/backup-restore/enable-or-disable-backup-checksums-during-backup-or-restore-sql-server)).
+Microsoft names log shipping and maintenance-plan backups as tools that do not expose the option,
+so the server default gives them a checksum default. An explicit `NO_CHECKSUM` overrides the option, and a
+job that already says `WITH CHECKSUM` does not need it: the row is a server default, not proof that
+any backup lacks a checksum (S26 reads `has_backup_checksums` for the last full backup of each
+database). If the option has no `sys.configurations` row, S55 returns an `unknown` row, stored as
+a check error (not judged), never a pass. The Fix asks the backup owner first, notes the cost
+(Microsoft says checksums can affect workload and backup throughput) and the error 3043 stop on
+a bad page, records the current value, then uses `sp_configure` and `RECONFIGURE` in an agreed
+window (the setting takes effect immediately); it says a backup checksum does not replace a
+restore test or `DBCC CHECKDB`. Lab proof 29 (`lab/assert-bcdefault.py`) needs no seed, because
+the option belongs to the server and the lab never changes it: on a fresh container the option is
+`0`, so the reader must list the one `off` row, and the assert reads the option as sa and checks
+that every column of the reader's row matches. The pending-`RECONFIGURE` and not-judged branches
+have offline tests only. The sample report shows S55 as not run until the lab proof has run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -990,7 +1016,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 58 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 59 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
