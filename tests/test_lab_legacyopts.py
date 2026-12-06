@@ -190,8 +190,10 @@ class RunLabWiringTests(unittest.TestCase):
 
     def test_seed_order(self):
         sh = self.sh
-        self.assertLess(sh.index('as_sa "$HERE/seed-plancache.sql"'), sh.index('as_sa "$HERE/seed-workers.sql"'))
+        # seed-workers runs RECONFIGURE, which clears the plan cache, so it must run BEFORE seed-plancache.
+        self.assertLess(sh.index('as_sa "$HERE/seed-workers.sql"'), sh.index('as_sa "$HERE/seed-plancache.sql"'))
         self.assertLess(sh.index('as_sa "$HERE/seed-workers.sql"'), sh.index('as_sa "$HERE/seed-triggers.sql"'))
+        self.assertLess(sh.index('as_sa "$HERE/seed-plancache.sql"'), sh.index('as_sa "$HERE/seed-triggers.sql"'))
         self.assertEqual(sh.count("seed-workers.sql\""), 1)
 
     def test_read_and_assert_wired(self):
