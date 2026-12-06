@@ -760,7 +760,15 @@
     ]
    },
    "S58": {
-    "error": "not run: check added after this sample was generated"
+    "rows": [
+     [
+      "0",
+      "90",
+      "0",
+      "configured value waits for a service restart (static option)",
+      "full pages (0 or 100) in use; the configured lower default is not in use yet"
+     ]
+    ]
    }
   },
   "db": {

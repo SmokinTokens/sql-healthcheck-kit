@@ -170,7 +170,7 @@ class S58CheckTests(unittest.TestCase):
         self.assertIn("Lab proof 32 (`lab/seed-fillfactor.sql`, `lab/assert-fillfactor.py`)", readme)
         self.assertIn("configure-the-fill-factor-server-configuration-option", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("S58 has not run in the lab yet: the sample report shows it as not run.", readme)
+        self.assertIn("The sample report shows the lab result: S58 lists one row (0 in use, 90 configured, waiting for a restart).", readme)
         self.assertIn("A rebuild that does not name `FILLFACTOR` keeps the index's stored fill factor", readme)
         self.assertIn("statements/alter-index-transact-sql", readme)
         self.assertNotIn("created or rebuilt without its own `FILLFACTOR`", readme)
@@ -183,10 +183,12 @@ class S58CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S58", f.read())
 
-    def test_sample_marks_s58_not_run(self):
+    def test_sample_has_real_s58_result(self):
+        # Lab run 2026-12-06: fill factor 90 configured, 0 in use until a restart; one row.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s58 = json.load(f)["results"]["server"]["S58"]
-        self.assertEqual(s58, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s58)
+        self.assertEqual([r[:3] for r in s58["rows"]], [["0", "90", "0"]])
 
     def test_compare_singleton(self):
         def res(s58):

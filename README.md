@@ -752,8 +752,8 @@ judged), never a pass. S58 does not read per-index fill factors, page splits or 
 32 (`lab/seed-fillfactor.sql`, `lab/assert-fillfactor.py`) configures `90` in the throwaway container;
 the lab never restarts, so `0` stays in use and the reader must list one row waiting for a service
 restart. The assert reads the option as sa and checks that every column of the reader's row matches.
-The below-100-in-use branches need a restart and have offline tests only. S58 has not run in the lab
-yet: the sample report shows it as not run.
+The below-100-in-use branches need a restart and have offline tests only. The sample report shows
+the lab result: S58 lists one row (0 in use, 90 configured, waiting for a restart).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
