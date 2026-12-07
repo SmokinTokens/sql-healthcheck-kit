@@ -47,7 +47,8 @@ UNKNOWN_ROW = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown
 # (in use, configured, is_dynamic) per option, as seed-loginacc.sql leaves them.
 SEEDED = {TIMEOUT: (0, 0, 1), BUCKETS: (256, 256, 1), QUOTA: (1024, 1024, 1)}
 OFFLINE = "the pending and not-judged branches are proven offline only in this run"
-_INT = re.compile(r"-?[0-9]{1,10}\Z")
+# All three options are nonnegative and sqlcmd prints a canonical integer: no sign, no leading zero.
+_INT = re.compile(r"(0|[1-9][0-9]{0,9})\Z")
 
 
 def _reject_constant(name):
@@ -74,11 +75,11 @@ def _no_duplicate_keys(pairs):
 
 
 def _int(s):
-    """Only ASCII digits with an optional '-', 1-10 digits, in the int range."""
+    """Only 1-10 ASCII digits, no sign and no leading zero, in 0..2,147,483,647."""
     if not _INT.match(s):
         return None
     v = int(s)
-    return v if -2**31 <= v < 2**31 else None
+    return v if 0 <= v < 2**31 else None
 
 
 def parse_sa(text):
