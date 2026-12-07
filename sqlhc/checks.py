@@ -3081,6 +3081,99 @@ ORDER BY 1""",
                "only: it does not read backup history, backup files or their expiration dates, publications, "
                "capture instances or LOB sizes.",
     },
+    {
+        # Server options 'automatic soft-NUMA disabled' (advanced, static: a change takes effect at the
+        # next service start; 0-1; default 0) and 'PH timeout (s)' (advanced; default 60 seconds). The
+        # valid range is read from the minimum and maximum columns of each option's own
+        # sys.configurations row, never hard-coded. One row per option when the value in use or the
+        # configured value is not the default. Automatic soft-NUMA: with 0, SQL Server 2016 and later
+        # split a hardware NUMA node or socket with more than eight physical cores into soft-NUMA nodes
+        # at startup; 1 turns that off (manual soft-NUMA through the registry needs it off, so 1 can be
+        # deliberate). Learn says to change it with ALTER SERVER CONFIGURATION SET SOFTNUMA, and a
+        # change needs a restart. PH timeout is how long the full-text protocol handler waits to connect
+        # to a database before it reports a time-out for that row (the full-text gatherer retries the
+        # row later). Each row shows the value in use, the configured value, the default and whether a
+        # change waits for RECONFIGURE or a service restart (is_dynamic). All rows are low concern and
+        # may be deliberate; the note and Fix are conditional. Reads sys.configurations only (the reader
+        # already does; no new grant). S56, S58 and S64-S70 options are not repeated. Fail closed: an
+        # option with no row, more than one row, or a value outside the minimum and maximum on its own
+        # row (or a NULL minimum or maximum) gives an 'unknown' row, stored as a check error (not
+        # judged). It does not read core counts, NUMA nodes, schedulers, the error log, full-text
+        # catalogs or crawl logs.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/soft-numa-sql-server
+        # https://learn.microsoft.com/sql/t-sql/statements/alter-server-configuration-transact-sql
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/ph-timeout-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S71", "title": "Automatic soft-NUMA turned off, or PH timeout (full-text) changed, or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT 'automatic soft-NUMA disabled', CAST(s.iu AS varchar(20)), CAST(s.cfg AS varchar(20)), '0',
+ CASE WHEN s.cfg = s.iu THEN 'none'
+  WHEN s.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN s.iu = 0
+   THEN 'automatic soft-NUMA in use (0); the configured value is not in use yet'
+  ELSE 'automatic soft-NUMA is off (1 in use): if a hardware NUMA node or socket has more than eight physical cores, SQL Server does not split it into smaller soft-NUMA nodes at startup, which can concentrate scheduler and memory contention on that node; no effect with eight or fewer cores per node; manual soft-NUMA (registry) needs it off; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'automatic soft-NUMA disabled') s
+WHERE (s.iu <> 0 OR s.cfg <> 0)
+ AND s.iu BETWEEN s.lo AND s.hi AND s.cfg BETWEEN s.lo AND s.hi
+UNION ALL
+SELECT 'PH timeout (s)', CAST(p.iu AS varchar(20)), CAST(p.cfg AS varchar(20)), '60',
+ CASE WHEN p.cfg = p.iu THEN 'none'
+  WHEN p.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN p.iu = 60
+   THEN 'default 60 in use; the configured value is not in use yet'
+  WHEN p.iu < 60
+   THEN CONCAT('the full-text protocol handler waits ', CAST(p.iu AS varchar(20)), ' second(s), less than the default 60, to connect to a database before it reports a time-out for the row (the full-text gatherer retries it later), so slow connections can cause more time-outs during full-text population; only matters where full-text indexes are populated; may be deliberate')
+  ELSE CONCAT('the full-text protocol handler waits ', CAST(p.iu AS varchar(20)), ' second(s), more than the default 60, to connect to a database before it reports a time-out for the row; Microsoft suggests a higher value when connections time out because of temporary network issues; only matters where full-text indexes are populated; may be deliberate') END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'PH timeout (s)') p
+WHERE (p.iu <> 60 OR p.cfg <> 60)
+ AND p.iu BETWEEN p.lo AND p.hi AND p.cfg BETWEEN p.lo AND p.hi
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: automatic soft-NUMA disabled or PH timeout (s) has no single sys.configurations row, or a value outside the minimum and maximum on its own row'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'automatic soft-NUMA disabled') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'automatic soft-NUMA disabled'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'PH timeout (s)') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'PH timeout (s)'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
+  AND CAST(c4.value AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented automatic soft-NUMA disabled and "
+                              "PH timeout value in sys.configurations"},
+        "severity": "low",
+        "fix": "These options are usually left at their defaults (automatic soft-NUMA disabled 0, PH timeout 60 "
+               "seconds), so ask the server owner why each listed option was set before changing anything. "
+               "Automatic soft-NUMA disabled 1: it matters only when a hardware NUMA node or socket has more than "
+               "eight physical cores; check the error log at startup and sys.dm_os_nodes for the node layout. It "
+               "may be deliberate: manual soft-NUMA set in the registry needs automatic soft-NUMA off, and some "
+               "owners turn it off after their own tests. Do not change it only because it is listed. A pending "
+               "row (configured value not in use) is applied at the next service start, including an unplanned "
+               "restart, so agree with the owner which value should be in use before that happens. To change it, "
+               "record the current value and value in use first so it can be set back, then in an agreed window "
+               "follow Microsoft's order: stop SQL Server Agent, run ALTER SERVER CONFIGURATION SET SOFTNUMA ON "
+               "(or OFF), restart the SQL Server service, then start SQL Server Agent (if Agent stops between the "
+               "change and the restart, it can set the change back). Compare the workload before and after. PH "
+               "timeout: it is how long the full-text protocol handler waits to connect to a database before it "
+               "reports a time-out for a row, which the full-text gatherer retries later; it matters only where "
+               "full-text indexes are populated. Microsoft suggests a higher value when those connections time "
+               "out because of temporary network issues, so a raised value is often deliberate. Check the "
+               "full-text crawl logs for connection time-outs with the full-text owner before changing it, then "
+               "record the current value and run sp_configure 'PH timeout (s)', <value>; RECONFIGURE; in an "
+               "agreed window (it is an advanced option). Change one option at a time. The pending column says "
+               "whether a configured value waits for RECONFIGURE or a service restart. This check reads "
+               "sys.configurations only: it does not read core counts, NUMA nodes, schedulers, the error log, "
+               "full-text catalogs or crawl logs.",
+    },
 ]
 
 DB_CHECKS = [

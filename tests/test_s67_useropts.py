@@ -303,7 +303,7 @@ class S67CheckTests(unittest.TestCase):
         self.assertIn("SQL Server refuses to set user options other than 0 while the instance has contained "
                       "databases (Msg 12830), so this row is not expected on such a server.", fix)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
-        self.assertEqual(n, 74)
+        self.assertEqual(n, 75)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
 
     def test_grant_reader_untouched(self):

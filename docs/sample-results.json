@@ -1013,6 +1013,9 @@
       "backup sets written without RETAINDAYS or EXPIREDATE expire 7 day(s) after the backup; until then a BACKUP WITH INIT onto the same media stops instead of overwriting them unless it uses SKIP or FORMAT, so a scheduled job that reuses a backup file can fail; appending (NOINIT) is not stopped; may be deliberate"
      ]
     ]
+   },
+   "S71": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
