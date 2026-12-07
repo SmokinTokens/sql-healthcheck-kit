@@ -123,7 +123,7 @@ class RunLabWiringTests(unittest.TestCase):
         self.assertLess(seed, sh.index('python3 "$HERE/assert-dbstate.py" "$OUT/results.json"'))
         self.assertTrue(reader > 0)
         # Seeded before the reader's run of the tool, like the other seeds.
-        self.assertLess(seed, sh.index("python3 -m sqlhc"))
+        self.assertLess(seed, sh.index("python3 -m sqlhc --server"))
 
     def test_seed_plants_and_verifies(self):
         with open(os.path.join(ROOT, "lab", "seed-dbstate.sql"), encoding="utf-8") as f:

@@ -20,6 +20,13 @@ SQLCMD=/opt/mssql-tools18/bin/sqlcmd
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 
+# Fail before Docker on reused output. Bind only this trusted, exclusive run.
+cd "$ROOT"
+[[ ! -e "$OUT" ]] || { echo "FAIL: output already exists"; exit 1; }
+mkdir "$OUT-proof"
+python3 -m sqlhc.lab_proofs snapshot "$OUT-proof/sources.json"
+PASSED_ASSERTIONS=()
+
 randpw() { python3 -c 'import secrets; print("Lab-" + secrets.token_urlsafe(18) + "9a!")'; }
 export MSSQL_SA_PASSWORD="$(randpw)"
 export HC_PW="$(randpw)"
@@ -134,12 +141,15 @@ python3 -m sqlhc --server localhost --user hc_reader --trust-cert \
 
 # S46 now requires explicit rows []; metadata/runtime status does not prove persisted events.
 python3 "$HERE/assert-audits.py" "$OUT/results.json" seeded
+PASSED_ASSERTIONS+=("lab/assert-audits.py")
 
 # Proof 3: the reader login can read both corruption sources (S22, S23).
 python3 "$HERE/assert-integrity.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-integrity.py")
 
 # Proof 4: the reader login finds the planted orphaned user and guest CONNECT (D07, D08).
 python3 "$HERE/assert-security.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-security.py")
 
 # Log the REAL LogSprawl VLF count (read as sa, independent of D09) before proof 5, so a
 # seed shortfall can be told apart from a D09 query fault.
@@ -151,20 +161,25 @@ echo "ok: LogSprawl VLF count (sa, sys.dm_db_log_info) = $VLFS"
 
 # Proof 5: the reader login can read the transaction-log sources (D09 VLFs, D10 reuse wait).
 python3 "$HERE/assert-tlog.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-tlog.py")
 
 # Proof 6: the reader login judged the planted backups (S26, S27): plain, CHECKSUM, copy-only.
 python3 "$HERE/assert-backup-quality.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-backup-quality.py")
 
 # Proof 7: the reader login read Query Store state (D11): QsReadOnly listed, DemoShop not.
 python3 "$HERE/assert-qs.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-qs.py")
 
 # Proof 8: the reader login judged the planted certificates (S29): TDE key never exported,
 # backup certificate expiring in 10 days; exported and unused certificates are not listed.
 python3 "$HERE/assert-certs.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-certs.py")
 
 # Proof 9: the reader login ran D12 (statistics): StatsOff AUTO_UPDATE_STATISTICS OFF listed,
 # DemoShop (ON) not listed; the count of statistics it could not read is printed.
 python3 "$HERE/assert-stats.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-stats.py")
 
 # Read, as sa and independent of S33, who owns OwnerGone after seed-owner.sql detached it,
 # dropped its owner login and attached it again: NOLOGIN (no login has the owner SID) or
@@ -179,11 +194,13 @@ echo "ok: OwnerGone owner after attach (sa, sys.databases) = $GONE"
 # listed, and OwnerGone as 'owner has no login' when sa saw NOLOGIN; the disabled-owner,
 # snapshot and sa-owned controls are not listed.
 python3 "$HERE/assert-owner.py" "$OUT/results.json" "$GONE"
+PASSED_ASSERTIONS+=("lab/assert-owner.py")
 
 # Proof 11: the reader login ran S32 (Agent alerts) against the alerts seed-alerts.sql planted.
 # This container is SQL Server on Linux, where Agent alerts are not supported, so S32 lists
 # all ten conditions with that reason; the enabled-alert counts prove the msdb reads.
 python3 "$HERE/assert-alerts.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-alerts.py")
 
 # Read, as sa and independent of S35, the server's ProductVersion and its own date
 # (YYYYMMDD, server clock, as S35 uses). S35 needs no seed: its only input is the version.
@@ -196,6 +213,7 @@ echo "ok: ProductVersion|date (sa, SERVERPROPERTY/GETDATE) = $VER"
 # Proof 12: the reader login ran S35 (support dates) and its result is exactly what the date
 # table predicts for sa's version and date (normally no row: the lab image is supported).
 python3 "$HERE/assert-version.py" "$OUT/results.json" "$VER"
+PASSED_ASSERTIONS+=("lab/assert-version.py")
 
 # Read, as sa and independent of S36, how many sys.dm_server_services rows belong to this
 # engine process and that row's instant_file_initialization_enabled ('<rows>|<Y|N|NULL>').
@@ -209,6 +227,7 @@ echo "ok: engine rows|IFI (sa, sys.dm_server_services) = $IFI"
 # Proof 13: the reader login ran S36 (instant file initialization) and its result is exactly
 # what sa's own read of the engine service row predicts.
 python3 "$HERE/assert-ifi.py" "$OUT/results.json" "$IFI"
+PASSED_ASSERTIONS+=("lab/assert-ifi.py")
 
 # Read, as sa and independent of S37, the major version, MAXDOP in use and configured, and
 # the online schedulers of each usable NUMA node ('<major>|<in use>|<configured>|<n1,n2,...>').
@@ -222,6 +241,7 @@ echo "ok: major|MAXDOP|schedulers per node (sa, sys.configurations/sys.dm_os_nod
 # Proof 14: the reader login ran S37 (MAXDOP vs CPU and NUMA layout) and its result is
 # exactly what Microsoft's table predicts for sa's own read of the setting and layout.
 python3 "$HERE/assert-maxdop.py" "$OUT/results.json" "$MAXDOP"
+PASSED_ASSERTIONS+=("lab/assert-maxdop.py")
 
 # Read, as sa and independent of S38, every tempdb data file in file_id order as
 # '<name>:<size pages>:<growth>:<is_percent_growth>:<max_size>' joined by ';'.
@@ -235,6 +255,7 @@ echo "ok: tempdb data files name:size:growth:pct:max (sa, tempdb.sys.database_fi
 # Proof 15: the reader login ran S38 (tempdb file size and growth) and listed every tempdb
 # data file exactly as sa's own read predicts, with the seeded percent-growth file.
 python3 "$HERE/assert-tempdb.py" "$OUT/results.json" "$TEMPDB"
+PASSED_ASSERTIONS+=("lab/assert-tempdb.py")
 
 # Read, as sa and independent of S39, the memory model, max server memory in use, physical
 # memory in MB and the engine edition ('<model>|<max MB>|<physical MB>|<edition>').
@@ -248,6 +269,7 @@ echo "ok: model|max server memory MB|physical MB|edition (sa, sys.dm_os_sys_info
 # Proof 16: the reader login ran S39 (lock pages in memory) and its result is exactly what
 # sa's own read of the memory model, max server memory and engine edition predicts.
 python3 "$HERE/assert-lpim.py" "$OUT/results.json" "$LPIM"
+PASSED_ASSERTIONS+=("lab/assert-lpim.py")
 
 # Read, as sa and independent of S40, cost threshold for parallelism in use and configured,
 # MAXDOP in use, the visible online schedulers and the engine edition
@@ -262,6 +284,7 @@ echo "ok: ctfp|ctfp configured|maxdop|schedulers|edition (sa, sys.configurations
 # Proof 17: the reader login ran S40 (cost threshold for parallelism) and its result is exactly
 # what sa's own read of the setting, MAXDOP, schedulers and engine edition predicts.
 python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"
+PASSED_ASSERTIONS+=("lab/assert-ctfp.py")
 
 # Proof 18: the reader login ran S41 (database state): StateSingle listed as ONLINE but
 # SINGLE_USER, StateRestricted listed as ONLINE but RESTRICTED_USER (the reader's run still
@@ -270,11 +293,13 @@ python3 "$HERE/assert-ctfp.py" "$OUT/results.json" "$CTFP"
 # StateOnline not listed.
 # seed-dbstate.sql already proved as sa that no other database is non-ONLINE or non-MULTI_USER.
 python3 "$HERE/assert-dbstate.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-dbstate.py")
 
 # Proof 19: the reader login ran S42 (server permissions on public): exactly the planted
 # GRANT VIEW SERVER STATE TO public is listed; the default VIEW ANY DATABASE and endpoint
 # CONNECT grants are not. seed-public.sql already proved as sa that nothing else is granted.
 python3 "$HERE/assert-public.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-public.py")
 
 # Read, as sa and independent of S43, the server_id of the planted LabLinkFixed linked server.
 LINKID=$(echo "SET NOCOUNT ON; SELECT COALESCE((SELECT CAST(server_id AS varchar(11)) FROM sys.servers WHERE name = N'LabLinkFixed'), 'NULL');" |
@@ -288,6 +313,7 @@ echo "ok: LabLinkFixed server_id (sa, sys.servers) = $LINKID"
 # (LabLinkSelf) and per-login (LabLinkPerLogin) controls are not. seed-linked.sql already
 # proved as sa that no other catch-all fixed mapping exists.
 python3 "$HERE/assert-linked.py" "$OUT/results.json" "$LINKID"
+PASSED_ASSERTIONS+=("lab/assert-linked.py")
 
 # Read, as sa and independent of S44/S45, the planted triggers' object_id and dates
 # ('object_id|create_date|modify_date', style 120). Only CR/LF are stripped: the dates hold a space.
@@ -314,6 +340,7 @@ echo "ok: tr_MScdc_db_ddl_event (sa, sys.server_triggers) = $CDCTRIGSA"
 # seed-triggers.sql proved as sa that no other server trigger existed before it, and seed-cdc.sql
 # that CDC added only tr_MScdc_db_ddl_event.
 python3 "$HERE/assert-triggers.py" "$OUT/results.json" "$LOGONSA" "$DDLSA" "$CDCTRIGSA"
+PASSED_ASSERTIONS+=("lab/assert-triggers.py")
 
 # Read, as sa and independent of S48, every data and log file outside tempdb as
 # '<db>|<file>|<type>|<size pages>|<max_size>|<growth>|<is_percent_growth>;'.
@@ -329,6 +356,7 @@ echo "ok: data/log files outside tempdb (sa, sys.master_files): $(printf '%s' "$
 # the files sa's read predicts: GrowthSmall's 1 MB data, 63 MB data and 1 MB log files, and none
 # of its 64 MB, 10%, 1023 MB, at-max data, at-max log or growth-0 controls.
 python3 "$HERE/assert-growth.py" "$OUT/results.json" "$GROWTH"
+PASSED_ASSERTIONS+=("lab/assert-growth.py")
 
 # Read, as sa and independent of S49, 'proxy_id|user_sid|role_sid': the planted LabProxyCmd
 # proxy_id, SUSER_SID('lab_s49_user') and lab_s49_role's msdb sid (CONVERT style 1, '0x...').
@@ -345,6 +373,7 @@ echo "ok: LabProxyCmd proxy_id|lab_s49_user sid|lab_s49_role sid (sa) = $PROXYSA
 # (No sa grant: SQL Server refuses to grant a proxy to a sysadmin member.)
 # seed-proxies.sql already proved as sa that no other proxy, subsystem or grantee row exists.
 python3 "$HERE/assert-proxies.py" "$OUT/results.json" "$PROXYSA"
+PASSED_ASSERTIONS+=("lab/assert-proxies.py")
 
 # Read, as sa and independent of S50, the contained database authentication option and every
 # database's containment as 'CDA|<value_in_use>|<value>;' then 'DB|<name>|<containment>|<desc>;'.
@@ -359,6 +388,7 @@ echo "ok: contained database authentication and containment (sa, sys.configurati
 # items sa's read predicts: the server option (on) and ContainPartial (PARTIAL), not the
 # ContainNone control.
 python3 "$HERE/assert-contained.py" "$OUT/results.json" "$CONTAINED"
+PASSED_ASSERTIONS+=("lab/assert-contained.py")
 
 # Read, as sa and independent of S51, the default trace option as 'DT|<value_in_use>|<value>;'.
 # seed-dtrace.sql turned it off (0 in use and configured).
@@ -371,6 +401,7 @@ echo "ok: default trace enabled (sa, sys.configurations): $DTRACE"
 # Proof 25: the reader login ran S51 (default trace turned off) and listed exactly the one row
 # sa's read predicts: default trace enabled 0 in use and configured.
 python3 "$HERE/assert-dtrace.py" "$OUT/results.json" "$DTRACE"
+PASSED_ASSERTIONS+=("lab/assert-dtrace.py")
 
 # Read, as sa and independent of S52, the cross db ownership chaining option and every
 # database's chaining setting as 'XDB|<value_in_use>|<value>;' then
@@ -386,6 +417,7 @@ echo "ok: cross db ownership chaining and DB_CHAINING (sa, sys.configurations/sy
 # items sa's read predicts: ChainOn, not the ChainOff control, master, tempdb, msdb or the
 # server option (left at 0).
 python3 "$HERE/assert-xdbchain.py" "$OUT/results.json" "$XDBCHAIN"
+PASSED_ASSERTIONS+=("lab/assert-xdbchain.py")
 
 # Read, as sa and independent of S53, the scan for startup procs option and every startup
 # procedure in master as 'SS|<value_in_use>|<value>;' then
@@ -403,6 +435,7 @@ echo "ok: scan for startup procs and startup procedures in master (sa, sys.confi
 # lab_s53_plain control. seed-startup.sql already proved as sa that no other startup procedure
 # exists. The lab never restarts, so the planted no-op procedure never runs.
 python3 "$HERE/assert-startup.py" "$OUT/results.json" "$STARTUP"
+PASSED_ASSERTIONS+=("lab/assert-startup.py")
 
 # Read S54's own SQL with only its threshold line set to 0 (assert-plancache.py prints it), once
 # as sa and once as hc_reader, one row each as '<in use>|<configured>|<single ad hoc MB>|
@@ -425,6 +458,7 @@ echo "ok: plan cache with S54 thresholds at 0 (sa): $(printf '%s' "$PLANCACHE_SA
 # shipped 512 MB / 25% thresholds predict from sa's numbers (a lab cache is far smaller, so no
 # row), and with the thresholds at 0 the reader saw the same cache as sa, planted plans counted.
 python3 "$HERE/assert-plancache.py" "$OUT/results.json" "$PLANCACHE_SA" "$PLANCACHE_RD"
+PASSED_ASSERTIONS+=("lab/assert-plancache.py")
 
 # Read, as sa and independent of S55, the backup checksum default option as
 # 'BC|<value_in_use>|<value>;'. S55 needs no seed: the option belongs to the server, the lab never
@@ -438,6 +472,7 @@ echo "ok: backup checksum default (sa, sys.configurations): $BCDEFAULT"
 # Proof 29: the reader login ran S55 (backup checksum default) and listed exactly the rows sa's
 # read predicts: the one 'off' row on a fresh container (0 in use and configured).
 python3 "$HERE/assert-bcdefault.py" "$OUT/results.json" "$BCDEFAULT"
+PASSED_ASSERTIONS+=("lab/assert-bcdefault.py")
 
 # Read, as sa and independent of S56, every S56 option in sys.configurations as
 # 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-workers.sql configured
@@ -453,6 +488,7 @@ echo "ok: S56 engine options (sa, sys.configurations): $(printf '%s' "$LEGACYOPT
 # sa's read predicts, every column compared: the planted max worker threads row, and none of the
 # controls left at 0 (priority boost, lightweight pooling, affinity masks).
 python3 "$HERE/assert-legacyopts.py" "$OUT/results.json" "$LEGACYOPTS"
+PASSED_ASSERTIONS+=("lab/assert-legacyopts.py")
 
 # Read, as sa and independent of S57, every S57 option in sys.configurations as
 # 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-dbmailxps.sql turned
@@ -468,6 +504,7 @@ echo "ok: S57 surface-area options (sa, sys.configurations): $(printf '%s' "$SUR
 # sa's read predicts, every column compared: the planted Database Mail XPs row, remote access as
 # the container has it (default 1), and none of the controls left off (external scripts, PolyBase).
 python3 "$HERE/assert-surface2.py" "$OUT/results.json" "$SURFACE2"
+PASSED_ASSERTIONS+=("lab/assert-surface2.py")
 
 # Read, as sa and independent of S58, the fill factor option as
 # 'FF|<value_in_use>|<value>|<is_dynamic>;'. seed-fillfactor.sql configured 90; the option is
@@ -482,6 +519,7 @@ echo "ok: fill factor (sa, sys.configurations): $FILLFACTOR"
 # read predicts, every column compared: the one row with 0 in use and 90 configured, waiting for a
 # service restart (static option).
 python3 "$HERE/assert-fillfactor.py" "$OUT/results.json" "$FILLFACTOR"
+PASSED_ASSERTIONS+=("lab/assert-fillfactor.py")
 
 # Read, as sa and independent of S59, every database's delayed durability and target recovery
 # time as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<delayed_durability>|<target_recovery_time>;'
@@ -498,6 +536,7 @@ echo "ok: delayed durability and target recovery time (sa, sys.databases): $(pri
 # (ALLOWED, low) and LegacyCkpt (target recovery time 0, low); not the DurControl control or the
 # system databases.
 python3 "$HERE/assert-durability.py" "$OUT/results.json" "$DURABILITY"
+PASSED_ASSERTIONS+=("lab/assert-durability.py")
 
 # Read, as sa and independent of S60, every database's parameterization and row versioning
 # settings as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_parameterization_forced>|<snapshot_isolation_state>|<is_read_committed_snapshot_on>;'
@@ -514,6 +553,7 @@ echo "ok: parameterization and row versioning (sa, sys.databases): $(printf '%s'
 # SnapAllow (allow snapshot isolation ON) and RcsiOn (read committed snapshot ON); not the
 # VerControl control or the system databases.
 python3 "$HERE/assert-versioning.py" "$OUT/results.json" "$VERSIONING"
+PASSED_ASSERTIONS+=("lab/assert-versioning.py")
 
 # Read, as sa and independent of S62, every database's statistics update settings as
 # 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_auto_update_stats_async_on>|<is_auto_update_stats_on>;'
@@ -530,6 +570,7 @@ echo "ok: statistics update settings (sa, sys.databases): $(printf '%s' "$ASYNCS
 # statistics ON (no effect)) only; not the AsyncControl control, other lab databases (the option is
 # OFF by default) or the system databases.
 python3 "$HERE/assert-asyncstats.py" "$OUT/results.json" "$ASYNCSTATS"
+PASSED_ASSERTIONS+=("lab/assert-asyncstats.py")
 
 # Read, as sa and independent of S63, every database's auto create statistics and recursive triggers
 # settings as 'DB|<database_id>|<name>|<state>|<is_snapshot>|<is_auto_create_stats_on>|<is_recursive_triggers_on>;'
@@ -546,6 +587,7 @@ echo "ok: auto create statistics and recursive triggers settings (sa, sys.databa
 # OFF) and RecTrig (recursive triggers ON) only; not the AcsControl control, other lab databases
 # (both settings are at their defaults) or the system databases.
 python3 "$HERE/assert-autostats.py" "$OUT/results.json" "$AUTOSTATS"
+PASSED_ASSERTIONS+=("lab/assert-autostats.py")
 
 # Read, as sa and independent of S64, every S64 option in sys.configurations as
 # 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-tuning.sql set network
@@ -564,6 +606,7 @@ echo "ok: S64 tuning options (sa, sys.configurations): $(printf '%s' "$TUNING" |
 # none of the controls left at their defaults (query governor, query wait, min memory per query,
 # index create memory).
 python3 "$HERE/assert-tuning.py" "$OUT/results.json" "$TUNING"
+PASSED_ASSERTIONS+=("lab/assert-tuning.py")
 
 # Read, as sa and independent of S65, the blocked process threshold option as
 # 'BPT|<value_in_use>|<value>|<is_dynamic>;'. seed-bpt.sql set it to 3 (dynamic, so in use).
@@ -577,6 +620,7 @@ echo "ok: blocked process threshold (sa, sys.configurations): $BPT"
 # read predicts, every column compared: the one row with 3 seconds in use and configured, concern
 # medium (under 5 seconds).
 python3 "$HERE/assert-bpt.py" "$OUT/results.json" "$BPT"
+PASSED_ASSERTIONS+=("lab/assert-bpt.py")
 
 # Read, as sa and independent of S66, the three S66 options as
 # 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-minmem.sql set min server
@@ -591,6 +635,7 @@ echo "ok: S66 options (sa, sys.configurations): $MINMEM"
 # rows sa's read predicts, every column compared: the planted min server memory row (512 in use and
 # configured, low, far below max server memory) and the planted cursor threshold row (1000, low).
 python3 "$HERE/assert-minmem.py" "$OUT/results.json" "$MINMEM"
+PASSED_ASSERTIONS+=("lab/assert-minmem.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
@@ -601,3 +646,9 @@ echo "ok: change data capture and replication flags (sa, sys.databases, before a
 # log_reuse_wait); not the CdcControl control or the system databases. Exit 4 = sa's two reads
 # differ (a checkpoint moved log_reuse_wait_desc): inconclusive, not evidence; rerun the lab.
 python3 "$HERE/assert-cdc.py" "$OUT/results.json" "$CDCFLAGS_PRE" "$CDCFLAGS"
+PASSED_ASSERTIONS+=("lab/assert-cdc.py")
+
+# All dedicated assertions returned zero; retain raw collection byte-for-byte.
+# This separate artifact is not the redacted/synthetic docs sample.
+python3 -m sqlhc.lab_proofs finalize "$OUT-proof/sources.json" \
+  "$OUT/results.json" "$OUT-proof/raw-bound-results.json" "${PASSED_ASSERTIONS[@]}"
