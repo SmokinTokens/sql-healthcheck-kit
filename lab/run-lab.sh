@@ -72,6 +72,8 @@ as_sa "$HERE/seed-dbmailxps.sql"
 as_sa "$HERE/seed-fillfactor.sql"
 # seed-tuning runs RECONFIGURE too, so it also runs before seed-plancache.
 as_sa "$HERE/seed-tuning.sql"
+# seed-bpt runs RECONFIGURE too, so it also runs before seed-plancache.
+as_sa "$HERE/seed-bpt.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -560,6 +562,19 @@ echo "ok: S64 tuning options (sa, sys.configurations): $(printf '%s' "$TUNING" |
 # none of the controls left at their defaults (query governor, query wait, min memory per query,
 # index create memory).
 python3 "$HERE/assert-tuning.py" "$OUT/results.json" "$TUNING"
+
+# Read, as sa and independent of S65, the blocked process threshold option as
+# 'BPT|<value_in_use>|<value>|<is_dynamic>;'. seed-bpt.sql set it to 3 (dynamic, so in use).
+BPT=$(echo "SET NOCOUNT ON; SELECT CONCAT('BPT|', COALESCE((SELECT CAST(CAST(value_in_use AS int) AS varchar(11)) + '|' + CAST(CAST(value AS int) AS varchar(11)) + '|' + CAST(CAST(is_dynamic AS int) AS varchar(1)) FROM sys.configurations WHERE name = 'blocked process threshold (s)'), 'NULL|NULL|NULL'), ';');" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '[:space:]') || BPT=""
+case "$BPT" in ''|*[!A-Za-z0-9_\|\;-]*) echo "FAIL: could not read blocked process threshold as sa"; exit 1;; esac
+echo "ok: blocked process threshold (sa, sys.configurations): $BPT"
+
+# Proof 39: the reader login ran S65 (blocked process threshold) and listed exactly the rows sa's
+# read predicts, every column compared: the one row with 3 seconds in use and configured, concern
+# medium (under 5 seconds).
+python3 "$HERE/assert-bpt.py" "$OUT/results.json" "$BPT"
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1

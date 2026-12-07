@@ -2534,6 +2534,66 @@ ORDER BY 1""",
                "the restart with the owner. This check reads sys.configurations only: it does not read the "
                "workload, connection counts, memory grant waits or client packet sizes.",
     },
+    {
+        # Server option 'blocked process threshold (s)' (advanced, dynamic; 0-86,400 seconds; default
+        # 0 = no blocked process reports). One row when the value in use or the configured value is
+        # not 0, with the value in use, the configured value, the default and whether a change waits
+        # for RECONFIGURE (is_dynamic). concern: medium when the value in use or the configured value
+        # is 1-4 seconds (Microsoft's best-practice rule wants 0 or 5 seconds or more; low values can
+        # substantially increase the number of reports), low at 5 or more (reports are on, usually on
+        # purpose so an Extended Events session, trace or alert can collect them). The note and Fix
+        # are conditional. Reads sys.configurations only (the reader already does; no new grant). It
+        # does not read Extended Events sessions, traces, alerts or blocking. Fail closed: no option
+        # row, or a value outside the documented 0-86,400, gives an 'unknown' row, stored as a check
+        # error (not judged). S56, S58 and S64 options are not repeated.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/blocked-process-threshold-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/policy-based-management/increase-or-disable-blocked-process-threshold
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/event-classes/blocked-process-report-event-class
+        "id": "S65", "title": "Blocked process threshold on (under 5 seconds is not recommended), or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT CAST(c.in_use AS varchar(11)), CAST(c.cfg AS varchar(11)), '0',
+ CASE WHEN c.in_use BETWEEN 1 AND 4 OR c.cfg BETWEEN 1 AND 4 THEN 'medium' ELSE 'low' END,
+ CASE WHEN c.cfg = c.in_use THEN 'none'
+  WHEN c.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.in_use = 0
+   THEN 'off (0) in use; the configured value is not in use yet'
+  WHEN c.in_use < 5
+   THEN 'on below 5 seconds: blocked process reports for tasks blocked this long; Microsoft recommends 0 (off) or 5 seconds or more, as low values can greatly increase the number of reports'
+  ELSE 'on: blocked process reports for tasks blocked at least this long; often set on purpose so an Extended Events session, trace or alert can collect them' END
+FROM (SELECT CAST(value_in_use AS int) AS in_use, CAST(value AS int) AS cfg,
+  CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'blocked process threshold (s)') c
+WHERE (c.in_use <> 0 OR c.cfg <> 0)
+ AND c.in_use BETWEEN 0 AND 86400 AND c.cfg BETWEEN 0 AND 86400
+UNION ALL
+SELECT 'unknown', 'unknown', '0', 'unknown', 'unknown',
+ 'unknown: no blocked process threshold (s) value in sys.configurations, or a value outside 0-86400'
+WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'blocked process threshold (s)'
+ AND CAST(c2.value_in_use AS int) BETWEEN 0 AND 86400 AND CAST(c2.value AS int) BETWEEN 0 AND 86400)""",
+        "cols": ["bpt_in_use", "bpt_configured", "default_value", "concern", "pending", "note"],
+        # bpt_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "bpt_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read a documented blocked process threshold "
+                              "value in sys.configurations"},
+        "severity": "medium",
+        "fix": "Ask the server owner why the threshold was set before changing it: blocked process reports "
+               "are usually turned on on purpose, so a monitoring tool, an Extended Events session, a trace "
+               "or a SQL Agent alert can collect them. Find what collects them first (sys.server_event_sessions "
+               "for the blocked_process_report event, active traces, alerts) and agree with its owner. The "
+               "concern column ranks each row. Under 5 seconds (medium): Microsoft's best-practice rule says "
+               "set it to 0 (off) or 5 seconds or more, because low values can greatly increase the number "
+               "of reports when many tasks are blocked; a common choice is the lowest value the monitoring "
+               "needs, 5 or more. 5 seconds or more (low): no change is needed if the reports are wanted; set "
+               "it to 0 only if the owner confirms nothing uses them, since turning it off stops those reports "
+               "and any alert that depends on them. Microsoft says reporting is best effort, not real time. "
+               "To change it, record the current value and value in use first so it can be set back, then "
+               "in an agreed window run sp_configure 'blocked process threshold', <seconds>; RECONFIGURE; "
+               "(advanced option; it takes effect without a restart). The pending column says whether a "
+               "configured value waits for RECONFIGURE. This check reads sys.configurations only: it does "
+               "not read Extended Events sessions, traces, alerts or current blocking.",
+    },
 ]
 
 DB_CHECKS = [
