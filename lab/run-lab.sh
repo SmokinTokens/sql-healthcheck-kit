@@ -74,6 +74,8 @@ as_sa "$HERE/seed-fillfactor.sql"
 as_sa "$HERE/seed-tuning.sql"
 # seed-bpt runs RECONFIGURE too, so it also runs before seed-plancache.
 as_sa "$HERE/seed-bpt.sql"
+# seed-minmem runs RECONFIGURE too, so it also runs before seed-plancache.
+as_sa "$HERE/seed-minmem.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -575,6 +577,20 @@ echo "ok: blocked process threshold (sa, sys.configurations): $BPT"
 # read predicts, every column compared: the one row with 3 seconds in use and configured, concern
 # medium (under 5 seconds).
 python3 "$HERE/assert-bpt.py" "$OUT/results.json" "$BPT"
+
+# Read, as sa and independent of S66, the three S66 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-minmem.sql set min server
+# memory 512 and cursor threshold 1000 (dynamic, so in use) and left max server memory at the default.
+MINMEM=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('min server memory (MB)', 'max server memory (MB)', 'cursor threshold') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || MINMEM=""
+case "$MINMEM" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read min server memory, max server memory and cursor threshold as sa"; exit 1;; esac
+echo "ok: S66 options (sa, sys.configurations): $MINMEM"
+
+# Proof 40: the reader login ran S66 (min server memory, cursor threshold) and listed exactly the
+# rows sa's read predicts, every column compared: the planted min server memory row (512 in use and
+# configured, low, far below max server memory) and the planted cursor threshold row (1000, low).
+python3 "$HERE/assert-minmem.py" "$OUT/results.json" "$MINMEM"
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
