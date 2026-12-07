@@ -186,7 +186,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(S71["severity"], "low")
         self.assertEqual(S71["area"], "Configuration")
         self.assertIn(S71["area"], AREA_RANK)
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S71")
+        ids = [c["id"] for c in SERVER_CHECKS]
+        self.assertEqual(ids[ids.index("S71") + 1], "S72")
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
         guard(S71["sql"])
 
@@ -268,7 +269,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S71 | `automatic soft-NUMA disabled` not 0", readme)
         for phrase in ("S71 (low) reads the server options", "Lab proof 45", "lab/seed-numaph.sql",
                        "lab/assert-numaph.py", "The sample report shows the lab result: S71 lists",
-                       "75 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "76 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s71_result(self):

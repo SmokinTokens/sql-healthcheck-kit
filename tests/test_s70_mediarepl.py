@@ -227,7 +227,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S70 | `media retention` not 0", readme)
         for phrase in ("S70 (low) reads the server options", "Lab proof 44", "lab/seed-mediarepl.sql",
                        "lab/assert-mediarepl.py", "The sample report shows the lab result: S70 lists",
-                       "75 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "76 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s70_result(self):
