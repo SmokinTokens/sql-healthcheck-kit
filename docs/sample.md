@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 59 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 60 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 27 medium, 20 low** findings.
+**4 high, 27 medium, 21 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -71,6 +71,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S60 Forced parameterization or row versioning (snapshot isolation, read committed snapshot) in user databases - \(instance\): 3 item(s)
 - **LOW** S61 Change data capture or replication (publication, merge publication, distribution) in user databases - \(instance\): 1 item(s)
 - **LOW** S62 Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases - \(instance\): 2 item(s)
+- **LOW** S68 Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -531,6 +532,15 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | StatsAsync | ON | ON: queries can compile with out\-of\-date statistics while a background request updates them, so a plan may suit the data badly until then; may be deliberate for more predictable response times |
 
 **Fix:** Change nothing until each listed database's owner says whether the setting is intended: it is often deliberate, and this check only makes it visible. Never turn it off as routine cleanup. Microsoft says that with AUTO_UPDATE_STATISTICS_ASYNC, queries compile with the existing statistics even when they are out of date, and the update follows soon after; it can give more predictable response times. Microsoft suggests synchronous updates around operations that change much of the data (a truncate or a large bulk update) unless statistics are updated by hand afterwards, so if the owner suspects bad plans, update statistics after large data changes before changing the option. Microsoft also says to set it OFF before putting a database in SINGLE_USER mode, because its background request holds a connection to the database. On SQL Server 2022 and later, the ASYNC_STATS_UPDATE_WAIT_AT_LOW_PRIORITY database scoped configuration can reduce blocking from the background update. An ON (no effect) row means AUTO_UPDATE_STATISTICS is OFF, so the option does nothing until that is on (D12 lists it). Record the current value, test with the owner and change the setting only in an agreed window. Databases that are not ONLINE are not judged here (S41 lists them). This check reads sys.databases and sys.master_files only: it does not read statistics or their age.
+
+### S68 [LOW] Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | language_in_use | language_configured | pending | note |
+|---|---|---|---|---|---|---|---|
+| default language | 23 | 23 | 0 | British English \(langid 23, dateformat dmy, datefirst 1\) | British English \(langid 23, dateformat dmy, datefirst 1\) | none | logins created without DEFAULT\_LANGUAGE get this language; it sets their date format and first day of the week and the language of server messages, so a date string such as 01/02/2026 can convert to another date than on a us\_english server; existing logins keep their own language and a client can set another per session; may be deliberate |
+| two digit year cutoff | 2030 | 2030 | 2049 | n/a | n/a | none | two\-digit years in date strings convert to years 1931 to 2030 \(default 2049: 1950 to 2049\), so the same string can give another century than on a default server; Microsoft recommends four\-digit years; may be deliberate, for example to match OLE Automation clients, which use 2030 |
+
+**Fix:** These options are often set on purpose, so ask the server owner why each listed option was set before changing anything, and find which applications send date strings. Two digit year cutoff: it decides the century of two-digit years in date strings SQL Server converts (the default 2049 reads 50 as 1950 and 49 as 2049); Microsoft says leave it at the default for backward compatibility and use four-digit years. Changing it back changes how existing two-digit strings convert, so test against the real applications first. Default language: it applies only to logins created afterwards without DEFAULT_LANGUAGE; existing logins keep their own language (see sys.server_principals.default_language_name), and a client can set another per session. The language sets the date format, the first day of the week and the language of server messages. Changing the option does not change existing logins; change a login's language only with its owner (ALTER LOGIN ... WITH DEFAULT_LANGUAGE). In code, prefer language-independent date strings (yyyymmdd, or yyyy-mm-ddThh:mm:ss) so results do not depend on either setting. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (two digit year cutoff is an advanced option; both take effect without a restart). The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations and sys.syslanguages only: it does not read logins' own languages, contained database languages, client session settings or application date handling.
 
 ## Context (no action implied)
 
