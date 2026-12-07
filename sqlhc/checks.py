@@ -2815,7 +2815,7 @@ ORDER BY 1""",
         # named by sys.syslanguages (alias, dateformat, datefirst), or the bare langid when no
         # sys.syslanguages row is visible. Both rows are low concern: the settings change how date
         # strings convert (two-digit years; date format and first day of the week for new logins)
-        # and the language of system messages, and may be deliberate. The note and Fix are
+        # and the language of server messages, and may be deliberate. The note and Fix are
         # conditional. Reads sys.configurations and sys.syslanguages only (no new grant). S56, S58,
         # S64, S65, S66 and S67 options are not repeated. Fail closed: an option with no row, more
         # than one row, or a value outside its documented range gives an 'unknown' row, stored as
@@ -2839,7 +2839,7 @@ ORDER BY 1""",
   ELSE 'configured value waits for a service restart (static option)' END,
  CASE WHEN l.iu = 0
    THEN 'us_english (0) in use; the configured language is not in use yet; once applied, logins created afterwards without DEFAULT_LANGUAGE get it'
-  ELSE 'logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first day of the week and the language of system messages, so a date string such as 01/02/2026 can convert to another date than on a us_english server; existing logins keep their own language and a client can set another per session; may be deliberate' END
+  ELSE 'logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first day of the week and the language of server messages, so a date string such as 01/02/2026 can convert to another date than on a us_english server; existing logins keep their own language and a client can set another per session; may be deliberate' END
 FROM (SELECT CAST(value_in_use AS int) AS iu, CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
  FROM sys.configurations WHERE name = 'default language') l
 WHERE (l.iu <> 0 OR l.cfg <> 0)
@@ -2882,7 +2882,7 @@ ORDER BY 1""",
                "convert, so test against the real applications first. Default language: it applies only to logins "
                "created afterwards without DEFAULT_LANGUAGE; existing logins keep their own language (see "
                "sys.server_principals.default_language_name), and a client can set another per session. The "
-               "language sets the date format, the first day of the week and the language of system messages. "
+               "language sets the date format, the first day of the week and the language of server messages. "
                "Changing the option does not change existing logins; change a login's language only with its "
                "owner (ALTER LOGIN ... WITH DEFAULT_LANGUAGE). In code, prefer language-independent date "
                "strings (yyyymmdd, or yyyy-mm-ddThh:mm:ss) so results do not depend on either setting. To change "

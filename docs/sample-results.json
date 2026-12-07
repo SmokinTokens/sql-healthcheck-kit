@@ -952,7 +952,7 @@
       "British English (langid 23, dateformat dmy, datefirst 1)",
       "British English (langid 23, dateformat dmy, datefirst 1)",
       "none",
-      "logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first day of the week and the language of system messages, so a date string such as 01/02/2026 can convert to another date than on a us_english server; existing logins keep their own language and a client can set another per session; may be deliberate"
+      "logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first day of the week and the language of server messages, so a date string such as 01/02/2026 can convert to another date than on a us_english server; existing logins keep their own language and a client can set another per session; may be deliberate"
      ],
      [
       "two digit year cutoff",

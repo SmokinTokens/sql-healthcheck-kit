@@ -1055,7 +1055,7 @@ session settings or application date handling. Lab proof 42 (`lab/seed-datelang.
 messages) and two digit year cutoff 2030 on the throwaway container before the reader login is
 created, so the reader runs every check under a `dmy` language; it reads both options and the
 language row as sa and checks that every column of the reader's rows matches. British English keeps
-English system messages, which the kit matches in its own error handling. The pending, us_english in
+English server messages, which the kit matches in its own error handling. The pending, us_english in
 use, language-not-visible and not-judged branches have offline tests only.
 The sample report shows the lab result: S68 lists `default language` (British English) and `two digit year cutoff` (2030).
 
