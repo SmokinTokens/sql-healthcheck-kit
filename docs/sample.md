@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 27 medium, 21 low** findings.
+**4 high, 27 medium, 22 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -72,6 +72,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S61 Change data capture or replication (publication, merge publication, distribution) in user databases - \(instance\): 1 item(s)
 - **LOW** S62 Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases - \(instance\): 2 item(s)
 - **LOW** S68 Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting - \(instance\): 2 item(s)
+- **LOW** S69 Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting - \(instance\): 3 item(s)
 
 ## Findings
 
@@ -542,6 +543,16 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are often set on purpose, so ask the server owner why each listed option was set before changing anything, and find which applications send date strings. Two digit year cutoff: it decides the century of two-digit years in date strings SQL Server converts (the default 2049 reads 50 as 1950 and 49 as 2049); Microsoft says leave it at the default for backward compatibility and use four-digit years. Changing it back changes how existing two-digit strings convert, so test against the real applications first. Default language: it applies only to logins created afterwards without DEFAULT_LANGUAGE; existing logins keep their own language (see sys.server_principals.default_language_name), and a client can set another per session. The language sets the date format, the first day of the week and the language of server messages. Changing the option does not change existing logins; change a login's language only with its owner (ALTER LOGIN ... WITH DEFAULT_LANGUAGE). In code, prefer language-independent date strings (yyyymmdd, or yyyy-mm-ddThh:mm:ss) so results do not depend on either setting. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (two digit year cutoff is an advanced option; both take effect without a restart). The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations and sys.syslanguages only: it does not read logins' own languages, contained database languages, client session settings or application date handling.
 
+### S69 [LOW] Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | pending | note |
+|---|---|---|---|---|---|
+| access check cache bucket count | 256 | 256 | 0 | none | number of hash buckets of the access check result cache set by hand \(0 lets SQL Server manage it; on SQL Server 2016 and later that means 256\); Microsoft recommends changing it only when Microsoft support directs, with bucket count to quota at 1:4; may be deliberate |
+| access check cache quota | 1024 | 1024 | 0 | none | number of entries the access check result cache holds set by hand \(0 lets SQL Server manage it; on SQL Server 2016 and later that means 1,024\); Microsoft recommends changing it only when Microsoft support directs, with bucket count to quota at 1:4; may be deliberate |
+| remote login timeout \(s\) | 0 | 0 | 10 | none | remote login timeout 0: logins this server makes to linked servers wait without a time\-out, unless a linked server sets its own connect timeout, so an unreachable remote server can hold the session; the default is 10 seconds; may be deliberate |
+
+**Fix:** These options are usually left at their defaults, so ask the server owner why each listed option was set before changing anything. Remote login timeout 0: logins this server makes to linked servers wait without a time-out unless a linked server sets its own connect timeout (sp_serveroption 'connect timeout'; see connect_timeout in sys.servers), so an unreachable remote server can hold a session and any locks it has; the default is 10 seconds. Agree a limit with the owners of the linked server jobs, longer than the slowest expected remote login, since a time-out makes that login fail. Access check cache bucket count or quota not 0: 0 lets SQL Server size the access check result cache itself, and Microsoft recommends changing these options only when Microsoft support directs, with bucket count to quota at 1:4. Find out whether support asked for the value and whether that reason still holds before setting it back to 0: a smaller cache can raise CPU use when permissions are checked again, and a larger one uses more memory. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both access check cache options are advanced options; all three take effect without a restart). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read linked server settings, the access check cache's actual size or memory use, or remote login workloads.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -583,7 +594,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S69: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
