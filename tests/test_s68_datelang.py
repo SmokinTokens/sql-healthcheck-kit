@@ -174,7 +174,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(S68["severity"], "low")
         self.assertEqual(S68["area"], "Configuration")
         self.assertIn(S68["area"], AREA_RANK)
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S68")
+        self.assertIn("S68", [c["id"] for c in SERVER_CHECKS])
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
         guard(S68["sql"])
 
@@ -232,7 +232,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S68 | `default language` away from the default 0 (us_english)", readme)
         for phrase in ("S68 (low) reads the server options", "Lab proof 42", "lab/seed-datelang.sql",
                        "lab/assert-datelang.py", "The sample report shows the lab result: S68 lists",
-                       "72 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "73 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s68_result(self):

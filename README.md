@@ -105,6 +105,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S61 | User databases with change data capture on, or marked as a transactional/snapshot publication, merge publication or distribution database, with `log_reuse_wait_desc`; usually deliberate; listed for owner review and monitoring of the relevant processes | low |
 | S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so stale-statistics plans are visible | low |
 | S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or `RECURSIVE_TRIGGERS` ON (low concern); only non-default values are listed | medium |
+| S69 | `remote login timeout (s)` 0 (logins this server makes to linked servers wait without a time-out unless a linked server sets its own connect timeout) or `access check cache bucket count` / `access check cache quota` not 0 (set by hand; Microsoft advises changing them only when support directs), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
@@ -1059,6 +1060,30 @@ English server messages, which the kit matches in its own error handling. The pe
 use, language-not-visible and not-judged branches have offline tests only.
 The sample report shows the lab result: S68 lists `default language` (British English) and `two digit year cutoff` (2030).
 
+S69 (low) reads the server options
+[`remote login timeout (s)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-login-timeout-server-configuration-option),
+[`access check cache bucket count` and `access check cache quota`](https://learn.microsoft.com/sql/database-engine/configure-windows/access-check-cache-server-configuration-options)
+in `sys.configurations`, which the reader already reads; no new grant. It lists one row per option
+with the value in use, the configured value, the default and a `pending` column (all three options
+are dynamic). Remote login timeout is listed when it is `0` in use or configured: logins this server
+makes to linked servers then wait without a time-out, unless a linked server sets its own
+[`connect timeout`](https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-serveroption-transact-sql),
+so an unreachable remote server can hold the session; the default is 10 seconds. Each access check
+cache option is listed when it is not `0` in use or configured: `0` lets SQL Server size the cache
+itself (on SQL Server 2016 and later, 256 buckets and 1,024 entries), and Microsoft recommends
+changing these options only when Microsoft support directs, with bucket count to quota at 1:4. All
+rows are low concern, since each setting may be deliberate. The note and Fix are conditional and ask
+the owner first; they never set an option without recording its current value. S56, S58, S64, S65,
+S66, S67 and S68 options are not repeated. If any of the three options has no single
+`sys.configurations` row, or a value outside its documented range, S69 returns an `unknown` row,
+stored as a check error (not judged), never a pass. S69 does not read linked server settings, the
+access check cache's actual size or memory use, or remote login workloads. Lab proof 43
+(`lab/seed-loginacc.sql`, `lab/assert-loginacc.py`) sets remote login timeout 0 and access check
+cache bucket count 256 and quota 1024 on the throwaway container (the lab never logs in to a linked
+server), reads the three options as sa and checks that every column of the reader's rows matches.
+The pending and not-judged branches have offline tests only.
+The sample report shows S69 as not run until the lab has run on this version.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1425,7 +1450,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 72 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 73 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

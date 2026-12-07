@@ -965,6 +965,9 @@
       "two-digit years in date strings convert to years 1931 to 2030 (default 2049: 1950 to 2049), so the same string can give another century than on a default server; Microsoft recommends four-digit years; may be deliberate, for example to match OLE Automation clients, which use 2030"
      ]
     ]
+   },
+   "S69": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
