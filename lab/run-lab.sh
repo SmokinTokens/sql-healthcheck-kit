@@ -99,6 +99,9 @@ as_sa "$HERE/seed-loginacc.sql"
 # 7 and max text repl size -1. Every lab BACKUP ... WITH INIT (seed-demo, seed-tlog, seed-certs) runs
 # before it, and no later step writes a backup, so the retention never stops a lab backup.
 as_sa "$HERE/seed-mediarepl.sql"
+# seed-adr runs RECONFIGURE too, so it also runs before seed-plancache, and before seed-numaph (no
+# RECONFIGURE may follow seed-numaph). It sets ADR Cleaner Thread Count 2 and ADR Preallocation Factor 8.
+as_sa "$HERE/seed-adr.sql"
 # seed-numaph runs RECONFIGURE too, so it also runs before seed-plancache. It sets PH timeout 120
 # (dynamic, in use) and then turns automatic soft-NUMA off (static: 1 configured, the default 0 stays
 # in use because the lab never restarts). No later step runs RECONFIGURE.
@@ -735,6 +738,23 @@ echo "ok: S71 options (sa, sys.configurations): $NUMAPH"
 # configured with 0 in use, waiting for a service restart; PH timeout 120 in use and configured).
 python3 "$HERE/assert-numaph.py" "$OUT/results.json" "$NUMAPH"
 PASSED_ASSERTIONS+=("lab/assert-numaph.py")
+
+# Read, as sa and independent of S72, the two S72 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>|<minimum>|<maximum>;' (ordered by name), then the count of
+# databases with accelerated database recovery on as 'A|<count>;'. seed-adr.sql configured ADR Cleaner
+# Thread Count 2 and ADR Preallocation Factor 8. The assert takes each option's valid range from that row's
+# own minimum and maximum.
+ADRREAD=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('ADR Cleaner Thread Count', 'ADR Preallocation Factor') ORDER BY name; SELECT CONCAT('A|', CAST(COUNT(*) AS varchar(20)), ';') FROM sys.databases WHERE is_accelerated_database_recovery_on = 1;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || ADRREAD=""
+case "$ADRREAD" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read ADR Cleaner Thread Count, ADR Preallocation Factor and the ADR database count as sa"; exit 1;; esac
+echo "ok: S72 options and ADR database count (sa, sys.configurations, sys.databases): $ADRREAD"
+
+# Proof 46: the reader login ran S72 (ADR Cleaner Thread Count, ADR Preallocation Factor) and listed
+# exactly the rows sa's read predicts, every column compared: the planted rows (cleaner threads 2,
+# preallocation factor 8) with sa's ADR database count.
+python3 "$HERE/assert-adr.py" "$OUT/results.json" "$ADRREAD"
+PASSED_ASSERTIONS+=("lab/assert-adr.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1

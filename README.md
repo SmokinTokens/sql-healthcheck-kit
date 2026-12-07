@@ -109,6 +109,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
 | S70 | `media retention` not 0 (a later `BACKUP ... WITH INIT` onto a reused file stops until older backup sets expire, unless it uses `SKIP` or `FORMAT`) or `max text repl size (B)` not 65536 (the LOB size limit for transactional replication and change data capture; `-1` = no limit), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S71 | `automatic soft-NUMA disabled` not 0 (SQL Server does not split a NUMA node or socket with more than eight physical cores into soft-NUMA nodes at startup; static, so a change waits for a service restart) or `PH timeout (s)` not 60 (how long the full-text protocol handler waits to connect to a database), or a change waiting; may be deliberate | low |
+| S72 | `ADR Cleaner Thread Count` not 1 (more threads clean the persistent version store of accelerated database recovery faster but use more CPU) or `ADR Preallocation Factor` not 4 (how many chunks of version store pages are allocated ahead; 0 is a known SQL Server 2019 issue, too high can contend with other allocations), or a change waiting; shows how many databases have accelerated database recovery on; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -1147,6 +1148,37 @@ two options as sa and checks that every column of the reader's rows matches. The
 soft-NUMA off in use, PH timeout below the default and a pending PH timeout have offline tests only.
 The sample report shows the lab result: S71 lists `automatic soft-NUMA disabled` (waiting for a restart) and `PH timeout (s)`.
 
+S72 (low) reads the server options
+[`ADR Cleaner Thread Count`](https://learn.microsoft.com/sql/database-engine/configure-windows/adr-cleaner-thread-count-configuration-option)
+and
+[`ADR Preallocation Factor`](https://learn.microsoft.com/sql/database-engine/configure-windows/adr-preallocation-factor-server-configuration-option)
+in `sys.configurations`, and counts the databases with `is_accelerated_database_recovery_on = 1` in
+`sys.databases`; the reader already reads both, so no new grant. Both options serve accelerated
+database recovery (ADR) and matter only for databases that have it on. It lists one row per option
+with the value in use, the configured value, the default, a `pending` column that follows
+`is_dynamic`, and `adr_databases` (the count of ADR databases this login can see; names are not
+listed). ADR Cleaner Thread Count is listed when it is not `1` in use or configured: more cleaner
+threads can remove unneeded page versions from the persistent version store faster but use more CPU,
+and Microsoft advises raising it only in small steps after checking that cleanup is not slowed or
+blocked by the workload. ADR Preallocation Factor is listed when it is not `4` in use or configured:
+it sets how many chunks of version store pages (commonly 512 pages each) a background thread
+allocates ahead of user DML; Microsoft documents `0` as a known issue on SQL Server 2019 CU12 and
+earlier and warns that a value set too high can contend with other allocations. All rows are low
+concern and may be deliberate. The note and Fix are conditional and ask the owner first, ask for a
+performance baseline, record the current value before any change, and change one option at a time.
+S56, S58 and S64 to S71 options are not repeated, and `ADR cleaner retry timeout (min)` is not read.
+The valid range is read from the `minimum` and `maximum` columns of each option's own
+`sys.configurations` row, never hard-coded. If either option has no single row, or a value outside
+that range (or a NULL minimum or maximum), or an `is_dynamic` other than 0 or 1, S72 returns an
+`unknown` row, stored as a check error (not judged), never a pass. Before SQL Server 2019 the options
+and the `sys.databases` column do not exist, so S72 errors there and the report lists it as not run.
+S72 does not read persistent version store size, cleaner activity, Extended Events or CPU use. Lab
+proof 46 (`lab/seed-adr.sql`, `lab/assert-adr.py`) configures ADR Cleaner Thread Count 2 and ADR
+Preallocation Factor 8 on the throwaway container, reads the two options and the ADR database count
+as sa, and checks that every column of the reader's rows matches. The not-judged branch, values at
+or below the defaults, a pending value and a nonzero ADR database count have offline tests only.
+The sample report shows S72 as not run until the next lab run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1513,7 +1545,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 75 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 76 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

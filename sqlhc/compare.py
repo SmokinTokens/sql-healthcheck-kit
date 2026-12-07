@@ -177,6 +177,10 @@ KEY_COLS = {
     # S71: one row per listed option (automatic soft-NUMA disabled, PH timeout), keyed on the option
     # name; values, pending and note are details, so a change is changed, not fixed plus new.
     "S71": ["option"],
+    # S72: one row per listed option (ADR Cleaner Thread Count, ADR Preallocation Factor), keyed on the
+    # option name; values, pending, adr_databases and note are details, so a change is changed, not
+    # fixed plus new.
+    "S72": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

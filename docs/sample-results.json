@@ -1033,6 +1033,9 @@
       "the full-text protocol handler waits 120 second(s), more than the default 60, to connect to a database before it reports a time-out for the row; Microsoft suggests a higher value when connections time out because of temporary network issues; only matters where full-text indexes are populated; may be deliberate"
      ]
     ]
+   },
+   "S72": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
