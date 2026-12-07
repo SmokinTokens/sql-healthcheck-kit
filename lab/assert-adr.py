@@ -34,9 +34,10 @@ NOTE_CLEANER_DEFAULT = "default 1 in use; the configured value is not in use yet
 NOTE_CLEANER_HEAD = "the ADR cleaner may use up to "
 NOTE_CLEANER_TAIL = (" threads (default 1; never more than the logical CPUs) to remove page versions that are no "
                      "longer needed from the persistent version store; more threads can clean faster but use more "
-                     "CPU; Microsoft advises small steps, and only after checking that cleanup is not slowed or "
-                     "blocked by the workload; matters only for databases with accelerated database recovery on "
-                     "(adr_databases); may be deliberate")
+                     "CPU; the setting is used from SQL Server 2022 and in Azure SQL Managed Instance, so on SQL "
+                     "Server 2019 cleanup stays single-threaded whatever the value; Microsoft advises small steps, "
+                     "and only after checking that cleanup is not slowed or blocked by the workload; matters only "
+                     "for databases with accelerated database recovery on (adr_databases); may be deliberate")
 NOTE_PREALLOC_DEFAULT = "default 4 in use; the configured value is not in use yet"
 NOTE_PREALLOC_ZERO = ("ADR preallocation factor 0 in use; Microsoft documents 0 as a known issue on SQL Server 2019 "
                       "CU12 and earlier and recommends the designed default 4; matters only for databases with "

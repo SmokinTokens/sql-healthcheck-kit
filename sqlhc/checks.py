@@ -3177,7 +3177,9 @@ ORDER BY 1""",
                "full-text catalogs or crawl logs.",
     },
     {
-        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1) and 'ADR Preallocation
+        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; the row exists from
+        # SQL Server 2019, but Learn says the setting is used from SQL Server 2022 and in Azure SQL Managed
+        # Instance; 2019 cleanup stays single-threaded, and the note and Fix say so) and 'ADR Preallocation
         # Factor' (advanced; default 4; minimum 0). Both serve accelerated database recovery (ADR): the
         # cleaner removes page versions that are no longer needed from the persistent version store (PVS),
         # and the preallocation factor sets how many chunks of PVS pages (commonly 512 pages each) a
@@ -3209,7 +3211,7 @@ ORDER BY 1""",
  CAST(a.n AS varchar(20)),
  CASE WHEN t.iu = 1
    THEN 'default 1 in use; the configured value is not in use yet'
-  ELSE CONCAT('the ADR cleaner may use up to ', CAST(t.iu AS varchar(20)), ' threads (default 1; never more than the logical CPUs) to remove page versions that are no longer needed from the persistent version store; more threads can clean faster but use more CPU; Microsoft advises small steps, and only after checking that cleanup is not slowed or blocked by the workload; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate') END
+  ELSE CONCAT('the ADR cleaner may use up to ', CAST(t.iu AS varchar(20)), ' threads (default 1; never more than the logical CPUs) to remove page versions that are no longer needed from the persistent version store; more threads can clean faster but use more CPU; the setting is used from SQL Server 2022 and in Azure SQL Managed Instance, so on SQL Server 2019 cleanup stays single-threaded whatever the value; Microsoft advises small steps, and only after checking that cleanup is not slowed or blocked by the workload; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate') END
 FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
   CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
  FROM sys.configurations WHERE name = 'ADR Cleaner Thread Count') t
@@ -3260,7 +3262,9 @@ ORDER BY 1""",
                "matter only for databases with accelerated database recovery on; the adr_databases column counts "
                "them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). "
                "Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft "
-               "suggests raising it only when the persistent version store shrinks too slowly, in small steps "
+               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL "
+               "Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no "
+               "effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
                "(for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long "
                "transactions or other workload causes (see Monitor and troubleshoot accelerated database "
                "recovery); more threads use more CPU, so a raised value can be deliberate on servers with many "

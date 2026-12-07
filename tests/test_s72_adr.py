@@ -35,7 +35,9 @@ NOTE_PREALLOC_ZERO = ("ADR preallocation factor 0 in use; Microsoft documents 0 
 def note_cleaner(n):
     return ("the ADR cleaner may use up to " + str(n) + " threads (default 1; never more than the logical CPUs) to "
             "remove page versions that are no longer needed from the persistent version store; more threads can "
-            "clean faster but use more CPU; Microsoft advises small steps, and only after checking that cleanup is "
+            "clean faster but use more CPU; the setting is used from SQL Server 2022 and in Azure SQL Managed "
+            "Instance, so on SQL Server 2019 cleanup stays single-threaded whatever the value; Microsoft advises "
+            "small steps, and only after checking that cleanup is "
             "not slowed or blocked by the workload; matters only for databases with accelerated database recovery "
             "on (adr_databases); may be deliberate")
 
@@ -241,9 +243,8 @@ class CatalogTests(unittest.TestCase):
         # IMPACT describes the settings, so it stays true for pending, in-use and unknown rows.
         for word in ("fail", "slow", "contention", "too high", "is on"):
             self.assertNotIn(word, text, word)
-        for phrase in ("ADR Cleaner Thread Count sets how many threads clean the persistent version store",
-                       "ADR Preallocation Factor how much of it is allocated ahead",
-                       "both serve accelerated database recovery"):
+        for phrase in ("ADR Cleaner Thread Count (used from SQL Server 2022) sets how many threads clean the "
+                       "persistent version store", "ADR Preallocation Factor how much of it is allocated ahead"):
             self.assertIn(phrase, text, phrase)
 
     def test_compare_change_is_changed(self):
@@ -280,6 +281,27 @@ class CatalogTests(unittest.TestCase):
         for bad in ("WITH OVERRIDE", "SHUTDOWN", "restart now", "immediately", "DROP ", "Remove ",
                     "ACCELERATED_DATABASE_RECOVERY = OFF", "turn off accelerated"):
             self.assertNotIn(bad, fix, bad)
+
+    def test_cleaner_version_applicability_is_stated(self):
+        # The option row exists on SQL Server 2019, but Learn says the setting is used from SQL Server 2022
+        # and in Azure SQL Managed Instance: every place that describes cleaner threads must say so.
+        note = note_cleaner(2)
+        self.assertIn("the setting is used from SQL Server 2022 and in Azure SQL Managed Instance, so on SQL "
+                      "Server 2019 cleanup stays single-threaded whatever the value", note)
+        flat = S72["sql"]
+        self.assertIn("on SQL Server 2019 cleanup stays single-threaded whatever the value", flat)
+        fix = re.sub(r"\s+", " ", S72["fix"])
+        self.assertIn("documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on "
+                      "SQL Server 2019 the option row exists but the cleaner stays single-threaded, so the value "
+                      "has no effect there. Where it applies, Microsoft suggests raising it", fix)
+        self.assertLess(fix.index("SQL Server 2019 the option row exists"), fix.index("small steps"))
+        self.assertIn("(used from SQL Server 2022)", IMPACT["S72"])
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            readme = re.sub(r"\s+", " ", f.read())
+        self.assertIn("used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL "
+                      "Server 2019)", readme)
+        self.assertIn("on SQL Server 2019 the option row exists, but the cleaner stays single-threaded "
+                      "whatever the value", readme)
 
     def test_readme(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
