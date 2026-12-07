@@ -225,14 +225,16 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S70 | `media retention` not 0", readme)
         for phrase in ("S70 (low) reads the server options", "Lab proof 44", "lab/seed-mediarepl.sql",
-                       "lab/assert-mediarepl.py", "The sample report shows S70 as not run",
+                       "lab/assert-mediarepl.py", "The sample report shows the lab result: S70 lists",
                        "74 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s70_not_run(self):
+    def test_sample_has_real_s70_result(self):
+        # Lab run 2026-12-07 (proof 44): max text repl size -1, media retention 7.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s70 = json.load(f)["results"]["server"]["S70"]
-        self.assertEqual(s70, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s70)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s70["rows"]], [('max text repl size (B)', '-1', '-1'), ('media retention', '7', '7')])
 
     def test_grant_reader_untouched(self):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
