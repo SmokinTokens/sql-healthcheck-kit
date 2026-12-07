@@ -250,14 +250,15 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S73 | `allow polybase export` on", readme)
         for phrase in ("S73 (medium) reads the server options", "Lab proof 47", "lab/seed-polyexport.sql",
                        "lab/assert-polyexport.py", "77 single `SELECT` checks",
-                       "stored as a check error (not judged)", "S73 has offline tests only so far"):
+                       "stored as a check error (not judged)", "The sample report shows the lab result: S73 lists"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s73_not_run(self):
-        # Flipped by the Lead after lab proof 47 (copy S73 from results.json, assert the real rows).
+    def test_sample_has_real_s73_result(self):
+        # Lab run 2026-12-07 (proof 47): allow polybase export 1; hadoop connectivity 0, not listed.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s73 = json.load(f)["results"]["server"]["S73"]
-        self.assertEqual(s73, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s73)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s73["rows"]], [('allow polybase export', '1', '1')])
 
     def test_grant_reader_untouched(self):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
