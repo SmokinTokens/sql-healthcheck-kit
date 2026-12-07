@@ -2694,7 +2694,7 @@ ORDER BY 1""",
         # Server options 'user options' (dynamic; 0-32,767; default 0 = no default SET options) and
         # 'remote query timeout (s)' (dynamic; 0-2,147,483,647 seconds; default 600; 0 = no time-out).
         # One row per option: user options when the value in use or the configured value is not 0
-        # (medium: it changes default SET options for every new connection; options_in_use and
+        # (medium: it changes default SET options for new connections; options_in_use and
         # options_configured decode every documented bit, and 0-32,767 holds only documented bits);
         # remote query timeout when the value in use or the configured value is 0 (low: remote queries
         # and remote procedure calls this server sends never time out, unless a linked server sets its
@@ -2768,13 +2768,15 @@ WHERE (u.iu <> 0 OR u.cfg <> 0)
  AND u.iu BETWEEN 0 AND 32767 AND u.cfg BETWEEN 0 AND 32767
 UNION ALL
 SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
- 'unknown: user options or remote query timeout (s) has no sys.configurations row, or a value outside its documented range'
-WHERE (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'user options'
+ 'unknown: user options or remote query timeout (s) has no sys.configurations row, more than one row, or a value outside its documented range'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'user options') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'user options'
   AND CAST(c2.value_in_use AS bigint) BETWEEN 0 AND 32767
   AND CAST(c2.value AS bigint) BETWEEN 0 AND 32767) <> 1
- OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'remote query timeout (s)'
-  AND CAST(c3.value_in_use AS bigint) BETWEEN 0 AND 2147483647
-  AND CAST(c3.value AS bigint) BETWEEN 0 AND 2147483647) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'remote query timeout (s)') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'remote query timeout (s)'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN 0 AND 2147483647
+  AND CAST(c4.value AS bigint) BETWEEN 0 AND 2147483647) <> 1
 ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending",
                  "options_in_use", "options_configured", "note"],
@@ -2785,21 +2787,22 @@ ORDER BY 1""",
         "severity": "medium",
         "fix": "These options are often set on purpose, so ask the server owner why each listed option was set "
                "before changing anything. The concern column ranks each row. User options not 0 (medium): it "
-               "sets default SET options for every new connection (the options_in_use column names them). A "
-               "client driver or a SET statement can still override them, so the effect depends on each "
-               "application. Before changing it, list the applications that connect to this server and test each "
-               "against the planned value: turning an option off can change query results, error handling and "
-               "transactions for an application that relied on it without setting it itself. Remote query "
-               "timeout 0 (low): remote queries and remote procedure calls this server sends (linked servers) "
-               "never time out, unless a linked server sets its own query timeout, so a stuck remote server can "
-               "hold a session and its locks indefinitely; the default is 600 seconds. Agree a limit with the "
-               "owners of the linked server jobs, longer than the longest expected remote query, since a "
-               "time-out stops those queries. To change an option, record the current value and value in use "
-               "first so it can be set back, test against the real workload, then in an agreed window run "
-               "sp_configure '<option>', <value>; RECONFIGURE; (both take effect without a restart; user options "
-               "applies only to new connections). Change one option at a time. The pending column says whether a "
-               "configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not "
-               "read sessions, client drivers, linked server settings or remote query workloads.",
+               "sets default SET options for new connections (the options_in_use column names them). A client "
+               "driver or a SET statement can still override them, so the effect depends on each application; "
+               "Microsoft says IMPLICIT_TRANSACTIONS in user options affects dblib connections only and has no "
+               "effect on ODBC or OLE DB connections. Before changing it, list the applications that connect to "
+               "this server and test each against the planned value: turning an option off can change query "
+               "results, error handling and transactions for an application that relied on it without setting it "
+               "itself. Remote query timeout 0 (low): remote queries and remote procedure calls this server "
+               "sends (linked servers) never time out, unless a linked server sets its own query timeout, so a "
+               "stuck remote server can hold a session and its locks indefinitely; the default is 600 seconds. "
+               "Agree a limit with the owners of the linked server jobs, longer than the longest expected remote "
+               "query, since a time-out stops those queries. To change an option, record the current value and "
+               "value in use first so it can be set back, test against the real workload, then in an agreed "
+               "window run sp_configure '<option>', <value>; RECONFIGURE; (both take effect without a restart; "
+               "user options applies only to new connections). Change one option at a time. The pending column "
+               "says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: "
+               "it does not read sessions, client drivers, linked server settings or remote query workloads.",
     },
 ]
 
