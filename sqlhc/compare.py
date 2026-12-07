@@ -168,6 +168,9 @@ KEY_COLS = {
     # S68: one row per listed option, keyed on the option name; values, languages, pending and note
     # are details, so a pending change to an option is changed, not fixed plus new.
     "S68": ["option"],
+    # S69: one row per listed option (remote login timeout, access check cache bucket count and quota),
+    # keyed on the option name; values, pending and note are details, so a change is changed.
+    "S69": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

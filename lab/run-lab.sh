@@ -91,6 +91,10 @@ as_sa "$HERE/seed-useropts.sql"
 # language before sql/grant-reader.sql creates hc_reader, so hc_reader gets British English
 # (dmy dates, English messages); sa keeps us_english.
 as_sa "$HERE/seed-datelang.sql"
+# seed-loginacc runs RECONFIGURE too, so it also runs before seed-plancache. It sets remote login
+# timeout 0 and access check cache bucket count 256 and quota 1024 (the lab never logs in to a
+# linked server, so no outgoing login can wait).
+as_sa "$HERE/seed-loginacc.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -675,6 +679,21 @@ echo "ok: S68 options (sa, sys.configurations, sys.syslanguages): $DATELANG"
 # English, in use and configured) and the planted two digit year cutoff row (2030 in use and configured).
 python3 "$HERE/assert-datelang.py" "$OUT/results.json" "$DATELANG"
 PASSED_ASSERTIONS+=("lab/assert-datelang.py")
+
+# Read, as sa and independent of S69, the three S69 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-loginacc.sql set remote
+# login timeout 0 and access check cache bucket count 256 and quota 1024 (all dynamic, so in use).
+LOGINACC=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('remote login timeout (s)', 'access check cache bucket count', 'access check cache quota') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || LOGINACC=""
+case "$LOGINACC" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read remote login timeout and access check cache options as sa"; exit 1;; esac
+echo "ok: S69 options (sa, sys.configurations): $LOGINACC"
+
+# Proof 43: the reader login ran S69 (remote login timeout, access check cache bucket count and
+# quota) and listed exactly the rows sa's read predicts, every column compared: the planted rows
+# (bucket count 256, quota 1024, remote login timeout 0, all in use and configured).
+python3 "$HERE/assert-loginacc.py" "$OUT/results.json" "$LOGINACC"
+PASSED_ASSERTIONS+=("lab/assert-loginacc.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
