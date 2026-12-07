@@ -89,6 +89,7 @@ IMPACT = {
     "S70": "Media retention sets the default expiry of new backup sets, and max text repl size sets the LOB size limit for transactional replication and CDC; a change may still be pending, so check each with its owner.",
     "S71": "Automatic soft-NUMA disabled sets whether SQL Server splits large NUMA nodes at startup, and PH timeout sets how long full-text indexing waits to connect; a change may still be pending, so check each with its owner.",
     "S72": "ADR Cleaner Thread Count (used from SQL Server 2022) sets how many threads clean the persistent version store, and ADR Preallocation Factor how much of it is allocated ahead; check each with its owner.",
+    "S73": "Allow polybase export lets PolyBase write data from this server to external storage, and hadoop connectivity is a legacy PolyBase Hadoop setting; a change may be pending, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
