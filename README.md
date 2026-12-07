@@ -1075,7 +1075,9 @@ changing these options only when Microsoft support directs, with bucket count to
 rows are low concern, since each setting may be deliberate. The note and Fix are conditional and ask
 the owner first; they never set an option without recording its current value. S56, S58, S64, S65,
 S66, S67 and S68 options are not repeated. If any of the three options has no single
-`sys.configurations` row, or a value outside its documented range, S69 returns an `unknown` row,
+`sys.configurations` row, or a value in use or configured outside the `minimum` and `maximum` on
+that option's own row (no maximum is hard-coded, since published maximums differ between sources
+and versions), S69 returns an `unknown` row,
 stored as a check error (not judged), never a pass. S69 does not read linked server settings, the
 access check cache's actual size or memory use, or remote login workloads. Lab proof 43
 (`lab/seed-loginacc.sql`, `lab/assert-loginacc.py`) sets remote login timeout 0 and access check

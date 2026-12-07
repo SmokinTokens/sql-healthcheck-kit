@@ -36,26 +36,34 @@ NOTE_ZERO = ("remote login timeout 0: logins this server makes to linked servers
              "session; the default is 10 seconds; may be deliberate")
 NOTE_TIMEOUT_PENDING = "time-out in use; the configured 0 (no time-out) is not in use yet"
 NOTE_UNK = ("unknown: remote login timeout (s), access check cache bucket count or access check cache quota has "
-            "no single sys.configurations row, or a value outside its documented range")
+            "no single sys.configurations row, or a value outside the minimum and maximum on its own row")
 UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", NOTE_UNK]
 MAXINT = 2147483647
+# (minimum, maximum) as a current SQL Server reports them in sys.configurations. The check reads the
+# row's own columns, so tests vary them through run(ranges=...).
+RANGES = {TIMEOUT: (0, MAXINT), BUCKETS: (0, 65536), QUOTA: (0, MAXINT)}
 
 
-def run(timeout=(10, 10), buckets=(0, 0), quota=(0, 0), dyn=1, skip=(), extra=()):
-    """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows."""
+def run(timeout=(10, 10), buckets=(0, 0), quota=(0, 0), dyn=1, skip=(), extra=(), ranges=None):
+    """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows
+    (name, value, value_in_use, is_dynamic[, minimum, maximum]); ranges overrides (minimum, maximum)."""
+    rng = dict(RANGES, **(ranges or {}))
     con = sqlite3.connect(":memory:")
     con.execute("ATTACH DATABASE ':memory:' AS sys")
     con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
+                "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
     # Neighbouring options other checks own; S69 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('remote query timeout (s)', 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote proc trans', 1, 1, 1)")
+    con.execute("INSERT INTO sys.configurations VALUES ('remote query timeout (s)', 0, 0, 1, 0, 2147483647)")
+    con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0, 0, 1)")
+    con.execute("INSERT INTO sys.configurations VALUES ('remote proc trans', 1, 1, 1, 0, 1)")
     for name, (iu, cfg) in ((TIMEOUT, timeout), (BUCKETS, buckets), (QUOTA, quota)):
         if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, iu, dyn))
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)",
+                        (name, cfg, iu, dyn) + tuple(rng[name]))
     for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        if len(row) == 4:
+            row = tuple(row) + tuple(rng.get(row[0], (0, MAXINT)))
+        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
     return [[str(v) for v in r] for r in con.execute(S69["sql"]).fetchall()]
 
 
@@ -107,6 +115,8 @@ class SqlTests(unittest.TestCase):
     def test_cache_options_alone_and_boundaries(self):
         self.assertEqual(run(buckets=(512, 512)), [brow(512, 512, "none", NOTE_BUCKETS)])
         self.assertEqual(run(buckets=(16384, 16384)), [brow(16384, 16384, "none", NOTE_BUCKETS)])
+        self.assertEqual(run(buckets=(16385, 16385)), [brow(16385, 16385, "none", NOTE_BUCKETS)])
+        self.assertEqual(run(buckets=(65536, 65536)), [brow(65536, 65536, "none", NOTE_BUCKETS)])
         self.assertEqual(run(quota=(2048, 2048)), [qrow(2048, 2048, "none", NOTE_QUOTA)])
         self.assertEqual(run(quota=(MAXINT, MAXINT)), [qrow(MAXINT, MAXINT, "none", NOTE_QUOTA)])
         self.assertEqual(run(quota=(1, 1)), [qrow(1, 1, "none", NOTE_QUOTA)])
@@ -125,8 +135,31 @@ class SqlTests(unittest.TestCase):
         # Valid rows of the other options are still listed next to the unknown row.
         self.assertEqual(run(skip=(BUCKETS,), timeout=(0, 0)), [UNKNOWN, trow(0, 0, "none", NOTE_ZERO)])
 
+    def test_range_comes_from_the_row(self):
+        # No hard-coded maximum: the same value is judged or not judged by the row's own maximum.
+        self.assertNotIn("16384", S69["sql"])
+        self.assertNotIn("65536", S69["sql"])
+        self.assertNotIn(str(MAXINT), S69["sql"])
+        self.assertIn("BETWEEN b.lo AND b.hi", S69["sql"])
+        small = {BUCKETS: (0, 16384)}
+        self.assertEqual(run(buckets=(16384, 16384), ranges=small), [brow(16384, 16384, "none", NOTE_BUCKETS)])
+        for v in ((16385, 16385), (0, 16385), (16385, 0)):
+            self.assertEqual(run(buckets=v, ranges=small), [UNKNOWN], v)
+        self.assertEqual(run(buckets=(65537, 65537)), [UNKNOWN])
+        self.assertEqual(run(quota=(1024, 1024), ranges={QUOTA: (0, 1023)}), [UNKNOWN])
+        self.assertEqual(run(timeout=(0, 0), ranges={TIMEOUT: (1, MAXINT)}), [UNKNOWN])
+        self.assertEqual(run(timeout=(600, 600), ranges={TIMEOUT: (0, 599)}), [UNKNOWN])
+        # A NULL minimum or maximum is never a pass.
+        for name, kw in ((BUCKETS, {"buckets": (256, 256)}), (QUOTA, {}), (TIMEOUT, {"timeout": (0, 0)})):
+            for r in ((None, 65536), (0, None)):
+                self.assertEqual(run(ranges={name: r}, **kw), [UNKNOWN], (name, r))
+        res = run_check(Conn(run(buckets=(16385, 16385), ranges=small)), S69, "master")
+        self.assertEqual(res, {"error": S69["unjudged"]["error"]})
+        res = run_check(Conn(run(buckets=(65536, 65536))), S69, "master")
+        self.assertEqual(res["rows"], [brow(65536, 65536, "none", NOTE_BUCKETS)])
+
     def test_unknown_when_out_of_range(self):
-        for kw in ({"timeout": (-1, 10)}, {"timeout": (10, MAXINT + 1)}, {"buckets": (16385, 0)},
+        for kw in ({"timeout": (-1, 10)}, {"timeout": (10, MAXINT + 1)}, {"buckets": (65537, 0)},
                    {"buckets": (0, -1)}, {"quota": (MAXINT + 1, 0)}, {"quota": (0, -5)}):
             rows = run(**kw)
             self.assertIn(UNKNOWN, rows, kw)
