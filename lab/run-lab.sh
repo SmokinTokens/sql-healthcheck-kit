@@ -95,6 +95,10 @@ as_sa "$HERE/seed-datelang.sql"
 # timeout 0 and access check cache bucket count 256 and quota 1024 (the lab never logs in to a
 # linked server, so no outgoing login can wait).
 as_sa "$HERE/seed-loginacc.sql"
+# seed-mediarepl runs RECONFIGURE too, so it also runs before seed-plancache. It sets media retention
+# 7 and max text repl size -1. Every lab BACKUP ... WITH INIT (seed-demo, seed-tlog, seed-certs) runs
+# before it, and no later step writes a backup, so the retention never stops a lab backup.
+as_sa "$HERE/seed-mediarepl.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -695,6 +699,21 @@ echo "ok: S69 options (sa, sys.configurations): $LOGINACC"
 # (bucket count 256, quota 1024, remote login timeout 0, all in use and configured).
 python3 "$HERE/assert-loginacc.py" "$OUT/results.json" "$LOGINACC"
 PASSED_ASSERTIONS+=("lab/assert-loginacc.py")
+
+# Read, as sa and independent of S70, the two S70 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-mediarepl.sql set max text
+# repl size -1 and media retention 7 (both dynamic, so in use).
+MEDIAREPL=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('max text repl size (B)', 'media retention') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || MEDIAREPL=""
+case "$MEDIAREPL" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read max text repl size and media retention as sa"; exit 1;; esac
+echo "ok: S70 options (sa, sys.configurations): $MEDIAREPL"
+
+# Proof 44: the reader login ran S70 (max text repl size, media retention) and listed exactly the rows
+# sa's read predicts, every column compared: the planted rows (max text repl size -1, media retention
+# 7, both in use and configured).
+python3 "$HERE/assert-mediarepl.py" "$OUT/results.json" "$MEDIAREPL"
+PASSED_ASSERTIONS+=("lab/assert-mediarepl.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1

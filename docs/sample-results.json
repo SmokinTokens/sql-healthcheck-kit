@@ -993,6 +993,9 @@
       "remote login timeout 0: logins this server makes to linked servers wait without a time-out, unless a linked server sets its own connect timeout, so an unreachable remote server can hold the session; the default is 10 seconds; may be deliberate"
      ]
     ]
+   },
+   "S70": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

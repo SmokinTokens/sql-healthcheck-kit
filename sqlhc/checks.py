@@ -2993,6 +2993,94 @@ ORDER BY 1""",
                "waits for RECONFIGURE. This check reads sys.configurations only: it does not read linked server "
                "settings, the access check cache's actual size or memory use, or remote login workloads.",
     },
+    {
+        # Server options 'max text repl size (B)' (dynamic; -1 to 2,147,483,647 bytes; default 65,536;
+        # -1 = no limit other than the data type's) and 'media retention' (advanced, dynamic; 0-365 days;
+        # default 0). One row per option when the value in use or the configured value is not the
+        # default. Max text repl size caps the LOB data (text, ntext, varchar(max), nvarchar(max),
+        # varbinary(max), json, xml, image) one INSERT, UPDATE, WRITETEXT or UPDATETEXT can add to a
+        # replicated or captured column; it applies to transactional replication and change data capture
+        # only (snapshot and merge replication ignore it); a larger change fails with Msg 7139. Media
+        # retention is the expiration BACKUP gives a backup set written without RETAINDAYS or EXPIREDATE;
+        # a later BACKUP WITH INIT (NOSKIP, the default) onto media holding an unexpired backup set stops
+        # unless SKIP or FORMAT is used. Each row shows the value in use, the configured value, the
+        # default and whether a change waits for RECONFIGURE (is_dynamic). All rows are low concern and
+        # may be deliberate; the note and Fix are conditional. Reads sys.configurations only (the reader
+        # already does; no new grant). S56, S58 and S64-S69 options are not repeated. Fail closed: an
+        # option with no row, more than one row, or a value outside its documented range gives an
+        # 'unknown' row, stored as a check error (not judged). It does not read backup history, backup
+        # files, publications, capture instances or LOB sizes.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-text-repl-size-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-media-retention-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql
+        "id": "S70", "title": "Media retention set, or max text repl size changed (LOB replication limit), or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT 'max text repl size (B)', CAST(t.iu AS varchar(20)), CAST(t.cfg AS varchar(20)), '65536',
+ CASE WHEN t.cfg = t.iu THEN 'none'
+  WHEN t.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN t.iu = 65536
+   THEN 'default 65536 in use; the configured value is not in use yet'
+  WHEN t.iu = -1
+   THEN 'no size limit (-1) other than the data type''s for LOB data one INSERT, UPDATE, WRITETEXT or UPDATETEXT adds to a replicated or captured column; applies to transactional replication and change data capture only; may be deliberate'
+  WHEN t.iu < 65536
+   THEN 'below the default 65536 bytes: one INSERT, UPDATE, WRITETEXT or UPDATETEXT that adds more LOB data than this to a replicated or captured column fails (Msg 7139); applies to transactional replication and change data capture only; may be deliberate'
+  ELSE 'above the default 65536 bytes: one INSERT, UPDATE, WRITETEXT or UPDATETEXT can add up to this much LOB data to a replicated or captured column; applies to transactional replication and change data capture only; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'max text repl size (B)') t
+WHERE (t.iu <> 65536 OR t.cfg <> 65536)
+ AND t.iu BETWEEN -1 AND 2147483647 AND t.cfg BETWEEN -1 AND 2147483647
+UNION ALL
+SELECT 'media retention', CAST(m.iu AS varchar(20)), CAST(m.cfg AS varchar(20)), '0',
+ CASE WHEN m.cfg = m.iu THEN 'none'
+  WHEN m.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN m.iu = 0
+   THEN 'default 0 (no retention) in use; the configured value is not in use yet'
+  ELSE CONCAT('backup sets written without RETAINDAYS or EXPIREDATE expire ', CAST(m.iu AS varchar(20)),
+   ' day(s) after the backup; until then a BACKUP WITH INIT onto the same media stops instead of overwriting them unless it uses SKIP or FORMAT, so a scheduled job that reuses a backup file can fail; appending (NOINIT) is not stopped; may be deliberate') END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'media retention') m
+WHERE (m.iu <> 0 OR m.cfg <> 0)
+ AND m.iu BETWEEN 0 AND 365 AND m.cfg BETWEEN 0 AND 365
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: max text repl size (B) or media retention has no single sys.configurations row, or a value outside its documented range'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'max text repl size (B)') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'max text repl size (B)'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN -1 AND 2147483647 AND CAST(c2.value AS bigint) BETWEEN -1 AND 2147483647) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'media retention') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'media retention'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN 0 AND 365 AND CAST(c4.value AS bigint) BETWEEN 0 AND 365) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented max text repl size and media "
+                              "retention value in sys.configurations"},
+        "severity": "low",
+        "fix": "These options are usually left at their defaults (max text repl size 65536 bytes, media retention "
+               "0 days), so ask the server owner why each listed option was set before changing anything. Media "
+               "retention: BACKUP gives every backup set written without RETAINDAYS or EXPIREDATE this many days "
+               "before it expires, and a later BACKUP WITH INIT onto media that still holds an unexpired backup "
+               "set stops instead of overwriting it unless it uses SKIP or FORMAT. Check with the backup owner "
+               "which jobs reuse backup files and how long backups must be kept. Do not add SKIP or FORMAT to a "
+               "job just to get past the stop: both overwrite the backups the setting was meant to keep, so first "
+               "confirm that copies exist elsewhere. The setting only stops SQL Server from overwriting; it does "
+               "not stop files being deleted or replaced outside SQL Server, and a backup's RETAINDAYS or "
+               "EXPIREDATE overrides it. Max text repl size: it applies only to transactional replication and "
+               "change data capture. A value below the largest LOB change the replicated or captured columns get "
+               "makes that INSERT or UPDATE fail (Msg 7139); -1 or a large value lets large LOB changes through, "
+               "which the log, the distribution database and change tables then carry. Agree a value with the "
+               "replication or change data capture owner from the real largest values before changing it. To "
+               "change an option, record the current value and value in use first so it can be set back, then in "
+               "an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (media retention is an "
+               "advanced option; both take effect without a restart). Change one option at a time. The pending "
+               "column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations "
+               "only: it does not read backup history, backup files or their expiration dates, publications, "
+               "capture instances or LOB sizes.",
+    },
 ]
 
 DB_CHECKS = [
