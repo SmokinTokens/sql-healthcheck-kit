@@ -663,7 +663,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 282 MB, 42% of a 664 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 281 MB, 45% of a 618 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1027,7 +1027,7 @@ container, reads both options as sa and checks that every column of the reader's
 that S67 lists no `user options` row (the control, left at `0`). The lab cannot set `user options`:
 it holds a contained database for S50, so SQL Server requires `user options` 0 there. The whole user
 options branch, the pending and the not-judged branches have offline tests only.
-The sample report does not show S67 yet (not run).
+The sample report shows the lab result: S67 lists `remote query timeout (s)` only (user options must stay 0 while contained databases exist).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

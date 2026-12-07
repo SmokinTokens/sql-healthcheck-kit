@@ -284,7 +284,7 @@ class S67CheckTests(unittest.TestCase):
         self.assertIn("(which the reader already reads; no new grant)", readme)
         self.assertIn("the row-count cross-check described under the report-escaping safeguard is not available",
                       readme)
-        self.assertIn("The sample report does not show S67 yet (not run).", readme)
+        self.assertIn("The sample report shows the lab result: S67 lists `remote query timeout (s)` only (user options must stay 0 while contained databases exist).", readme)
         # Review r1: the dblib-only caveat and the duplicate-row unknown case are in the README too.
         self.assertIn("`IMPLICIT_TRANSACTIONS` in `user options` affects dblib connections only and has no effect "
                       "on ODBC or OLE DB connections", readme)
@@ -312,11 +312,13 @@ class S67CheckTests(unittest.TestCase):
         self.assertNotIn("S67", text)
         self.assertNotIn("user options", text)
 
-    def test_sample_marks_s67_not_run(self):
-        # Flipped to the real lab result after the Lead lab run (proof 41).
+    def test_sample_has_real_s67_result(self):
+        # Lab run 2026-12-06 (proof 41): remote query timeout 0, low; no user options row.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s67 = json.load(f)["results"]["server"]["S67"]
-        self.assertEqual(s67, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s67)
+        self.assertEqual([(r[0], r[1], r[2], r[4]) for r in s67["rows"]],
+                         [("remote query timeout (s)", "0", "0", "low")])
 
     def test_compare_keyed_on_option(self):
         def res(s67):
