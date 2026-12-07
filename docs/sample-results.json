@@ -888,6 +888,18 @@
       "default in use; the configured value is not in use yet"
      ]
     ]
+   },
+   "S65": {
+    "rows": [
+     [
+      "3",
+      "3",
+      "0",
+      "medium",
+      "none",
+      "on below 5 seconds: blocked process reports for tasks blocked this long; Microsoft recommends 0 (off) or 5 seconds or more, as low values can greatly increase the number of reports"
+     ]
+    ]
    }
   },
   "db": {
