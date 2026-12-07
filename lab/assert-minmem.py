@@ -30,10 +30,12 @@ MIN_DEFAULT_IN_USE = (0, 8, 16)  # Learn: the default configured 0 may show as 8
 PENDING_NONE = "none"
 PENDING_RECONFIGURE = "configured value waits for RECONFIGURE"
 PENDING_RESTART = "configured value waits for a service restart (static option)"
-NOTE_NEAR = ("minimum equal to or within 10% of max server memory (in use or configured): once SQL Server "
-             "reaches the minimum it does not free memory below it, leaving the operating system and other "
-             "services little room; Microsoft does not recommend setting them the same or near the same")
-NOTE_MIN_DEFAULT = "default in use; the configured value is not in use yet"
+NOTE_NEAR = ("minimum equal to or within 10% of max server memory (in use or configured): if applied and "
+             "reached, SQL Server does not free memory below the minimum, so it can give back little memory; "
+             "Microsoft does not recommend setting them the same or near the same; actual memory pressure is "
+             "not checked")
+NOTE_MIN_DEFAULT = ("configured value not in use yet; the value in use (0, 8 or 16) is the default or "
+                    "a very small minimum")
 NOTE_MIN_SET = ("minimum set: SQL Server is not guaranteed to reach it, but once reached it does not free memory "
                 "below it unless the value is lowered; often set on purpose, for example on a virtual machine or "
                 "with several instances")
@@ -115,7 +117,8 @@ def predict(opts):
         iu, cfg, dyn = mn
         if cfg != 0 or iu not in MIN_DEFAULT_IN_USE:
             mx_cfg_eff = BIG if mx[1] == 0 else mx[1]
-            near = (iu not in MIN_DEFAULT_IN_USE and iu * 10 >= mx[0] * 9) or \
+            default = cfg == 0 and iu in MIN_DEFAULT_IN_USE
+            near = (not default and iu * 10 >= mx[0] * 9) or \
                    (cfg != 0 and cfg * 10 >= mx_cfg_eff * 9)
             if cfg == iu or (cfg == 0 and iu in MIN_DEFAULT_IN_USE):
                 pending = PENDING_NONE

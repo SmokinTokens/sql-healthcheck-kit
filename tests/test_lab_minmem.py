@@ -54,9 +54,9 @@ class AssertMinmemTests(unittest.TestCase):
         self.assertEqual(AM.WIDTH, len(S66["cols"]))
 
     def test_prediction_agrees_with_sql_on_sqlite(self):
-        mins = ((0, 0), (16, 0), (8, 0), (0, 512), (512, 512), (512, 0), (16, 16), (9000, 9000), (8999, 8999),
+        mins = ((0, 0), (16, 0), (8, 0), (0, 512), (16, 8), (8, 16), (16, 16), (512, 512), (512, 0), (16, 16), (9000, 9000), (8999, 8999),
                 (0, 9500), (12000, 12000), (-1, -1), (BIG + 1, 512))
-        maxes = ((BIG, BIG), (10000, 10000), (BIG, 0), (BIG, 4096), (10000, BIG), (15, 15), (BIG, 8))
+        maxes = ((BIG, BIG), (10000, 10000), (BIG, 0), (BIG, 4096), (10000, BIG), (16, 16), (15, 15), (BIG, 8))
         cts = ((-1, -1), (0, 0), (1000, 1000), (-1, 1000), (1000, -1), (-2, -2))
         for mn, mx, ct, dyn in itertools.product(mins, maxes, cts, (0, 1)):
             opts = {AM.MIN: (mn[0], mn[1], dyn), AM.MAX: (mx[0], mx[1], dyn), AM.CT: (ct[0], ct[1], dyn)}
