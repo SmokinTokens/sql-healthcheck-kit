@@ -109,7 +109,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
 | S70 | `media retention` not 0 (a later `BACKUP ... WITH INIT` onto a reused file stops until older backup sets expire, unless it uses `SKIP` or `FORMAT`) or `max text repl size (B)` not 65536 (the LOB size limit for transactional replication and change data capture; `-1` = no limit), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S71 | `automatic soft-NUMA disabled` not 0 (SQL Server does not split a NUMA node or socket with more than eight physical cores into soft-NUMA nodes at startup; static, so a change waits for a service restart) or `PH timeout (s)` not 60 (how long the full-text protocol handler waits to connect to a database), or a change waiting; may be deliberate | low |
-| S72 | `ADR Cleaner Thread Count` not 1 (more threads clean the persistent version store of accelerated database recovery faster but use more CPU) or `ADR Preallocation Factor` not 4 (how many chunks of version store pages are allocated ahead; 0 is a known SQL Server 2019 issue, too high can contend with other allocations), or a change waiting; shows how many databases have accelerated database recovery on; may be deliberate | low |
+| S72 | `ADR Cleaner Thread Count` not 1 (more threads clean the persistent version store of accelerated database recovery faster but use more CPU; used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL Server 2019) or `ADR Preallocation Factor` not 4 (how many chunks of version store pages are allocated ahead; 0 is a known SQL Server 2019 issue, too high can contend with other allocations), or a change waiting; shows how many databases have accelerated database recovery on; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -1160,7 +1160,9 @@ with the value in use, the configured value, the default, a `pending` column tha
 listed). ADR Cleaner Thread Count is listed when it is not `1` in use or configured: more cleaner
 threads can remove unneeded page versions from the persistent version store faster but use more CPU,
 and Microsoft advises raising it only in small steps after checking that cleanup is not slowed or
-blocked by the workload. ADR Preallocation Factor is listed when it is not `4` in use or configured:
+blocked by the workload. Microsoft documents this setting for SQL Server 2022 and later and Azure SQL
+Managed Instance: on SQL Server 2019 the option row exists, but the cleaner stays single-threaded
+whatever the value, and the note and Fix say so. ADR Preallocation Factor is listed when it is not `4` in use or configured:
 it sets how many chunks of version store pages (commonly 512 pages each) a background thread
 allocates ahead of user DML; Microsoft documents `0` as a known issue on SQL Server 2019 CU12 and
 earlier and warns that a value set too high can contend with other allocations. All rows are low
