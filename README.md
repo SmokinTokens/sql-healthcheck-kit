@@ -111,6 +111,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S70 | `media retention` not 0 (a later `BACKUP ... WITH INIT` onto a reused file stops until older backup sets expire, unless it uses `SKIP` or `FORMAT`) or `max text repl size (B)` not 65536 (the LOB size limit for transactional replication and change data capture; `-1` = no limit), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S71 | `automatic soft-NUMA disabled` not 0 (SQL Server does not split a NUMA node or socket with more than eight physical cores into soft-NUMA nodes at startup; static, so a change waits for a service restart) or `PH timeout (s)` not 60 (how long the full-text protocol handler waits to connect to a database), or a change waiting; may be deliberate | low |
 | S72 | `ADR Cleaner Thread Count` not 1 (more threads clean the persistent version store of accelerated database recovery faster but use more CPU; used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL Server 2019) or `ADR Preallocation Factor` not 4 (how many chunks of version store pages are allocated ahead; 0 is a known SQL Server 2019 issue, too high can contend with other allocations), or a change waiting; shows how many databases have accelerated database recovery on; may be deliberate | low |
+| S74 | `tempdb metadata memory-optimized` or `backup compression algorithm` nonzero configured or in use; advisory includes default MS_XPRESS (1), not just nondefault selections; may be deliberate or pending | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -669,7 +670,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 282 MB, 45% of a 629 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 282 MB, 41% of a 682 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1214,6 +1215,42 @@ control, reads both options as sa and checks that every column of the reader's r
 `hadoop connectivity` row, a pending value and the not-judged branch have offline tests only. The
 sample report shows the lab result: S73 lists `allow polybase export` only.
 
+S74 (low) reads only `tempdb metadata memory-optimized` and `backup compression algorithm` in
+`sys.configurations`, which the reader already reads (no new grant). It lists each option whose
+configured OR in-use value is nonzero, with both raw values, decoded details, a `pending` column
+based on `is_dynamic`, and an advisory note. This is not a list of faults or solely nondefault values:
+1 is default MS_XPRESS for the backup algorithm and is still listed. The check maps 0 to the
+MS_XPRESS baseline with no explicit algorithm selection, not evidence that backups are compressed
+or uncompressed. Microsoft Learn describes 0 in terms of `backup compression default`; individual
+backup commands can override compression and algorithm choices, and neither those commands nor
+backup history are read here. 2 identifies Intel QAT (`QAT_DEFLATE`), 3 identifies ZSTD (SQL Server
+2025+), and other in-range numbers are unassessed, never assumed to be QAT. See
+[backup compression algorithm](https://learn.microsoft.com/sql/database-engine/configure-windows/view-or-configure-the-backup-compression-algorithm-server-configuration-option).
+Memory-optimized [tempdb metadata](https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database#memory-optimized-tempdb-metadata)
+can reduce metadata latch contention but has memory costs and version-specific feature limits.
+Ask the owner before any change; do not disable solely because it is listed. Monitor workload,
+memory and backup CPU/duration, and test restore compatibility on the intended restore targets.
+A static change requires an owner-planned service restart, not an immediate restart.
+Both option names require exactly one row. Missing, duplicate, NULL, out-of-own-row-range values
+(including NULL `minimum`/`maximum`) or `is_dynamic` not 0 or 1 produce an `unknown` sentinel,
+stored as a check error (not judged), never a pass. No maximum is guessed; older builds without
+both rows are not judged. No feature-use, memory-pressure, hardware-capability or actual backup
+compression claim is made.
+
+Lab proof 48 (`lab/seed-tempbackup.sql`, `lab/assert-tempbackup.py`) ran on 2026-12-07 and exercised
+only the pending-tempdb fixture below.
+The seed configures tempdb metadata 1 with 0 still in use, static, pending restart; no restart occurs.
+It runs before `seed-numaph.sql` and `seed-plancache.sql`, does not run `RECONFIGURE`, requires
+advanced options 1 configured and in use, and refuses pending dynamic changes except the documented
+min-server-memory baseline. The backup algorithm is left untouched at the image's equal configured
+and in-use baseline 0 or 1. No QAT or other algorithm is tried on Linux without real capability evidence.
+The assertion requires the actual planted tempdb pending shape and compares every reader output
+column with sa's independent read; baseline 1 correctly adds a default-MS_XPRESS advisory.
+The sample report shows the lab result: S74 lists `tempdb metadata memory-optimized` (waiting for a restart). Nonbaseline
+algorithm, algorithm-pending and not-judged branches are offline only until separately exercised.
+Adding these shared sources invalidated all older sample proof bindings; they were not backfilled.
+The Lead lab run for proof 48 rebound only the exact matching scopes using the refresh workflow below.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1580,7 +1617,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 77 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 78 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
