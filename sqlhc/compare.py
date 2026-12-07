@@ -181,6 +181,9 @@ KEY_COLS = {
     # option name; values, pending, adr_databases and note are details, so a change is changed, not
     # fixed plus new.
     "S72": ["option"],
+    # S73: one row per listed option (allow polybase export, hadoop connectivity), keyed on the option
+    # name; values, concern, pending and note are details, so a change is changed, not fixed plus new.
+    "S73": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

@@ -1055,6 +1055,9 @@
       "ADR preallocation factor 8 in use, above the default 4: the background thread preallocates more persistent version store pages at a time (commonly 8 chunks of 512 pages); Microsoft warns that a value set too high can contend with other allocations and reduce overall performance; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate"
      ]
     ]
+   },
+   "S73": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

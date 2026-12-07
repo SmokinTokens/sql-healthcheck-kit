@@ -102,6 +102,10 @@ as_sa "$HERE/seed-mediarepl.sql"
 # seed-adr runs RECONFIGURE too, so it also runs before seed-plancache, and before seed-numaph (no
 # RECONFIGURE may follow seed-numaph). It sets ADR Cleaner Thread Count 2 and ADR Preallocation Factor 8.
 as_sa "$HERE/seed-adr.sql"
+# seed-polyexport runs RECONFIGURE too, so it also runs before seed-plancache, and before seed-numaph
+# (no RECONFIGURE may follow seed-numaph). It sets allow polybase export 1 and leaves hadoop
+# connectivity (absent or 0) as the control.
+as_sa "$HERE/seed-polyexport.sql"
 # seed-numaph runs RECONFIGURE too, so it also runs before seed-plancache. It sets PH timeout 120
 # (dynamic, in use) and then turns automatic soft-NUMA off (static: 1 configured, the default 0 stays
 # in use because the lab never restarts). No later step runs RECONFIGURE.
@@ -755,6 +759,22 @@ echo "ok: S72 options and ADR database count (sa, sys.configurations, sys.databa
 # preallocation factor 8) with sa's ADR database count.
 python3 "$HERE/assert-adr.py" "$OUT/results.json" "$ADRREAD"
 PASSED_ASSERTIONS+=("lab/assert-adr.py")
+
+# Read, as sa and independent of S73, the two S73 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>|<minimum>|<maximum>;' (ordered by name; hadoop connectivity
+# may be absent on this build), then the end marker 'E;'. seed-polyexport.sql configured allow polybase
+# export 1. The assert takes each option's valid range from that row's own minimum and maximum.
+POLYREAD=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('allow polybase export', 'hadoop connectivity') ORDER BY name; SELECT 'E;';" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || POLYREAD=""
+case "$POLYREAD" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read allow polybase export and hadoop connectivity as sa"; exit 1;; esac
+echo "ok: S73 options (sa, sys.configurations): $POLYREAD"
+
+# Proof 47: the reader login ran S73 (allow polybase export, hadoop connectivity) and listed exactly the
+# rows sa's read predicts, every column compared: the planted allow polybase export row; hadoop
+# connectivity (absent or 0) is not listed.
+python3 "$HERE/assert-polyexport.py" "$OUT/results.json" "$POLYREAD"
+PASSED_ASSERTIONS+=("lab/assert-polyexport.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
