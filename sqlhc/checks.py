@@ -3176,6 +3176,110 @@ ORDER BY 1""",
                "sys.configurations only: it does not read core counts, NUMA nodes, schedulers, the error log, "
                "full-text catalogs or crawl logs.",
     },
+    {
+        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; the row exists from
+        # SQL Server 2019, but Learn says the setting is used from SQL Server 2022 and in Azure SQL Managed
+        # Instance; 2019 cleanup stays single-threaded, and the note and Fix say so) and 'ADR Preallocation
+        # Factor' (advanced; default 4; minimum 0). Both serve accelerated database recovery (ADR): the
+        # cleaner removes page versions that are no longer needed from the persistent version store (PVS),
+        # and the preallocation factor sets how many chunks of PVS pages (commonly 512 pages each) a
+        # background thread allocates ahead of user DML. The valid range is read from the minimum and
+        # maximum columns of each option's own sys.configurations row, never hard-coded. One row per
+        # option when the value in use or the configured value is not the default. Each row shows the
+        # value in use, the configured value, the default, whether a change waits for RECONFIGURE or a
+        # service restart (is_dynamic), and adr_databases: how many databases this login can see in
+        # sys.databases with is_accelerated_database_recovery_on = 1 (the settings matter only for those).
+        # Names are not listed, so a row stays one line whatever the database names. All rows are low
+        # concern and may be deliberate; the note and Fix are conditional. Reads sys.configurations and
+        # sys.databases only (the reader already does; no new grant). S56, S58 and S64-S71 options are not
+        # repeated, and 'ADR cleaner retry timeout (min)' is not read. Fail closed: an option with no row,
+        # more than one row, a value outside the minimum and maximum on its own row (or a NULL minimum or
+        # maximum), or an is_dynamic other than 0 or 1 gives an 'unknown' row, stored as a check error (not
+        # judged). Before SQL Server 2019 neither the options nor the sys.databases column exist, so the
+        # check errors there (not judged), never a pass. It does not read PVS size, cleaner activity,
+        # Extended Events or CPU use.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/adr-cleaner-thread-count-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/adr-preallocation-factor-server-configuration-option
+        # https://learn.microsoft.com/sql/relational-databases/accelerated-database-recovery-troubleshoot
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S72", "title": "ADR cleaner thread count or ADR preallocation factor changed, or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT 'ADR Cleaner Thread Count', CAST(t.iu AS varchar(20)), CAST(t.cfg AS varchar(20)), '1',
+ CASE WHEN t.cfg = t.iu THEN 'none'
+  WHEN t.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CAST(a.n AS varchar(20)),
+ CASE WHEN t.iu = 1
+   THEN 'default 1 in use; the configured value is not in use yet'
+  ELSE CONCAT('the ADR cleaner may use up to ', CAST(t.iu AS varchar(20)), ' threads (default 1; never more than the logical CPUs) to remove page versions that are no longer needed from the persistent version store; more threads can clean faster but use more CPU; the setting is used from SQL Server 2022 and in Azure SQL Managed Instance, so on SQL Server 2019 cleanup stays single-threaded whatever the value; Microsoft advises small steps, and only after checking that cleanup is not slowed or blocked by the workload; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate') END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'ADR Cleaner Thread Count') t
+CROSS JOIN (SELECT COUNT(*) AS n FROM sys.databases WHERE is_accelerated_database_recovery_on = 1) a
+WHERE (t.iu <> 1 OR t.cfg <> 1)
+ AND t.iu BETWEEN t.lo AND t.hi AND t.cfg BETWEEN t.lo AND t.hi AND t.dyn IN (0, 1)
+UNION ALL
+SELECT 'ADR Preallocation Factor', CAST(p.iu AS varchar(20)), CAST(p.cfg AS varchar(20)), '4',
+ CASE WHEN p.cfg = p.iu THEN 'none'
+  WHEN p.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CAST(a.n AS varchar(20)),
+ CASE WHEN p.iu = 4
+   THEN 'default 4 in use; the configured value is not in use yet'
+  WHEN p.iu = 0
+   THEN 'ADR preallocation factor 0 in use; Microsoft documents 0 as a known issue on SQL Server 2019 CU12 and earlier and recommends the designed default 4; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate'
+  WHEN p.iu < 4
+   THEN CONCAT('ADR preallocation factor ', CAST(p.iu AS varchar(20)), ' in use, below the default 4: the background thread preallocates fewer persistent version store pages at a time (commonly ', CAST(p.iu AS varchar(20)), ' chunks of 512 pages), so user DML may allocate more of those pages itself, which can slow it; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate')
+  ELSE CONCAT('ADR preallocation factor ', CAST(p.iu AS varchar(20)), ' in use, above the default 4: the background thread preallocates more persistent version store pages at a time (commonly ', CAST(p.iu AS varchar(20)), ' chunks of 512 pages); Microsoft warns that a value set too high can contend with other allocations and reduce overall performance; matters only for databases with accelerated database recovery on (adr_databases); may be deliberate') END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'ADR Preallocation Factor') p
+CROSS JOIN (SELECT COUNT(*) AS n FROM sys.databases WHERE is_accelerated_database_recovery_on = 1) a
+WHERE (p.iu <> 4 OR p.cfg <> 4)
+ AND p.iu BETWEEN p.lo AND p.hi AND p.cfg BETWEEN p.lo AND p.hi AND p.dyn IN (0, 1)
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: ADR Cleaner Thread Count or ADR Preallocation Factor has no single sys.configurations row, or a value outside the minimum and maximum on its own row, or no is_dynamic 0 or 1'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'ADR Cleaner Thread Count') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'ADR Cleaner Thread Count'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.is_dynamic AS int) IN (0, 1)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'ADR Preallocation Factor') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'ADR Preallocation Factor'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
+  AND CAST(c4.value AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
+  AND CAST(c4.is_dynamic AS int) IN (0, 1)) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "pending", "adr_databases", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented ADR Cleaner Thread Count and "
+                              "ADR Preallocation Factor value in sys.configurations"},
+        "severity": "low",
+        "fix": "These options are usually left at their defaults (ADR Cleaner Thread Count 1, ADR Preallocation "
+               "Factor 4), so ask the server owner why each listed option was set before changing anything. Both "
+               "matter only for databases with accelerated database recovery on; the adr_databases column counts "
+               "them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). "
+               "Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft "
+               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL "
+               "Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no "
+               "effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
+               "(for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long "
+               "transactions or other workload causes (see Monitor and troubleshoot accelerated database "
+               "recovery); more threads use more CPU, so a raised value can be deliberate on servers with many "
+               "ADR databases. ADR Preallocation Factor: a higher value can help when the "
+               "tx_version_optimized_insert_stats Extended Event shows foreground_allocation_percent well above "
+               "zero, but Microsoft warns that a value set too high can contend with other allocations and "
+               "reduce overall performance; take a performance baseline first. Microsoft recommends resetting "
+               "a 0 left by the SQL Server 2019 CU12 and earlier known issue to the designed default 4. To "
+               "change either option, record the current value and value in use first so it can be set back, "
+               "then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both are advanced "
+               "options), change one option at a time, and compare the persistent version store size and the "
+               "workload before and after. The pending column says whether a configured value waits for "
+               "RECONFIGURE or a service restart. This check reads sys.configurations and sys.databases only: "
+               "it does not read persistent version store size, cleaner activity, Extended Events or CPU use.",
+    },
 ]
 
 DB_CHECKS = [

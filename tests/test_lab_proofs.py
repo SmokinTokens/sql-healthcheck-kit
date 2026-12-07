@@ -62,8 +62,8 @@ class FreshnessTests(unittest.TestCase):
         # lab result carry a proof; redacted or trimmed display results stay unproven.
         data = json.loads((ROOT / 'docs/sample-results.json').read_text())
         unproven = lab_proofs.verify_sample(data, ROOT)
-        self.assertEqual(len(data['lab_proofs']), 33)
-        for cid in ('S65', 'S66', 'S67', 'S68', 'S69', 'S70', 'S71', 'S64'):
+        self.assertEqual(len(data['lab_proofs']), 34)
+        for cid in ('S65', 'S66', 'S67', 'S68', 'S69', 'S70', 'S71', 'S72', 'S64'):
             self.assertNotIn(cid, unproven)
         for cid in ('D07', 'S22', 'S53'):
             self.assertIn(cid, unproven)
