@@ -667,7 +667,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 280 MB, 42% of a 674 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 281 MB, 45% of a 627 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1145,7 +1145,7 @@ automatic soft-NUMA disabled 1 on the throwaway container after the last other `
 the lab never restarts, so the soft-NUMA row stays pending with the default 0 in use. It reads the
 two options as sa and checks that every column of the reader's rows matches. The not-judged branch,
 soft-NUMA off in use, PH timeout below the default and a pending PH timeout have offline tests only.
-The sample report shows S71 as not run until the lab has run on this version.
+The sample report shows the lab result: S71 lists `automatic soft-NUMA disabled` (waiting for a restart) and `PH timeout (s)`.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

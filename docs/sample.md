@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 27 medium, 23 low** findings.
+**4 high, 27 medium, 24 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -74,6 +74,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S68 Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting - \(instance\): 2 item(s)
 - **LOW** S69 Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting - \(instance\): 3 item(s)
 - **LOW** S70 Media retention set, or max text repl size changed (LOB replication limit), or a change waiting - \(instance\): 2 item(s)
+- **LOW** S71 Automatic soft-NUMA turned off, or PH timeout (full-text) changed, or a change waiting - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -563,6 +564,15 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are usually left at their defaults (max text repl size 65536 bytes, media retention 0 days), so ask the server owner why each listed option was set before changing anything. Media retention: BACKUP gives every backup set written without RETAINDAYS or EXPIREDATE this many days before it expires, and a later BACKUP WITH INIT onto media that still holds an unexpired backup set stops instead of overwriting it unless it uses SKIP or FORMAT. Check with the backup owner which jobs reuse backup files and how long backups must be kept. Do not add SKIP or FORMAT to a job just to get past the stop: both overwrite the backups the setting was meant to keep, so first confirm that copies exist elsewhere. The setting only stops SQL Server from overwriting; it does not stop files being deleted or replaced outside SQL Server, and a backup's RETAINDAYS or EXPIREDATE overrides it. Max text repl size: it applies only to transactional replication and change data capture. A value below the largest LOB change the replicated or captured columns get makes that INSERT or UPDATE fail (Msg 7139); -1 or a large value lets large LOB changes through, which the log, the distribution database and change tables then carry. Agree a value with the replication or change data capture owner from the real largest values before changing it. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (media retention is an advanced option; both take effect without a restart). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read backup history, backup files or their expiration dates, publications, capture instances or LOB sizes.
 
+### S71 [LOW] Automatic soft-NUMA turned off, or PH timeout (full-text) changed, or a change waiting (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | pending | note |
+|---|---|---|---|---|---|
+| automatic soft\-NUMA disabled | 0 | 1 | 0 | configured value waits for a service restart \(static option\) | automatic soft\-NUMA in use \(0\); the configured value is not in use yet |
+| PH timeout \(s\) | 120 | 120 | 60 | none | the full\-text protocol handler waits 120 second\(s\), more than the default 60, to connect to a database before it reports a time\-out for the row; Microsoft suggests a higher value when connections time out because of temporary network issues; only matters where full\-text indexes are populated; may be deliberate |
+
+**Fix:** These options are usually left at their defaults (automatic soft-NUMA disabled 0, PH timeout 60 seconds), so ask the server owner why each listed option was set before changing anything. Automatic soft-NUMA disabled 1: it matters only when a hardware NUMA node or socket has more than eight physical cores; check the error log at startup and sys.dm_os_nodes for the node layout. It may be deliberate: manual soft-NUMA set in the registry needs automatic soft-NUMA off, and some owners turn it off after their own tests. Do not change it only because it is listed. A pending row (configured value not in use) is applied at the next service start, including an unplanned restart, so agree with the owner which value should be in use before that happens. To change it, record the current value and value in use first so it can be set back, then in an agreed window follow Microsoft's order: stop SQL Server Agent, run ALTER SERVER CONFIGURATION SET SOFTNUMA ON (or OFF), restart the SQL Server service, then start SQL Server Agent (if Agent stops between the change and the restart, it can set the change back). Compare the workload before and after. PH timeout: it is how long the full-text protocol handler waits to connect to a database before it reports a time-out for a row, which the full-text gatherer retries later; it matters only where full-text indexes are populated. Microsoft suggests a higher value when those connections time out because of temporary network issues, so a raised value is often deliberate. Check the full-text crawl logs for connection time-outs with the full-text owner before changing it, then record the current value and run sp_configure 'PH timeout (s)', <value>; RECONFIGURE; in an agreed window (it is an advanced option). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or a service restart. This check reads sys.configurations only: it does not read core counts, NUMA nodes, schedulers, the error log, full-text catalogs or crawl logs.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -604,7 +614,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S71: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.

@@ -267,15 +267,16 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S71 | `automatic soft-NUMA disabled` not 0", readme)
         for phrase in ("S71 (low) reads the server options", "Lab proof 45", "lab/seed-numaph.sql",
-                       "lab/assert-numaph.py", "The sample report shows S71 as not run until the lab has run",
+                       "lab/assert-numaph.py", "The sample report shows the lab result: S71 lists",
                        "75 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s71_not_run(self):
-        # Until the Lead lab run (proof 45) the sample holds the not-run placeholder.
+    def test_sample_has_real_s71_result(self):
+        # Lab run 2026-12-07 (proof 45): soft-NUMA disabled pending restart, PH timeout 120.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s71 = json.load(f)["results"]["server"]["S71"]
-        self.assertEqual(s71, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s71)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s71["rows"]], [('automatic soft-NUMA disabled', '0', '1'), ('PH timeout (s)', '120', '120')])
 
     def test_grant_reader_untouched(self):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
