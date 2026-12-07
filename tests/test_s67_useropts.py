@@ -40,8 +40,8 @@ NOTE_RQT_ZERO = ("remote query timeout 0: remote queries and remote procedure ca
                  "out, unless a linked server sets its own query timeout; the default is 600 seconds; may be "
                  "deliberate for long remote work")
 NOTE_RQT_PENDING = "time-out in use; the configured 0 (no time-out) is not in use yet"
-NOTE_UNK = ("unknown: user options or remote query timeout (s) has no sys.configurations row, or a value "
-            "outside its documented range")
+NOTE_UNK = ("unknown: user options or remote query timeout (s) has no sys.configurations row, more than one "
+            "row, or a value outside its documented range")
 UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
            NOTE_UNK]
 
@@ -179,6 +179,15 @@ class S67CheckTests(unittest.TestCase):
         self.assertIn(UNKNOWN, run(extra=((UO, 512, 512, 1),)))
         self.assertIn(UNKNOWN, run(extra=((RQT, 0, 0, 1),)))
 
+    def test_valid_row_plus_invalid_duplicate_is_not_judged(self):
+        # Review r1: a valid default row plus an out-of-range or NULL duplicate must never pass clean.
+        for extra in ((UO, 32768, 32768, 1), (UO, -1, -1, 1), (UO, None, None, 1),
+                      (RQT, -1, -1, 1), (RQT, BIG + 1, BIG + 1, 1), (RQT, None, None, 1)):
+            rows = run(extra=(extra,))
+            self.assertIn(UNKNOWN, rows, extra)
+            self.assertEqual(run_check(Conn(rows), S67, "master"), {"error": S67["unjudged"]["error"]}, extra)
+        self.assertIn("more than one row", NOTE_UNK)
+
     def test_near_name_never_matches(self):
         self.assertEqual(run(names={UO: "user options "}), [UNKNOWN])
         self.assertEqual(run(names={RQT: "remote query timeout"}), [UNKNOWN])
@@ -212,9 +221,11 @@ class S67CheckTests(unittest.TestCase):
         self.assertNotIn("\n", text)
         # Describes the settings, not an observed state, so it stays true for every branch, including
         # pending-only and unknown rows.
-        for phrase in ("default SET options", "remote query timeout of 0", "may be deliberate",
-                       "check with the owner"):
+        # Review r1: keep the outgoing-only scope and the per-linked-server override.
+        for phrase in ("default SET options", "remote query timeout of 0", "outgoing time-out",
+                       "unless a linked server sets one", "check both with the owner"):
             self.assertIn(phrase, text)
+        self.assertNotIn("with no limit", text)
         for bad in ("is causing", "always", "is on", "is set", "has a change waiting", "every query"):
             self.assertNotIn(bad, text)
 
@@ -224,6 +235,8 @@ class S67CheckTests(unittest.TestCase):
                  "User options not 0 (medium)",
                  "options_in_use column names them",
                  "can still override them",
+                 "IMPLICIT_TRANSACTIONS in user options affects dblib connections only",
+                 "no effect on ODBC or OLE DB connections",
                  "list the applications that connect",
                  "test each against the planned value",
                  "Remote query timeout 0 (low)",
@@ -272,6 +285,12 @@ class S67CheckTests(unittest.TestCase):
         self.assertIn("the row-count cross-check described under the report-escaping safeguard is not available",
                       readme)
         self.assertIn("The sample report does not show S67 yet (not run).", readme)
+        # Review r1: the dblib-only caveat and the duplicate-row unknown case are in the README too.
+        self.assertIn("`IMPLICIT_TRANSACTIONS` in `user options` affects dblib connections only and has no effect "
+                      "on ODBC or OLE DB connections", readme)
+        self.assertIn("no `sys.configurations` row, more than one row, or a value outside its documented range",
+                      readme)
+        self.assertNotIn("`SET` options for every new connection", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 71)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)

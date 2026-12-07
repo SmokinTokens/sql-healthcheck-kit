@@ -44,8 +44,8 @@ NOTE_RQT_ZERO = ("remote query timeout 0: remote queries and remote procedure ca
                  "out, unless a linked server sets its own query timeout; the default is 600 seconds; may be "
                  "deliberate for long remote work")
 NOTE_RQT_PENDING = "time-out in use; the configured 0 (no time-out) is not in use yet"
-NOTE_UNKNOWN = ("unknown: user options or remote query timeout (s) has no sys.configurations row, or a value "
-                "outside its documented range")
+NOTE_UNKNOWN = ("unknown: user options or remote query timeout (s) has no sys.configurations row, more than one "
+                "row, or a value outside its documented range")
 UNKNOWN_ROW = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
                "unknown", NOTE_UNKNOWN]
 # (in use, configured, is_dynamic) per option, as seed-useropts.sql leaves them.
