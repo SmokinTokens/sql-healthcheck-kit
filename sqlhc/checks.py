@@ -3280,6 +3280,98 @@ ORDER BY 1""",
                "RECONFIGURE or a service restart. This check reads sys.configurations and sys.databases only: "
                "it does not read persistent version store size, cleaner activity, Extended Events or CPU use.",
     },
+    {
+        # Server options 'allow polybase export' (default 0; minimum 0, maximum 1; SQL Server 2016 and later;
+        # Learn: takes effect without a restart) and 'hadoop connectivity' (default 0; legacy PolyBase Hadoop
+        # setting; Learn says a change needs RECONFIGURE and then a SQL Server service restart, and that
+        # Hadoop is no longer supported in PolyBase from SQL Server 2022). allow polybase export lets data
+        # leave the server: on SQL Server 2022 and later CREATE EXTERNAL TABLE AS SELECT (CETAS) needs it to
+        # write CSV or Parquet files to an external data source; on SQL Server 2019 and earlier it lets data
+        # be exported to Hadoop or Azure Blob Storage through external tables. One row per option when the
+        # value in use or the configured value is not 0, with the value in use, the configured value, the
+        # default, a concern (medium for the export path, low for the legacy Hadoop setting), whether a
+        # change waits for RECONFIGURE or a service restart (is_dynamic) and a conditional note. S57 lists
+        # 'polybase enabled' (whether PolyBase can query external data at all); S73 never reads it and S57
+        # never reads these two. The valid range is read from the minimum and maximum columns of each
+        # option's own sys.configurations row, never hard-coded. Fail closed: no single 'allow polybase
+        # export' row, more than one 'hadoop connectivity' row, a value outside its own row's range (or a
+        # NULL minimum or maximum), or an is_dynamic other than 0 or 1 gives an 'unknown' row, stored as a
+        # check error (not judged). 'hadoop connectivity' is optional: a version without the row lists
+        # nothing for it. Reads sys.configurations only (the reader already does; no new grant). It does
+        # not read external data sources, external tables, file formats, permissions or exported data.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/allow-polybase-export
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/polybase-connectivity-configuration-transact-sql
+        # https://learn.microsoft.com/sql/t-sql/statements/create-external-table-as-select-transact-sql
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S73", "title": "PolyBase export allowed (data can be written out of the server), or legacy Hadoop connectivity set",
+        "area": "Security",
+        "sql": """SELECT 'allow polybase export', CAST(e.iu AS varchar(20)), CAST(e.cfg AS varchar(20)), '0', 'medium',
+ CASE WHEN e.cfg = e.iu THEN 'none'
+  WHEN e.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN e.iu = 0
+   THEN 'off (0) in use; configured on, not in use yet'
+  ELSE 'on: PolyBase export is allowed, a path for data to leave this server; on SQL Server 2022 and later, CREATE EXTERNAL TABLE AS SELECT (CETAS) can write query results to CSV or Parquet files at an external data source, and on SQL Server 2019 and earlier, data can be exported to Hadoop or Azure Blob Storage through external tables; callers also need the documented CETAS permissions; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'allow polybase export') e
+WHERE (e.iu <> 0 OR e.cfg <> 0)
+ AND e.iu BETWEEN e.lo AND e.hi AND e.cfg BETWEEN e.lo AND e.hi AND e.dyn IN (0, 1)
+UNION ALL
+SELECT 'hadoop connectivity', CAST(h.iu AS varchar(20)), CAST(h.cfg AS varchar(20)), '0', 'low',
+ CASE WHEN h.cfg = h.iu THEN 'none'
+  WHEN h.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN h.iu = 0
+   THEN 'off (0) in use; a configured value is not in use yet'
+  ELSE CONCAT('hadoop connectivity ', CAST(h.iu AS varchar(20)), ' in use (default 0): the value selects which Hadoop or Azure Blob Storage data source types PolyBase may connect to, so a Hadoop-type external data source was likely set up; Microsoft says Hadoop is no longer supported in PolyBase from SQL Server 2022, and that a change needs RECONFIGURE and then a SQL Server service restart before the run value is accurate; may be deliberate') END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'hadoop connectivity') h
+WHERE (h.iu <> 0 OR h.cfg <> 0)
+ AND h.iu BETWEEN h.lo AND h.hi AND h.cfg BETWEEN h.lo AND h.hi AND h.dyn IN (0, 1)
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: allow polybase export has no single sys.configurations row, or hadoop connectivity has more than one, or a value is outside the minimum and maximum on its own row, or no is_dynamic 0 or 1'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'allow polybase export') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'allow polybase export'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.is_dynamic AS int) IN (0, 1)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'hadoop connectivity') > 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'hadoop connectivity')
+  <> (SELECT COUNT(*) FROM sys.configurations c5 WHERE c5.name = 'hadoop connectivity'
+  AND CAST(c5.value_in_use AS bigint) BETWEEN CAST(c5.minimum AS bigint) AND CAST(c5.maximum AS bigint)
+  AND CAST(c5.value AS bigint) BETWEEN CAST(c5.minimum AS bigint) AND CAST(c5.maximum AS bigint)
+  AND CAST(c5.is_dynamic AS int) IN (0, 1))
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented allow polybase export value (and "
+                              "at most one hadoop connectivity value) in sys.configurations"},
+        "severity": "medium",
+        "fix": "Both options are 0 by default and may be on by design, so ask the server owner why each listed "
+               "option was set before changing anything, and do not turn one off only because it is listed. The "
+               "concern column ranks each row. allow polybase export: it is a path for data to leave this "
+               "server, so find out who exports data and where to. In each database, list the external data "
+               "sources, file formats and tables (sys.external_data_sources, sys.external_file_formats, "
+               "sys.external_tables) and ask their owners which jobs or users write through them; check which "
+               "logins hold ADMINISTER BULK OPERATIONS, ALTER ANY EXTERNAL DATA SOURCE and ALTER ANY EXTERNAL "
+               "FILE FORMAT, which CETAS also needs. If no one needs to export, plan to turn it off; jobs that "
+               "use CREATE EXTERNAL TABLE AS SELECT or write to external tables then fail, so agree that with "
+               "their owners first. hadoop connectivity: Microsoft says Hadoop is no longer supported in "
+               "PolyBase from SQL Server 2022; on SQL Server 2019 and earlier, check the external data sources "
+               "with TYPE = HADOOP and their owners before changing it. A hadoop connectivity change needs "
+               "RECONFIGURE and then a SQL Server service restart, and Microsoft says the PolyBase Engine and "
+               "Data Movement services then have to be started again by hand, so plan the restart with the "
+               "owner. To change an option, record the current value and value in use first so it can be set "
+               "back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; and change "
+               "one option at a time. The pending column says whether a configured value waits for "
+               "RECONFIGURE or a service restart. S57 lists polybase enabled. This check reads "
+               "sys.configurations only: it does not read external data sources, external tables, file "
+               "formats, permissions or exported data.",
+    },
 ]
 
 DB_CHECKS = [
