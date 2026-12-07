@@ -337,12 +337,26 @@ def collect(conn, full_text=False, allow_powerful=False):
             "full_query_text": full_text}
 
 
+def row_severity(chk, row):
+    """S76 rates Common Criteria low by exact option identity, not concern text.
+
+    Other options/checks and check-level gaps retain the catalog severity.
+    """
+    if chk['id'] == 'S76' and row and row[0] == 'common criteria compliance enabled':
+        return 'low'
+    return chk.get('severity', 'info')
+
+
 def findings_of(data):
     res, out = data["results"], []
     for chk in SERVER_CHECKS:
         r = res["server"][chk["id"]]
         if chk.get("severity", "info") != "info" and r.get("rows"):
-            out.append((chk, "(instance)", r["rows"]))
+            groups = {}
+            for row in r['rows']:
+                groups.setdefault(row_severity(chk, row), []).append(row)
+            for severity, rows in groups.items():
+                out.append((dict(chk, severity=severity), "(instance)", rows))
     for db in data["dbs"]:
         for chk in DB_CHECKS:
             r = res["db"][db][chk["id"]]
@@ -424,7 +438,7 @@ def render_markdown(data, title="SQL Server Health Check"):
                  "then configuration, then speed):")
         L.append("")
         for i, (chk, where, rows) in enumerate(top, 1):
-            places = sum(1 for f in findings if f[0]["id"] == chk["id"])
+            places = len({f[1] for f in findings if f[0]["id"] == chk["id"]})
             scope = esc(where) if places == 1 else f"{places} places"
             L.append(f"{i}. **{chk['title']}** ({chk['area']}, {chk['severity']}, {scope}): {IMPACT[chk['id']]}")
     if errors:

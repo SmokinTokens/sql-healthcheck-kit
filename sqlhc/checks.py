@@ -3587,8 +3587,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
         "unjudged": {"col": "value_in_use", "value": "unknown",
                      "error": "not judged: this login cannot read one valid static C2 and Common Criteria option row each in sys.configurations"},
-        # One severity per check: low informational Common Criteria rows remain findings
-        # under this medium check; concern ranks each row, as in S67 and S73.
+        # Reports and comparisons split S76 by exact option identity: C2 medium,
+        # Common Criteria low. Check-level errors retain the medium fallback.
         "severity": "medium",
         "fix": "Ask the server and security policy owners why each option is set; do not automatically disable "
                "either one because it is listed. The concern column rates C2 medium and Common Criteria low "

@@ -112,6 +112,59 @@ def test_catalog_compare_advice_and_documentation():
         assert phrase in readme, phrase
 
 
+def test_actual_severity_across_reports_and_comparison():
+    from test_sqlhc import ReportTests
+    from sqlhc.runner import findings_of, render_markdown
+    from sqlhc.html_report import render_html
+    from sqlhc.compare import compare
+
+    def data(rows=None, error=None):
+        d = ReportTests()._clean()
+        d['results']['server']['S76'] = {'error': error} if error else {'rows': rows or []}
+        return d
+
+    for state in ((1, 1), (0, 1), (1, 0)):
+        for mixed in (False, True):
+            rows = run(cc=state, c2=state if mixed else (0, 0))
+            after = data(rows)
+            findings = [f for f in findings_of(after) if f[0]['id'] == 'S76']
+            expected = {'high': 0, 'medium': int(mixed), 'low': 1}
+            assert {f[0]['severity'] for f in findings} == ({'medium', 'low'} if mixed else {'low'})
+            for chk, _, group in findings:
+                assert all(chk['severity'] == ('low' if r[0] == CC else 'medium') for r in group)
+            md, counts, errors = render_markdown(after)
+            html, html_counts, html_errors = render_html(after)
+            assert counts == html_counts == expected
+            assert not errors and not html_errors
+            assert '### S76 [LOW]' in md
+            assert '<section class="card low"><h3><span class="sev low">LOW</span>S76 ' in html
+            assert '2 places' not in md and '2 places' not in html
+            if mixed:
+                assert '(Security, medium,' in md
+                assert '(Security, medium,' in html
+            if not mixed:
+                assert '### S76 [MEDIUM]' not in md
+                assert '(Security, low,' in md and '(Security, low,' in html
+            for before, statuses in ((data(), {'new'}), (after, {'unchanged'}),
+                                     (data(error='not judged'), {'unknown'})):
+                diff = compare(before, after)
+                items = [i for i in diff['items'] if i['check'] == 'S76' and i['after']]
+                assert {i['status'] for i in items} == statuses
+                assert diff['open_by_severity'] == expected
+                assert all(i['severity'] == ('low' if i['after'][0] == CC else 'medium') for i in items)
+            fixed = [i for i in compare(after, data())['items'] if i['check'] == 'S76']
+            assert all(i['status'] == 'fixed' and i['severity'] == ('low' if i['before'][0] == CC else 'medium')
+                       for i in fixed)
+    changed = [i for i in compare(data(run(cc=(0, 1))), data(run(cc=(1, 1))))['items']
+               if i['check'] == 'S76']
+    assert len(changed) == 1 and changed[0]['status'] == 'changed' and changed[0]['severity'] == 'low'
+    # Classification is bound to option identity, not a supplied concern label.
+    row, = run(c2=(1, 1))
+    row[4] = 'low'
+    assert findings_of(data([row]))[0][0]['severity'] == 'medium'
+    assert check()['severity'] == 'medium'  # reporting must not mutate the catalog
+
+
 def test_sample_marks_s76_not_run_without_fabricating_baseline():
     import json
     from pathlib import Path
