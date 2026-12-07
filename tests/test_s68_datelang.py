@@ -231,16 +231,18 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S68 | `default language` away from the default 0 (us_english)", readme)
         for phrase in ("S68 (low) reads the server options", "Lab proof 42", "lab/seed-datelang.sql",
-                       "lab/assert-datelang.py", "The sample report shows S68 as not run",
+                       "lab/assert-datelang.py", "The sample report shows the lab result: S68 lists",
                        "72 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s68_not_run(self):
+    def test_sample_has_real_s68_result(self):
+        # Lab run 2026-12-06 (proof 42): default language 23 (British English), year cutoff 2030.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
-            data = json.load(f)
-        self.assertEqual(data["results"]["server"]["S68"],
-                         {"error": "not run: check added after this sample was generated"})
+            s68 = json.load(f)["results"]["server"]["S68"]
+        self.assertNotIn("error", s68)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s68["rows"]],
+                         [("default language", "23", "23"), ("two digit year cutoff", "2030", "2030")])
 
 
 if __name__ == "__main__":
