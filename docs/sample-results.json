@@ -888,6 +888,9 @@
       "default in use; the configured value is not in use yet"
      ]
     ]
+   },
+   "S65": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

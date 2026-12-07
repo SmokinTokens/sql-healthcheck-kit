@@ -74,6 +74,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S53 | Stored procedures in `master` marked to run at every service start (`sp_procoption` `startup`), with create/modify dates and the `scan for startup procs` setting; the body is never read | medium |
 | S56 | Legacy engine settings away from the default 0, or with a change waiting: `priority boost` and `lightweight pooling` (medium concern), `max worker threads` and the CPU / I/O `affinity` masks (low concern) | medium |
 | S64 | Server tuning options away from their defaults, or with a change waiting: `user connections` (medium concern), `network packet size`, `query governor cost limit`, `query wait`, `min memory per query` and `index create memory` (low concern); S56 and S58 options are not repeated | medium |
+| S65 | `blocked process threshold (s)` on, or configured on and waiting for `RECONFIGURE`: 1-4 seconds (medium concern; Microsoft recommends 0 or 5 or more) or 5 seconds or more (low concern; usually on purpose for monitoring) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -940,6 +941,28 @@ index create memory stay at their defaults as controls, so their branches and an
 `user connections` cap have offline tests only.
 The sample report shows the lab result: S64 lists `network packet size (B)` and `user connections` only.
 
+S65 (medium) reads the server option
+[`blocked process threshold (s)`](https://learn.microsoft.com/sql/database-engine/configure-windows/blocked-process-threshold-server-configuration-option)
+in `sys.configurations` (which the reader already reads; no new grant). The option accepts 0 to 86,400
+seconds; the default `0` produces no blocked process reports. S65 lists one row when the value in use or
+the configured value is not `0`, with the value in use, the configured value, the default and a `pending`
+column that says whether a change waits for `RECONFIGURE` (the option is dynamic). The `concern` column
+ranks the row: medium when either value is 1 to 4 seconds, because Microsoft's best-practice rule
+([Increase or disable blocked process threshold](https://learn.microsoft.com/sql/relational-databases/policy-based-management/increase-or-disable-blocked-process-threshold))
+asks for `0` or 5 seconds or more and low values can greatly increase the number of reports; low at 5
+seconds or more, where reports are on and usually wanted, for example by an Extended Events session, a
+trace or an alert that collects the
+[blocked process report](https://learn.microsoft.com/sql/relational-databases/event-classes/blocked-process-report-event-class).
+The note and Fix are conditional: the Fix asks the owner what collects the reports before any change,
+records the current values, and never turns reporting off unless the owner confirms nothing uses it.
+S56, S58 and S64 options are not repeated. If the option has no `sys.configurations` row, or a value
+outside 0 to 86,400, S65 returns an `unknown` row, stored as a check error (not judged), never a pass.
+S65 does not read Extended Events sessions, traces, alerts or current blocking. Lab proof 39
+(`lab/seed-bpt.sql`, `lab/assert-bpt.py`) sets the threshold to 3 seconds on the throwaway container,
+reads the option as sa and checks that every column of the reader's row matches; the 5-or-more, pending
+and not-judged branches have offline tests only.
+The sample report shows S65 as not run until the lab has run on this version.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1284,7 +1307,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 68 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 69 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
