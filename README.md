@@ -107,6 +107,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or `RECURSIVE_TRIGGERS` ON (low concern); only non-default values are listed | medium |
 | S69 | `remote login timeout (s)` 0 (logins this server makes to linked servers wait without a time-out unless a linked server sets its own connect timeout) or `access check cache bucket count` / `access check cache quota` not 0 (set by hand; Microsoft advises changing them only when support directs), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
+| S70 | `media retention` not 0 (a later `BACKUP ... WITH INIT` onto a reused file stops until older backup sets expire, unless it uses `SKIP` or `FORMAT`) or `max text repl size (B)` not 65536 (the LOB size limit for transactional replication and change data capture; `-1` = no limit), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -665,7 +666,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 281 MB, 45% of a 625 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 280 MB, 42% of a 674 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1086,6 +1087,33 @@ server), reads the three options as sa and checks that every column of the reade
 The pending and not-judged branches have offline tests only.
 The sample report shows the lab result: S69 lists `remote login timeout (s)` and both access check cache options.
 
+S70 (low) reads the server options
+[`media retention`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-media-retention-server-configuration-option)
+and
+[`max text repl size (B)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-max-text-repl-size-server-configuration-option)
+in `sys.configurations`, which the reader already reads; no new grant. It lists one row per option
+with the value in use, the configured value, the default and a `pending` column (both options are
+dynamic). Media retention is listed when it is not `0` in use or configured: a backup set written
+without `RETAINDAYS` or `EXPIREDATE` then expires that many days after the backup, and until then a
+[`BACKUP ... WITH INIT`](https://learn.microsoft.com/sql/t-sql/statements/backup-transact-sql) onto
+the same media stops instead of overwriting it unless it uses `SKIP` or `FORMAT`, so a scheduled job
+that reuses a backup file can fail. Max text repl size is listed when it is not `65536` in use or
+configured: it caps the LOB data one `INSERT`, `UPDATE`, `WRITETEXT` or `UPDATETEXT` can add to a
+column published for transactional replication or captured by change data capture (snapshot and merge
+replication ignore it); a larger change fails with Msg 7139, and `-1` means no limit other than the
+data type's. All rows are low concern, since each setting may be deliberate (for example on a
+replication server). The note and Fix are conditional and ask the owner first; the Fix never suggests
+adding `SKIP` or `FORMAT` just to get past the stop, and never sets an option without recording its
+current value. S56, S58, S64, S65, S66, S67, S68 and S69 options are not repeated. If either option has no
+single `sys.configurations` row, or a value outside its documented range, S70 returns an `unknown`
+row, stored as a check error (not judged), never a pass. S70 does not read backup history, backup
+files or their expiration dates, publications, capture instances or LOB sizes. Lab proof 44
+(`lab/seed-mediarepl.sql`, `lab/assert-mediarepl.py`) sets media retention 7 and max text repl size
+`-1` on the throwaway container after every lab backup has been written, reads the two options as sa
+and checks that every column of the reader's rows matches. The pending and not-judged branches have
+offline tests only.
+The sample report shows the lab result: S70 lists `max text repl size (B)` and `media retention`.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1452,7 +1480,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 73 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 74 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

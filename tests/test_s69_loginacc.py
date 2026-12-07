@@ -192,7 +192,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(S69["severity"], "low")
         self.assertEqual(S69["area"], "Configuration")
         self.assertIn(S69["area"], AREA_RANK)
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S69")
+        ids = [c["id"] for c in SERVER_CHECKS]
+        self.assertEqual(ids[ids.index("S69") + 1], "S70")
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
         guard(S69["sql"])
 
@@ -252,7 +253,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S69 | `remote login timeout (s)` 0", readme)
         for phrase in ("S69 (low) reads the server options", "Lab proof 43", "lab/seed-loginacc.sql",
                        "lab/assert-loginacc.py", "The sample report shows the lab result: S69 lists",
-                       "73 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "74 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s69_result(self):
