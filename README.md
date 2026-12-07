@@ -75,6 +75,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S56 | Legacy engine settings away from the default 0, or with a change waiting: `priority boost` and `lightweight pooling` (medium concern), `max worker threads` and the CPU / I/O `affinity` masks (low concern) | medium |
 | S64 | Server tuning options away from their defaults, or with a change waiting: `user connections` (medium concern), `network packet size`, `query governor cost limit`, `query wait`, `min memory per query` and `index create memory` (low concern); S56 and S58 options are not repeated | medium |
 | S65 | `blocked process threshold (s)` on, or configured on and waiting for `RECONFIGURE`: 1-4 seconds (medium concern; Microsoft recommends 0 or 5 or more) or 5 seconds or more (low concern; usually on purpose for monitoring) | medium |
+| S66 | `min server memory (MB)` set, or configured and waiting for `RECONFIGURE`: equal to or within 10% of `max server memory (MB)` (medium concern; Microsoft does not recommend the same or near the same) or lower (low concern; often deliberate); `cursor threshold` away from the default -1 (low concern) | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -661,7 +662,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 281 MB, 46% of a 616 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 282 MB, 42% of a 664 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -963,6 +964,36 @@ S65 does not read Extended Events sessions, traces, alerts or current blocking. 
 reads the option as sa and checks that every column of the reader's row matches; the 5-or-more, pending
 and not-judged branches have offline tests only.
 The sample report shows the lab result: S65 lists one row (3 seconds in use and configured).
+
+S66 (medium) reads the server options [`min server memory (MB)` and `max server memory
+(MB)`](https://learn.microsoft.com/sql/database-engine/configure-windows/server-memory-server-configuration-options)
+and [`cursor
+threshold`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-cursor-threshold-server-configuration-option)
+in `sys.configurations` (which the reader already reads; no new grant). It lists one row per option that
+is away from its default or has a change waiting for `RECONFIGURE` (both options are dynamic), with the
+value in use, the configured value, the default and a `pending` column. The min server memory default is
+`0`; Microsoft notes that the value in use may show `8` or `16` for it, so S66 treats a configured `0`
+with `0`, `8` or `16` in use as the default (any other configured value is judged as set, even when `8`
+or `16` is in use). The min server memory row also shows max server memory in use and configured (a
+configured `0` there means the default). The `concern` column ranks the row: medium when the minimum in
+use or configured is equal to or within 10% of max server memory in use or configured, because Microsoft
+does not recommend setting the two the same or near the same: if applied and reached, SQL Server does
+not free memory below the minimum unless the value is lowered, so it can give back little memory (S66
+does not measure memory pressure); low otherwise, since a minimum well below the maximum is often
+deliberate (for example on a virtual machine or with several instances). The 10% margin is this kit's
+reading of "near", not a Microsoft number. Cursor threshold rows are low: the option affects API server
+cursors only (SQL Server does not build Transact-SQL cursors asynchronously), `0` builds every keyset
+asynchronously, and Microsoft says not to set it too low. The note and Fix are conditional and ask the
+owner first; they never set an option without recording its current value. S39 (max server memory with
+locked pages), S56, S58, S64 and S65 options are not repeated. If one of the three options has no
+`sys.configurations` row, or a value outside its documented range, S66 returns an `unknown` row, stored
+as a check error (not judged), never a pass. S66 does not read memory use, memory pressure, the
+virtualization host or cursor workloads. Lab proof 40 (`lab/seed-minmem.sql`, `lab/assert-minmem.py`)
+sets min server memory to 512 MB and cursor threshold to 1000 on the throwaway container (max server
+memory stays at the default), reads the three options as sa and checks that every column of the reader's
+rows matches; the near-max (medium), pending, cursor threshold 0 and not-judged branches have offline
+tests only.
+The sample report shows the lab result: S66 lists `cursor threshold` and `min server memory (MB)` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
@@ -1308,7 +1339,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 69 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 70 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

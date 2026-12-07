@@ -159,6 +159,9 @@ KEY_COLS = {
     # S65: one row at most (the blocked process threshold option), so no key: a pending change is
     # changed, not fixed plus new.
     "S65": [],
+    # S66: one row per listed option, keyed on the option name; values, max server memory, pending
+    # and note are details, so a pending change to an option is changed, not fixed plus new.
+    "S66": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
