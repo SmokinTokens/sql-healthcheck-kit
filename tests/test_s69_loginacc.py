@@ -253,7 +253,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S69 | `remote login timeout (s)` 0", readme)
         for phrase in ("S69 (low) reads the server options", "Lab proof 43", "lab/seed-loginacc.sql",
                        "lab/assert-loginacc.py", "The sample report shows the lab result: S69 lists",
-                       "74 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "75 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s69_result(self):

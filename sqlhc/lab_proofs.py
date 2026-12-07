@@ -43,6 +43,7 @@ REGISTRY = {
     'S68': 'lab/assert-datelang.py',
     'S69': 'lab/assert-loginacc.py',
     'S70': 'lab/assert-mediarepl.py',
+    'S71': 'lab/assert-numaph.py',
     'D01': None, 'D02': None, 'D03': None, 'D04': None, 'D05': None, 'D06': None,
     'D07': 'lab/assert-security.py', 'D08': 'lab/assert-security.py',
     'D09': 'lab/assert-tlog.py', 'D10': 'lab/assert-tlog.py',
@@ -68,6 +69,7 @@ COMMON = (
     'lab/seed-datelang.sql',
     'lab/seed-loginacc.sql',
     'lab/seed-mediarepl.sql',
+    'lab/seed-numaph.sql',
     'lab/seed-plancache.sql', 'lab/seed-triggers.sql', 'lab/seed-cdc.sql',
     'lab/seed-audits.sql',
 )
