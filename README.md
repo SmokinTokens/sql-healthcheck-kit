@@ -77,6 +77,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S65 | `blocked process threshold (s)` on, or configured on and waiting for `RECONFIGURE`: 1-4 seconds (medium concern; Microsoft recommends 0 or 5 or more) or 5 seconds or more (low concern; usually on purpose for monitoring) | medium |
 | S66 | `min server memory (MB)` set, or configured and waiting for `RECONFIGURE`: equal to or within 10% of `max server memory (MB)` (medium concern; Microsoft does not recommend the same or near the same) or lower (low concern; often deliberate); `cursor threshold` away from the default -1 (low concern) | medium |
 | S67 | `user options` not 0 (medium concern: default `SET` options changed for new connections; each documented bit is named) or `remote query timeout (s)` 0 (low concern: remote queries this server sends never time out unless a linked server sets its own), or a change waiting for `RECONFIGURE` | medium |
+| S73 | `allow polybase export` on (medium concern: PolyBase may write data out of this server; on SQL Server 2022 and later `CREATE EXTERNAL TABLE AS SELECT` needs it) or `hadoop connectivity` not 0 (low concern: a legacy PolyBase Hadoop setting; Hadoop is no longer supported in PolyBase from SQL Server 2022), or a change waiting; S57's `polybase enabled` is not repeated; may be deliberate | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -668,7 +669,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 282 MB, 42% of a 678 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 282 MB, 45% of a 629 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1181,6 +1182,38 @@ as sa, and checks that every column of the reader's rows matches. The not-judged
 or below the defaults, a pending value and a nonzero ADR database count have offline tests only.
 The sample report shows the lab result: S72 lists `ADR Cleaner Thread Count` and `ADR Preallocation Factor`.
 
+S73 (medium) reads the server options
+[`allow polybase export`](https://learn.microsoft.com/sql/database-engine/configure-windows/allow-polybase-export)
+and
+[`hadoop connectivity`](https://learn.microsoft.com/sql/database-engine/configure-windows/polybase-connectivity-configuration-transact-sql)
+in `sys.configurations` (which the reader already reads; no new grant). Both default to `0`. It lists
+one row per option that is not `0` in use or configured, with the value in use, the configured value,
+the default, a `concern` column, a `pending` column that follows `is_dynamic` and a note.
+`allow polybase export` is a path for data to leave the server, so its row is medium concern: on SQL
+Server 2022 and later
+[`CREATE EXTERNAL TABLE AS SELECT`](https://learn.microsoft.com/sql/t-sql/statements/create-external-table-as-select-transact-sql)
+(CETAS) needs it to write query results to CSV or Parquet files at an external data source, and on SQL
+Server 2019 and earlier it lets data be exported to Hadoop or Azure Blob Storage through external tables.
+Callers also need the CETAS permissions Microsoft documents, which S73 does not read.
+`hadoop connectivity` is low concern: the value selects which Hadoop or Azure Blob Storage data source
+types PolyBase may connect to, Microsoft says Hadoop is no longer supported in PolyBase from SQL Server
+2022, and a change needs `RECONFIGURE` and then a service restart. S73 differs from S57, which lists
+`polybase enabled` (whether PolyBase can query external data at all): neither check reads the other's
+options. Both may be on by design, so the notes and the Fix are conditional, ask the owner first, list
+the external data sources and tables to review, and change one option at a time. The valid range is read
+from the `minimum` and `maximum` columns of each option's own `sys.configurations` row, never
+hard-coded. If `allow polybase export` has no single row, `hadoop connectivity` has more than one, a
+value is outside its row's range (or a NULL minimum or maximum), or an `is_dynamic` is not 0 or 1, S73
+returns an `unknown` row, stored as a check error (not judged), never a pass. `hadoop connectivity` is
+optional: a build without that row lists nothing for it. Before SQL Server 2016 neither option exists,
+so S73 is not judged there. S73 does not read external data sources, external tables, file formats,
+permissions or exported data. Lab proof 47 (`lab/seed-polyexport.sql`, `lab/assert-polyexport.py`)
+configures `allow polybase export` 1 on the throwaway container (no PolyBase feature or external data
+source exists there, so nothing can be exported), leaves `hadoop connectivity` absent or 0 as the
+control, reads both options as sa and checks that every column of the reader's rows matches. A listed
+`hadoop connectivity` row, a pending value and the not-judged branch have offline tests only. The
+sample report shows the lab result: S73 lists `allow polybase export` only.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1547,7 +1580,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 76 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 77 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

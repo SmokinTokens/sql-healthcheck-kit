@@ -212,7 +212,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(S72["severity"], "low")
         self.assertEqual(S72["area"], "Configuration")
         self.assertIn(S72["area"], AREA_RANK)
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S72")
+        ids = [c["id"] for c in SERVER_CHECKS]
+        self.assertEqual(ids[ids.index("S72") + 1], "S73")
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
         guard(S72["sql"])
 
@@ -309,7 +310,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S72 | `ADR Cleaner Thread Count` not 1", readme)
         for phrase in ("S72 (low) reads the server options", "Lab proof 46", "lab/seed-adr.sql",
                        "lab/assert-adr.py", "The sample report shows the lab result: S72 lists",
-                       "76 single `SELECT` checks", "stored as a check error (not judged)",
+                       "77 single `SELECT` checks", "stored as a check error (not judged)",
                        "Before SQL Server 2019 the options and the `sys.databases` column do not exist"):
             self.assertIn(phrase, readme, phrase)
 
