@@ -900,6 +900,9 @@
       "on below 5 seconds: blocked process reports for tasks blocked this long; Microsoft recommends 0 (off) or 5 seconds or more, as low values can greatly increase the number of reports"
      ]
     ]
+   },
+   "S66": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

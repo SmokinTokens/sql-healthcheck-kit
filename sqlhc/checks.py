@@ -2594,6 +2594,102 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'blocked p
                "configured value waits for RECONFIGURE. This check reads sys.configurations only: it does "
                "not read Extended Events sessions, traces, alerts or current blocking.",
     },
+    {
+        # Server options 'min server memory (MB)' (advanced, dynamic; default 0, which may show as 8
+        # or 16 in value_in_use) and 'cursor threshold' (advanced, dynamic; -1 to 2,147,483,647;
+        # default -1 = every keyset built synchronously). One row per option away from its default
+        # or with a change waiting, with the value in use, the configured value, the default, max
+        # server memory in use and configured (min server memory row only; 'n/a' on the cursor row),
+        # and whether a change waits for RECONFIGURE (is_dynamic). concern: medium when the minimum in
+        # use or configured is equal to or within 10% of max server memory in use or configured
+        # (Microsoft does not recommend setting them the same or near the same: once reached, SQL
+        # Server does not free memory below the minimum), low otherwise and for cursor threshold
+        # (it affects API server cursors only and may be deliberate). The note and Fix are
+        # conditional. Reads sys.configurations only (the reader already does; no new grant). S39
+        # (max server memory with locked pages), S56, S58, S64 and S65 options are not repeated.
+        # Fail closed: a missing option row, or a value outside its documented range, gives an
+        # 'unknown' row, stored as a check error (not judged). It does not read memory use, memory
+        # pressure, the virtualization host or cursor workloads.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-memory-server-configuration-options
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-cursor-threshold-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S66", "title": "Min server memory set (near max server memory is not recommended), or cursor threshold changed",
+        "area": "Configuration",
+        "sql": """SELECT 'min server memory (MB)', CAST(mn.iu AS varchar(20)), CAST(mn.cfg AS varchar(20)), '0',
+ CAST(mx.iu AS varchar(20)), CAST(mx.cfg AS varchar(20)),
+ CASE WHEN (mn.iu NOT IN (0, 8, 16) AND mn.iu * 10 >= mx.iu * 9)
+   OR (mn.cfg <> 0 AND mn.cfg * 10 >= (CASE WHEN mx.cfg = 0 THEN 2147483647 ELSE mx.cfg END) * 9)
+  THEN 'medium' ELSE 'low' END,
+ CASE WHEN mn.cfg = mn.iu OR (mn.cfg = 0 AND mn.iu IN (0, 8, 16)) THEN 'none'
+  WHEN mn.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN (mn.iu NOT IN (0, 8, 16) AND mn.iu * 10 >= mx.iu * 9)
+   OR (mn.cfg <> 0 AND mn.cfg * 10 >= (CASE WHEN mx.cfg = 0 THEN 2147483647 ELSE mx.cfg END) * 9)
+   THEN 'minimum equal to or within 10% of max server memory (in use or configured): once SQL Server reaches the minimum it does not free memory below it, leaving the operating system and other services little room; Microsoft does not recommend setting them the same or near the same'
+  WHEN mn.iu IN (0, 8, 16) AND mn.cfg <> mn.iu
+   THEN 'default in use; the configured value is not in use yet'
+  ELSE 'minimum set: SQL Server is not guaranteed to reach it, but once reached it does not free memory below it unless the value is lowered; often set on purpose, for example on a virtual machine or with several instances' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'min server memory (MB)') mn
+ JOIN (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg
+ FROM sys.configurations WHERE name = 'max server memory (MB)') mx ON 1 = 1
+WHERE (mn.cfg <> 0 OR mn.iu NOT IN (0, 8, 16))
+ AND mn.iu BETWEEN 0 AND 2147483647 AND mn.cfg BETWEEN 0 AND 2147483647
+ AND mx.iu BETWEEN 16 AND 2147483647 AND (mx.cfg = 0 OR mx.cfg BETWEEN 16 AND 2147483647)
+UNION ALL
+SELECT 'cursor threshold', CAST(ct.iu AS varchar(20)), CAST(ct.cfg AS varchar(20)), '-1', 'n/a', 'n/a', 'low',
+ CASE WHEN ct.cfg = ct.iu THEN 'none'
+  WHEN ct.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN ct.iu = -1
+   THEN 'default -1 in use; the configured value is not in use yet'
+  WHEN ct.iu = 0
+   THEN 'cursor threshold 0: every API server cursor keyset is built asynchronously; Microsoft says small result sets are better built synchronously'
+  ELSE 'API server cursor keysets estimated above this many rows are built asynchronously; Microsoft says not to set it too low, as small result sets are better built synchronously; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'cursor threshold') ct
+WHERE (ct.iu <> -1 OR ct.cfg <> -1)
+ AND ct.iu BETWEEN -1 AND 2147483647 AND ct.cfg BETWEEN -1 AND 2147483647
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: min server memory (MB), max server memory (MB) or cursor threshold has no sys.configurations row, or a value outside its documented range'
+WHERE (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'min server memory (MB)'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN 0 AND 2147483647
+  AND CAST(c2.value AS bigint) BETWEEN 0 AND 2147483647) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'max server memory (MB)'
+  AND CAST(c3.value_in_use AS bigint) BETWEEN 16 AND 2147483647
+  AND (CAST(c3.value AS bigint) = 0 OR CAST(c3.value AS bigint) BETWEEN 16 AND 2147483647)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'cursor threshold'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN -1 AND 2147483647
+  AND CAST(c4.value AS bigint) BETWEEN -1 AND 2147483647) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "max_memory_in_use",
+                 "max_memory_configured", "concern", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read documented min server memory, max server "
+                              "memory and cursor threshold values in sys.configurations"},
+        "severity": "medium",
+        "fix": "These options are usually set on purpose, so ask the server owner why each listed option was "
+               "set before changing anything. The concern column ranks each row. Min server memory equal to or "
+               "within 10% of max server memory (medium): Microsoft does not recommend setting the two the "
+               "same or near the same, because once SQL Server reaches the minimum it does not free memory "
+               "below it, so the operating system and other services on the server get little room when "
+               "memory runs short. Agree a lower minimum with the owner, sized from the memory the instance "
+               "needs for acceptable performance. On a virtual machine, check with the host owner first: "
+               "Microsoft says a minimum there protects the buffer pool from host memory pressure. A minimum "
+               "well below the maximum (low) is often deliberate, for example on a virtual machine or with "
+               "several instances on one server; no change is needed if the owner confirms it. Cursor "
+               "threshold (low) affects API server cursors only (SQL Server does not build Transact-SQL "
+               "cursors asynchronously); Microsoft says the default -1 suits small cursor sets and not to set "
+               "it too low, because small result sets are better built synchronously. Change it only if the "
+               "owner confirms no application depends on the current value. To change an option, record the "
+               "current value and value in use first so it can be set back, test against the real workload, "
+               "then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (advanced options; "
+               "both take effect without a restart). Change one option at a time. The pending column says "
+               "whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: "
+               "it does not read memory use, memory pressure, the virtualization host or cursor workloads.",
+    },
 ]
 
 DB_CHECKS = [
