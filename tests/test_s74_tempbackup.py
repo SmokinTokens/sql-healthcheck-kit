@@ -101,7 +101,7 @@ def test_integration_advice_and_sample_are_honest():
     c = check()
     assert KEY_COLS.get('S74') == ['option']
     assert 'S74' not in CAPPED
-    assert len(SERVER_CHECKS + DB_CHECKS) == 78
+    assert len(SERVER_CHECKS + DB_CHECKS) == 79
     assert len(IMPACT['S74']) <= 220
     assert IMPACT['S74'].endswith('.')
     fix = c['fix']
@@ -122,7 +122,7 @@ def test_integration_advice_and_sample_are_honest():
     assert [(r[0], r[1], r[2]) for r in sample['results']['server']['S74']['rows']] == [('tempdb metadata memory-optimized', '0', '1')]
     assert 'S74' in sample['lab_proofs']
     text = re.sub(r'\s+', ' ', (ROOT / 'README.md').read_text())
-    for phrase in ('78 single `SELECT` checks', '| S74 |', 'S74 (low)', 'Lab proof 48',
+    for phrase in (f'{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks', '| S74 |', 'S74 (low)', 'Lab proof 48',
                    'lab/seed-tempbackup.sql', 'lab/assert-tempbackup.py', 'The sample report shows the lab result: S74 lists',
                    '1 is default MS_XPRESS', 'no explicit algorithm selection'):
         assert phrase in text

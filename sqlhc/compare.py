@@ -186,6 +186,9 @@ KEY_COLS = {
     "S73": ["option"],
     # Values, decoded details and pending state are details, not identity.
     "S74": ["option"],
+    # S75: one row per listed option (column encryption enclave type, openrowset auto_create_statistics),
+    # keyed on the option name; values, details, pending and note are details.
+    "S75": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
