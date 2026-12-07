@@ -57,16 +57,12 @@ class FreshnessTests(unittest.TestCase):
         data = json.loads((ROOT / 'docs/sample-results.json').read_text())
         lab_proofs.verify_sample(data, ROOT)
 
-    def test_sample_proofs_come_from_the_first_lead_lab_run(self):
-        # Lead lab run 2026-12-06: only checks whose sample result equals the raw
-        # lab result carry a proof; redacted or trimmed display results stay unproven.
+    def test_sample_proofs_wait_for_a_fresh_lead_lab_run(self):
+        # New shared sources invalidate every previous binding. Preserve display results, never
+        # backfill hashes; a successful source-bound Lead lab can rebind matching scopes later.
         data = json.loads((ROOT / 'docs/sample-results.json').read_text())
-        unproven = lab_proofs.verify_sample(data, ROOT)
-        self.assertEqual(len(data['lab_proofs']), 35)
-        for cid in ('S65', 'S66', 'S67', 'S68', 'S69', 'S70', 'S71', 'S72', 'S73', 'S64'):
-            self.assertNotIn(cid, unproven)
-        for cid in ('D07', 'S22', 'S53'):
-            self.assertIn(cid, unproven)
+        self.assertEqual(data['lab_proofs'], {})
+        self.assertEqual(set(lab_proofs.verify_sample(data, ROOT)), set(lab_proofs.CHECKS))
 
     def test_lab_run_round_trip_then_each_change_goes_stale(self):
         with tempfile.TemporaryDirectory() as tmp:

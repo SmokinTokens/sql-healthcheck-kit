@@ -269,7 +269,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S71 | `automatic soft-NUMA disabled` not 0", readme)
         for phrase in ("S71 (low) reads the server options", "Lab proof 45", "lab/seed-numaph.sql",
                        "lab/assert-numaph.py", "The sample report shows the lab result: S71 lists",
-                       "77 single `SELECT` checks", "stored as a check error (not judged)"):
+                       f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s71_result(self):
