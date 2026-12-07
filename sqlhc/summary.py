@@ -92,6 +92,7 @@ IMPACT = {
     "S73": "Allow polybase export lets PolyBase write data from this server to external storage, and hadoop connectivity is a legacy PolyBase Hadoop setting; a change may be pending, so check each with its owner.",
     "S74": "Tempdb metadata and backup algorithm selections merit owner review of memory, feature limits, workload and restore compatibility; a listing can include default MS_XPRESS or a pending change, not an observed fault.",
     "S75": "These Always Encrypted enclave and OPENROWSET statistics settings merit owner review; a change may be pending, enclave startup is not verified, and the OPENROWSET option's exact scope is undocumented.",
+    "S76": "C2 auditing and Common Criteria settings affect audit storage, memory reuse and permission precedence; a change may be pending or required by policy, so review each with its owner rather than disabling it.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

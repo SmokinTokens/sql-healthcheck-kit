@@ -1,0 +1,128 @@
+"""Offline relational tests: shipped SQL on SQLite, not SQL Server execution."""
+import sqlite3
+
+from sqlhc.checks import SERVER_CHECKS
+
+C2 = 'c2 audit mode'
+CC = 'common criteria compliance enabled'
+
+
+def check():
+    return next((c for c in SERVER_CHECKS if c['id'] == 'S76'), None)
+
+
+def run(c2=(0, 0), cc=(0, 0), skip=(), extra=(), metadata=None):
+    con = sqlite3.connect(':memory:')
+    con.execute("ATTACH DATABASE ':memory:' AS sys")
+    con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
+                'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
+    for name, (iu, cfg) in ((C2, c2), (CC, cc)):
+        if name not in skip:
+            dyn, lo, hi = (metadata or {}).get(name, (0, 0, 1))
+            con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)',
+                        (name, cfg, iu, dyn, lo, hi))
+    for row in extra:
+        con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', row)
+    return [[str(v) for v in row] for row in con.execute(check()['sql']).fetchall()]
+
+
+def test_c2_active_and_configured_are_medium_concern():
+    c = check()
+    assert c is not None, 'S76 is absent from the catalog'
+    assert c['severity'] == 'medium'
+    assert run() == []
+    for iu, cfg in ((1, 1), (0, 1), (1, 0)):
+        row, = run(c2=(iu, cfg))
+        assert row[:5] == [C2, str(iu), str(cfg), '0', 'medium']
+        assert row[5] == ('none' if iu == cfg else 'configured value waits for a service restart (static option)')
+
+
+def test_common_criteria_low_informational_concern_not_info():
+    for iu, cfg in ((1, 1), (0, 1), (1, 0)):
+        row, = run(cc=(iu, cfg))
+        assert row[:5] == [CC, str(iu), str(cfg), '0', 'low']
+        assert row[5] == ('none' if iu == cfg else 'configured value waits for a service restart (static option)')
+        if iu:
+            for phrase in ('residual information protection', 'login statistics', 'table-level DENY', 'column-level GRANT'):
+                assert phrase in row[6]
+
+
+def test_bad_metadata_never_passes_clean():
+    from sqlhc.runner import SEP, run_check
+
+    class Conn:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def query(self, sql, db):
+            return 0, '\n'.join(SEP.join(r) for r in self.rows) + f'\n\n({len(self.rows)} rows affected)\n', ''
+
+    cases = []
+    for name in (C2, CC):
+        cases.append(dict(skip=(name,)))
+        for bad in ((name, 0, 0, 0, 0, 1), (name, None, None, 0, 0, 1), (name, 2, 2, 0, 0, 1)):
+            cases.append(dict(extra=[bad]))
+        for metadata in ((None, 0, 1), (2, 0, 1), (1, 0, 1), (0, None, 1), (0, 0, None),
+                         (0, 1, 0), (0, 1, 1)):
+            cases.append(dict(metadata={name: metadata}))
+        for val, iu in ((None, 0), (0, None), (2, 0), (0, 2), (-1, 0), (0, -1)):
+            cases.append(dict(skip=(name,), extra=[(name, val, iu, 0, 0, 1)]))
+    for kwargs in cases:
+        rows = run(**kwargs)
+        assert any(r[1] == 'unknown' for r in rows), kwargs
+        assert run_check(Conn(rows), check(), 'master') == {'error': check()['unjudged']['error']}, kwargs
+
+
+def test_catalog_compare_advice_and_documentation():
+    import re
+    from pathlib import Path
+    from sqlhc.checks import DB_CHECKS
+    from sqlhc.compare import CAPPED, KEY_COLS, compare
+    from sqlhc.runner import guard, findings_of
+    from sqlhc.summary import IMPACT
+
+    c = check()
+    guard(c['sql'])
+    assert c['area'] == 'Security'
+    assert KEY_COLS['S76'] == ['option']
+    assert 'S76' not in CAPPED
+    assert len(IMPACT['S76']) <= 220
+    assert 'owner' in IMPACT['S76']
+    for other in SERVER_CHECKS + DB_CHECKS:
+        if other['id'] != 'S76':
+            for name in (C2, CC):
+                assert name not in other['sql']
+    def data(rows):
+        server = {c['id']: {'rows': []} for c in SERVER_CHECKS}
+        server['S76'] = {'rows': rows}
+        return {'dbs': [], 'skipped_dbs': [], 'results': {'server': server, 'db': {}}}
+    before, after = data(run(cc=(0, 1))), data(run(cc=(1, 1)))
+    assert [i['status'] for i in compare(before, after)['items'] if i['check'] == 'S76'] == ['changed']
+    assert any(f[0]['id'] == 'S76' for f in findings_of(before))
+    fix = re.sub(r'\s+', ' ', c['fix'])
+    for phrase in ('owner-approved', 'do not automatically disable', 'deprecated', 'SQL Server Audit',
+                   'performance', 'storage', 'retention', 'shut down', 'residual information protection',
+                   'login statistics', 'table-level DENY', 'column-level GRANT', 'policy', 'restart',
+                   'does not prove compliance or security'):
+        assert phrase in fix, phrase
+    readme = re.sub(r'\s+', ' ', (Path(__file__).resolve().parents[1] / 'README.md').read_text())
+    for phrase in ('| S76 |', 'Lab proof 49', 'lab/seed-c2criteria.sql', 'lab/assert-c2criteria.py',
+                   'enabled and pending branches have offline tests only', 'S76 has not run in a live lab',
+                   f'{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks'):
+        assert phrase in readme, phrase
+
+
+def test_sample_marks_s76_not_run_without_fabricating_baseline():
+    import json
+    from pathlib import Path
+    data = json.loads((Path(__file__).resolve().parents[1] / 'docs/sample-results.json').read_text())
+    assert 'not run' in data['results']['server']['S76']['error']
+    assert 'S76' not in data['lab_proofs']
+
+
+def test_ranges_come_from_each_row_and_options_do_not_match_lookalikes():
+    assert run(c2=(2, 2)) == [r for r in run(c2=(2, 2)) if r[1] == 'unknown']
+    row, = run(c2=(2, 2), metadata={C2: (0, 0, 2)})
+    assert row[:5] == [C2, '2', '2', '0', 'medium']
+    assert run(extra=[('c2 audit mode extra', 1, 1, 0, 0, 1)]) == []
+
