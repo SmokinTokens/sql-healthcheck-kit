@@ -27,7 +27,7 @@ RESTART = "configured value waits for a service restart (static option)"
 NOTE_LANG_DEFAULT = ("us_english (0) in use; the configured language is not in use yet; once applied, logins "
                      "created afterwards without DEFAULT_LANGUAGE get it")
 NOTE_LANG_SET = ("logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first "
-                 "day of the week and the language of system messages, so a date string such as 01/02/2026 can "
+                 "day of the week and the language of server messages, so a date string such as 01/02/2026 can "
                  "convert to another date than on a us_english server; existing logins keep their own language "
                  "and a client can set another per session; may be deliberate")
 NOTE_YEAR_DEFAULT = "default 2049 in use; the configured value is not in use yet"

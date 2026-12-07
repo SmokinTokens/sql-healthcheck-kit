@@ -6,7 +6,7 @@
 --     row, 2030 in use and configured (two-digit years read as 1931 to 2030).
 -- Why British English and not another language: the default language applies to logins created
 -- afterwards, and the lab driver creates the reader login hc_reader later without DEFAULT_LANGUAGE, so
--- hc_reader gets this language. British English keeps English system messages (message group
+-- hc_reader gets this language. British English keeps English server messages (message group
 -- 1033), which sqlhc/runner.py matches (for example 'Cannot open database'), while its dmy date
 -- format still exercises the kit under a non-us_english date order. A language with other
 -- message text (French, German) would change those messages for the reader. sa keeps us_english.
