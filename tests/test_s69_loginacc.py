@@ -218,14 +218,16 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S69 | `remote login timeout (s)` 0", readme)
         for phrase in ("S69 (low) reads the server options", "Lab proof 43", "lab/seed-loginacc.sql",
-                       "lab/assert-loginacc.py", "The sample report shows S69 as not run",
+                       "lab/assert-loginacc.py", "The sample report shows the lab result: S69 lists",
                        "73 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s69_not_run(self):
+    def test_sample_has_real_s69_result(self):
+        # Lab run 2026-12-06 (proof 43): remote login timeout 0, access check cache 256 / 1024.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s69 = json.load(f)["results"]["server"]["S69"]
-        self.assertEqual(s69, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s69)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s69["rows"]], [('access check cache bucket count', '256', '256'), ('access check cache quota', '1024', '1024'), ('remote login timeout (s)', '0', '0')])
 
     def test_grant_reader_untouched(self):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
