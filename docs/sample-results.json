@@ -941,6 +941,9 @@
       "remote query timeout 0: remote queries and remote procedure calls this server sends never time out, unless a linked server sets its own query timeout; the default is 600 seconds; may be deliberate for long remote work"
      ]
     ]
+   },
+   "S68": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {
