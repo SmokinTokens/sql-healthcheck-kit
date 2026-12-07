@@ -142,11 +142,17 @@ class S65CheckTests(unittest.TestCase):
         self.assertLessEqual(len(text), 220)
         self.assertTrue(text.endswith("."))
         self.assertNotIn("\n", text)
-        # True for every row branch: on in use, pending only, under 5 and 5 or more.
-        for phrase in ("on or has a change waiting", "when on", "under 5 seconds can", "often set on purpose"):
+        # Describes the setting, not an observed state, so it stays true for every branch: on in use,
+        # pending only (off in use), under 5, 5 or more, and the unknown row (option missing or a
+        # value outside 0-86400), where nothing proves reporting is on or a change waits.
+        for phrase in ("can aid monitoring", "best effort", "under 5 seconds may", "confirm the setting"):
             self.assertIn(phrase, text)
-        for bad in ("is causing", "always", "will flood"):
+        for bad in ("is causing", "always", "will flood", "is on", "has a change waiting", "is enabled",
+                    "are on"):
             self.assertNotIn(bad, text)
+        # The unknown branches really exist, and they are exactly the rows this wording must cover.
+        self.assertEqual(run(option=False), [UNKNOWN])
+        self.assertEqual(run(86401, 86401), [UNKNOWN])
 
     def test_fix_is_conservative_and_ordered(self):
         fix = re.sub(r"\s+", " ", S65["fix"])
