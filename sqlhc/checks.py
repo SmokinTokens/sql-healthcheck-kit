@@ -2690,6 +2690,122 @@ ORDER BY 1""",
                "whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: "
                "it does not read memory use, memory pressure, the virtualization host or cursor workloads.",
     },
+    {
+        # Server options 'user options' (dynamic; 0-32,767; default 0 = no default SET options) and
+        # 'remote query timeout (s)' (dynamic; 0-2,147,483,647 seconds; default 600; 0 = no time-out).
+        # One row per option: user options when the value in use or the configured value is not 0
+        # (medium: it changes default SET options for new connections; options_in_use and
+        # options_configured decode every documented bit, and 0-32,767 holds only documented bits);
+        # remote query timeout when the value in use or the configured value is 0 (low: remote queries
+        # and remote procedure calls this server sends never time out, unless a linked server sets its
+        # own query timeout). Each row shows the value in use, the configured value, the default and
+        # whether a change waits for RECONFIGURE (is_dynamic). The note and Fix are conditional. Reads
+        # sys.configurations only (the reader already does; no new grant). S56, S57, S58, S64, S65 and
+        # S66 options are not repeated. Fail closed: a missing option row, or a value outside its
+        # documented range, gives an 'unknown' row, stored as a check error (not judged). It does not
+        # read sessions, client drivers, linked server settings or remote query workloads.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-user-options-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-query-timeout-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-serveroption-transact-sql
+        "id": "S67", "title": "User options set (default SET options changed), or remote query timeout off (0)",
+        "area": "Configuration",
+        "sql": """SELECT 'remote query timeout (s)', CAST(r.iu AS varchar(20)), CAST(r.cfg AS varchar(20)), '600', 'low',
+ CASE WHEN r.cfg = r.iu THEN 'none'
+  WHEN r.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ 'n/a', 'n/a',
+ CASE WHEN r.iu = 0
+   THEN 'remote query timeout 0: remote queries and remote procedure calls this server sends never time out, unless a linked server sets its own query timeout; the default is 600 seconds; may be deliberate for long remote work'
+  ELSE 'time-out in use; the configured 0 (no time-out) is not in use yet' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'remote query timeout (s)') r
+WHERE (r.iu = 0 OR r.cfg = 0)
+ AND r.iu BETWEEN 0 AND 2147483647 AND r.cfg BETWEEN 0 AND 2147483647
+UNION ALL
+SELECT 'user options', CAST(u.iu AS varchar(20)), CAST(u.cfg AS varchar(20)), '0', 'medium',
+ CASE WHEN u.cfg = u.iu THEN 'none'
+  WHEN u.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN u.iu = 0 THEN 'none' ELSE SUBSTRING(CONCAT('',
+  CASE WHEN (u.iu & 1) <> 0 THEN '; DISABLE_DEF_CNST_CHK' ELSE '' END,
+  CASE WHEN (u.iu & 2) <> 0 THEN '; IMPLICIT_TRANSACTIONS' ELSE '' END,
+  CASE WHEN (u.iu & 4) <> 0 THEN '; CURSOR_CLOSE_ON_COMMIT' ELSE '' END,
+  CASE WHEN (u.iu & 8) <> 0 THEN '; ANSI_WARNINGS' ELSE '' END,
+  CASE WHEN (u.iu & 16) <> 0 THEN '; ANSI_PADDING' ELSE '' END,
+  CASE WHEN (u.iu & 32) <> 0 THEN '; ANSI_NULLS' ELSE '' END,
+  CASE WHEN (u.iu & 64) <> 0 THEN '; ARITHABORT' ELSE '' END,
+  CASE WHEN (u.iu & 128) <> 0 THEN '; ARITHIGNORE' ELSE '' END,
+  CASE WHEN (u.iu & 256) <> 0 THEN '; QUOTED_IDENTIFIER' ELSE '' END,
+  CASE WHEN (u.iu & 512) <> 0 THEN '; NOCOUNT' ELSE '' END,
+  CASE WHEN (u.iu & 1024) <> 0 THEN '; ANSI_NULL_DFLT_ON' ELSE '' END,
+  CASE WHEN (u.iu & 2048) <> 0 THEN '; ANSI_NULL_DFLT_OFF' ELSE '' END,
+  CASE WHEN (u.iu & 4096) <> 0 THEN '; CONCAT_NULL_YIELDS_NULL' ELSE '' END,
+  CASE WHEN (u.iu & 8192) <> 0 THEN '; NUMERIC_ROUNDABORT' ELSE '' END,
+  CASE WHEN (u.iu & 16384) <> 0 THEN '; XACT_ABORT' ELSE '' END), 3, 400) END,
+ CASE WHEN u.cfg = 0 THEN 'none' ELSE SUBSTRING(CONCAT('',
+  CASE WHEN (u.cfg & 1) <> 0 THEN '; DISABLE_DEF_CNST_CHK' ELSE '' END,
+  CASE WHEN (u.cfg & 2) <> 0 THEN '; IMPLICIT_TRANSACTIONS' ELSE '' END,
+  CASE WHEN (u.cfg & 4) <> 0 THEN '; CURSOR_CLOSE_ON_COMMIT' ELSE '' END,
+  CASE WHEN (u.cfg & 8) <> 0 THEN '; ANSI_WARNINGS' ELSE '' END,
+  CASE WHEN (u.cfg & 16) <> 0 THEN '; ANSI_PADDING' ELSE '' END,
+  CASE WHEN (u.cfg & 32) <> 0 THEN '; ANSI_NULLS' ELSE '' END,
+  CASE WHEN (u.cfg & 64) <> 0 THEN '; ARITHABORT' ELSE '' END,
+  CASE WHEN (u.cfg & 128) <> 0 THEN '; ARITHIGNORE' ELSE '' END,
+  CASE WHEN (u.cfg & 256) <> 0 THEN '; QUOTED_IDENTIFIER' ELSE '' END,
+  CASE WHEN (u.cfg & 512) <> 0 THEN '; NOCOUNT' ELSE '' END,
+  CASE WHEN (u.cfg & 1024) <> 0 THEN '; ANSI_NULL_DFLT_ON' ELSE '' END,
+  CASE WHEN (u.cfg & 2048) <> 0 THEN '; ANSI_NULL_DFLT_OFF' ELSE '' END,
+  CASE WHEN (u.cfg & 4096) <> 0 THEN '; CONCAT_NULL_YIELDS_NULL' ELSE '' END,
+  CASE WHEN (u.cfg & 8192) <> 0 THEN '; NUMERIC_ROUNDABORT' ELSE '' END,
+  CASE WHEN (u.cfg & 16384) <> 0 THEN '; XACT_ABORT' ELSE '' END), 3, 400) END,
+ CASE WHEN u.iu <> 0
+   THEN 'default SET options changed for new connections; a client driver or a SET statement can override them, so query results, plan reuse and use of indexed views or filtered indexes can differ from what applications expect; may be deliberate'
+  ELSE '0 in use; the configured value is not in use yet' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'user options') u
+WHERE (u.iu <> 0 OR u.cfg <> 0)
+ AND u.iu BETWEEN 0 AND 32767 AND u.cfg BETWEEN 0 AND 32767
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: user options or remote query timeout (s) has no sys.configurations row, more than one row, or a value outside its documented range'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'user options') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'user options'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN 0 AND 32767
+  AND CAST(c2.value AS bigint) BETWEEN 0 AND 32767) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'remote query timeout (s)') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'remote query timeout (s)'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN 0 AND 2147483647
+  AND CAST(c4.value AS bigint) BETWEEN 0 AND 2147483647) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending",
+                 "options_in_use", "options_configured", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read documented user options and remote query "
+                              "timeout values in sys.configurations"},
+        "severity": "medium",
+        "fix": "These options are often set on purpose, so ask the server owner why each listed option was set "
+               "before changing anything. The concern column ranks each row. User options not 0 (medium): it "
+               "sets default SET options for new connections (the options_in_use column names them). A client "
+               "driver or a SET statement can still override them, so the effect depends on each application; "
+               "Microsoft says IMPLICIT_TRANSACTIONS in user options affects dblib connections only and has no "
+               "effect on ODBC or OLE DB connections. SQL Server refuses to set user options other than 0 while the "
+               "instance has contained databases (Msg 12830), so this row is not expected on such a server. "
+               "Before changing it, list the applications that connect to "
+               "this server and test each against the planned value: turning an option off can change query "
+               "results, error handling and transactions for an application that relied on it without setting it "
+               "itself. Remote query timeout 0 (low): remote queries and remote procedure calls this server "
+               "sends (linked servers) never time out, unless a linked server sets its own query timeout, so a "
+               "stuck remote server can hold a session and its locks indefinitely; the default is 600 seconds. "
+               "Agree a limit with the owners of the linked server jobs, longer than the longest expected remote "
+               "query, since a time-out stops those queries. To change an option, record the current value and "
+               "value in use first so it can be set back, test against the real workload, then in an agreed "
+               "window run sp_configure '<option>', <value>; RECONFIGURE; (both take effect without a restart; "
+               "user options applies only to new connections). Change one option at a time. The pending column "
+               "says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: "
+               "it does not read sessions, client drivers, linked server settings or remote query workloads.",
+    },
 ]
 
 DB_CHECKS = [
