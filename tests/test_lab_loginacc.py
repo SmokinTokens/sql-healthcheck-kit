@@ -148,6 +148,20 @@ class AssertGateTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("seeded fixture", out)
 
+    def test_signed_or_padded_numbers_refused(self):
+        # sqlcmd prints canonical nonnegative integers; '-0', '+0' or zero padding never pass as 0 or 256.
+        for bad in ("-0", "-0000000000", "+0", "00", "0000000000", "-1"):
+            for field in (2, 3):
+                parts = ["O", "remote login timeout (s)", "0", "0", "1"]
+                parts[field] = bad
+                text = SA.replace("O|remote login timeout (s)|0|0|1;", "|".join(parts) + ";")
+                self.assertIsNone(AL.parse_sa(text), (bad, field))
+                rc, out = run_on({"rows": ROWS}, text)
+                self.assertEqual(rc, 1, (bad, field))
+                self.assertTrue(out.startswith("FAIL: SA_READ"), (bad, field, out))
+        self.assertIsNone(AL.parse_sa(SA.replace("|256|256|", "|0256|256|")))
+        self.assertIsNotNone(AL.parse_sa(SA))
+
     def test_invalid_input(self):
         for raw in ("", "[]", '{"results": []}', '{"results": {"server": []}}', '{"results": {"server": {}}}',
                     '{"results": {"server": {"S69": NaN}}}',
