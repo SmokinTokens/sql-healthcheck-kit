@@ -249,7 +249,7 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S73 | `allow polybase export` on", readme)
         for phrase in ("S73 (medium) reads the server options", "Lab proof 47", "lab/seed-polyexport.sql",
-                       "lab/assert-polyexport.py", "77 single `SELECT` checks",
+                       "lab/assert-polyexport.py", f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks",
                        "stored as a check error (not judged)", "The sample report shows the lab result: S73 lists"):
             self.assertIn(phrase, readme, phrase)
 

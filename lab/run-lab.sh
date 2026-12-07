@@ -106,6 +106,9 @@ as_sa "$HERE/seed-adr.sql"
 # (no RECONFIGURE may follow seed-numaph). It sets allow polybase export 1 and leaves hadoop
 # connectivity (absent or 0) as the control.
 as_sa "$HERE/seed-polyexport.sql"
+# Configure static tempdb metadata 1 pending restart; leave backup algorithm at baseline 0 or 1.
+# No restart and no algorithm change. Run before seed-numaph and seed-plancache.
+as_sa "$HERE/seed-tempbackup.sql"
 # seed-numaph runs RECONFIGURE too, so it also runs before seed-plancache. It sets PH timeout 120
 # (dynamic, in use) and then turns automatic soft-NUMA off (static: 1 configured, the default 0 stays
 # in use because the lab never restarts). No later step runs RECONFIGURE.
@@ -775,6 +778,17 @@ echo "ok: S73 options (sa, sys.configurations): $POLYREAD"
 # connectivity (absent or 0) is not listed.
 python3 "$HERE/assert-polyexport.py" "$OUT/results.json" "$POLYREAD"
 PASSED_ASSERTIONS+=("lab/assert-polyexport.py")
+
+# Read the two S74 options independently as sa, retaining each row's actual range and is_dynamic.
+TEMPBACKREAD=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(64)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('tempdb metadata memory-optimized', 'backup compression algorithm') ORDER BY name; SELECT 'E;';" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || TEMPBACKREAD=""
+case "$TEMPBACKREAD" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read S74 options as sa"; exit 1;; esac
+echo "ok: S74 options (sa, sys.configurations): $TEMPBACKREAD"
+# Proof 48: require actual tempdb 1 configured, 0 in use, static; backup algorithm unchanged baseline
+# 0 or 1. Compare every column. Nonbaseline algorithm and algorithm pending branches stay offline only.
+python3 "$HERE/assert-tempbackup.py" "$OUT/results.json" "$TEMPBACKREAD"
+PASSED_ASSERTIONS+=("lab/assert-tempbackup.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1

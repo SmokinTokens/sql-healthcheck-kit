@@ -3372,6 +3372,80 @@ ORDER BY 1""",
                "sys.configurations only: it does not read external data sources, external tables, file "
                "formats, permissions or exported data.",
     },
+    {
+        "id": "S74", "title": "Tempdb memory-optimized metadata or backup compression algorithm advisory",
+        "area": "Configuration",
+        # Read only these two options; require exactly one valid row for each, including total row counts.
+        # Ranges come from each row, not a version-specific guessed maximum. Missing on older builds is
+        # not judged. Algorithm 1 is the default MS_XPRESS, not a nondefault/risky setting.
+        # https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/view-or-configure-the-backup-compression-algorithm-server-configuration-option
+        "sql": """SELECT 'tempdb metadata memory-optimized', CAST(t.iu AS varchar(20)), CAST(t.cfg AS varchar(20)),
+ CASE WHEN t.iu = 0 THEN 'off' ELSE 'on' END,
+ CASE WHEN t.cfg = 0 THEN 'off' ELSE 'on' END,
+ CASE WHEN t.cfg = t.iu THEN 'none'
+  WHEN t.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ 'memory-optimized tempdb metadata can reduce metadata latch contention; review memory consumption and feature limits with the owner; may be deliberate; configured on is not proof it is in use'
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') t
+WHERE (t.iu <> 0 OR t.cfg <> 0)
+ AND t.iu BETWEEN t.lo AND t.hi AND t.cfg BETWEEN t.lo AND t.hi AND t.dyn IN (0, 1)
+UNION ALL
+SELECT 'backup compression algorithm', CAST(b.iu AS varchar(20)), CAST(b.cfg AS varchar(20)),
+ CASE b.iu WHEN 0 THEN 'MS_XPRESS baseline (0: no explicit algorithm selection)'
+  WHEN 1 THEN 'MS_XPRESS (default algorithm)' WHEN 2 THEN 'Intel QAT (QAT_DEFLATE)'
+  WHEN 3 THEN 'ZSTD (SQL Server 2025+)'
+  ELSE CONCAT('unassessed algorithm ', CAST(b.iu AS varchar(20))) END,
+ CASE b.cfg WHEN 0 THEN 'MS_XPRESS baseline (0: no explicit algorithm selection)'
+  WHEN 1 THEN 'MS_XPRESS (default algorithm)' WHEN 2 THEN 'Intel QAT (QAT_DEFLATE)'
+  WHEN 3 THEN 'ZSTD (SQL Server 2025+)'
+  ELSE CONCAT('unassessed algorithm ', CAST(b.cfg AS varchar(20))) END,
+ CASE WHEN b.cfg = b.iu THEN 'none'
+  WHEN b.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ 'algorithm selection advisory only: 1 is default MS_XPRESS, 0 is no explicit algorithm selection; this does not prove whether backups use compression or which algorithm a backup used; may be deliberate; monitor workload and test restore compatibility before changing'
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'backup compression algorithm') b
+WHERE (b.iu <> 0 OR b.cfg <> 0)
+ AND b.iu BETWEEN b.lo AND b.hi AND b.cfg BETWEEN b.lo AND b.hi AND b.dyn IN (0, 1)
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: tempdb metadata memory-optimized or backup compression algorithm has no single valid sys.configurations row (NULL, outside its own minimum/maximum, or is_dynamic not 0 or 1)'
+WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+ORDER BY 1""",
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read exactly one valid tempdb metadata memory-optimized "
+                              "and backup compression algorithm row in sys.configurations"},
+        "cols": ["option", "value_in_use", "configured", "in_use_detail", "configured_detail", "pending", "note"],
+        "severity": "low",
+        "fix": "Ask the owner why each option was selected; do not disable solely because it is listed. "
+               "Memory-optimized tempdb metadata may improve metadata latch contention; monitor workload and "
+               "memory consumption, and review version-specific feature limits before changing it. A static "
+               "change needs an owner-planned service restart, not an immediate restart. For backup compression "
+               "algorithm, 1 is default MS_XPRESS and 0 means no explicit algorithm selection (MS_XPRESS baseline); "
+               "this does not prove whether backups use compression or which algorithm existing backups used. "
+               "2 identifies Intel QAT (QAT_DEFLATE); verify supported platform, libraries and offload capability "
+               "before choosing it. 3 identifies ZSTD (SQL Server 2025+); other in-range numbers are unassessed, "
+               "not assumed to be QAT. Check the backup jobs and restore targets with their owners, monitor "
+               "workload CPU and backup duration, and test restore compatibility on the intended restore servers "
+               "before an owner-approved change. Record configured and in-use values first so they can be set "
+               "back, change one option at a time in an agreed window, and follow the version-specific "
+               "configuration instructions. The pending column follows is_dynamic: dynamic changes wait for "
+               "RECONFIGURE, static changes for a service restart. This check reads only the two configuration "
+               "rows, not feature usage, memory pressure, hardware capability or backup history.",
+    },
 ]
 
 DB_CHECKS = [
