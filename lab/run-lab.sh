@@ -87,6 +87,10 @@ as_sa "$HERE/seed-minmem.sql"
 # query timeout 0: SQL Server refuses user options other than 0 while contained databases exist
 # (Msg 12830; seed-contained planted ContainPartial), so user options stays 0 as a control.
 as_sa "$HERE/seed-useropts.sql"
+# seed-datelang runs RECONFIGURE too, so it also runs before seed-plancache. It sets the default
+# language before sql/grant-reader.sql creates hc_reader, so hc_reader gets British English
+# (dmy dates, English messages); sa keeps us_english.
+as_sa "$HERE/seed-datelang.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -655,6 +659,22 @@ echo "ok: S67 options (sa, sys.configurations): $USEROPTS"
 # no user options row (0, the control; the user options branch is proven offline only).
 python3 "$HERE/assert-useropts.py" "$OUT/results.json" "$USEROPTS"
 PASSED_ASSERTIONS+=("lab/assert-useropts.py")
+
+# Read, as sa and independent of S68, the two S68 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name), then the sys.syslanguages row of
+# each default language langid in use or configured as 'L|<langid>|<alias>|<dateformat>|<datefirst>;'.
+# seed-datelang.sql set default language 23 (British English) and two digit year cutoff 2030 (dynamic).
+DATELANG=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS int) AS varchar(11)), '|', CAST(CAST(value AS int) AS varchar(11)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('default language', 'two digit year cutoff') ORDER BY name; SELECT CONCAT('L|', CAST(langid AS varchar(11)), '|', alias COLLATE DATABASE_DEFAULT, '|', dateformat COLLATE DATABASE_DEFAULT, '|', CAST(datefirst AS varchar(11)), ';') FROM sys.syslanguages WHERE langid IN (SELECT CAST(value_in_use AS int) FROM sys.configurations WHERE name = 'default language' UNION SELECT CAST(value AS int) FROM sys.configurations WHERE name = 'default language') ORDER BY langid;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || DATELANG=""
+case "$DATELANG" in ''|*[!A-Za-z0-9\ \|\;-]*) echo "FAIL: could not read default language, two digit year cutoff and languages as sa"; exit 1;; esac
+echo "ok: S68 options (sa, sys.configurations, sys.syslanguages): $DATELANG"
+
+# Proof 42: the reader login ran S68 (default language, two digit year cutoff) and listed exactly the
+# rows sa's read predicts, every column compared: the planted default language row (23, British
+# English, in use and configured) and the planted two digit year cutoff row (2030 in use and configured).
+python3 "$HERE/assert-datelang.py" "$OUT/results.json" "$DATELANG"
+PASSED_ASSERTIONS+=("lab/assert-datelang.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
