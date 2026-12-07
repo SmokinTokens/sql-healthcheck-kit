@@ -76,6 +76,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S64 | Server tuning options away from their defaults, or with a change waiting: `user connections` (medium concern), `network packet size`, `query governor cost limit`, `query wait`, `min memory per query` and `index create memory` (low concern); S56 and S58 options are not repeated | medium |
 | S65 | `blocked process threshold (s)` on, or configured on and waiting for `RECONFIGURE`: 1-4 seconds (medium concern; Microsoft recommends 0 or 5 or more) or 5 seconds or more (low concern; usually on purpose for monitoring) | medium |
 | S66 | `min server memory (MB)` set, or configured and waiting for `RECONFIGURE`: equal to or within 10% of `max server memory (MB)` (medium concern; Microsoft does not recommend the same or near the same) or lower (low concern; often deliberate); `cursor threshold` away from the default -1 (low concern) | medium |
+| S67 | `user options` not 0 (medium concern: default `SET` options changed for every new connection; each documented bit is named) or `remote query timeout (s)` 0 (low concern: remote queries this server sends never time out), or a change waiting for `RECONFIGURE` | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
 | D08 | `guest` user can connect (CONNECT granted) in a user database | medium |
@@ -995,6 +996,35 @@ rows matches; the near-max (medium), pending, cursor threshold 0 and not-judged 
 tests only.
 The sample report shows the lab result: S66 lists `cursor threshold` and `min server memory (MB)` only.
 
+S67 (medium) reads the server options [`user
+options`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-user-options-server-configuration-option)
+and [`remote query timeout
+(s)`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-query-timeout-server-configuration-option)
+in `sys.configurations` (which the reader already reads; no new grant). It lists `user options` when
+the value in use or the configured value is not the default `0`, and `remote query timeout (s)` when
+either is `0` (the default is `600` seconds), with the value in use, the configured value, the default
+and a `pending` column (both options are dynamic). The `concern` column ranks the row. User options rows
+are medium: the option sets default `SET` options for every new connection, so query results, plan
+reuse and use of indexed views or filtered indexes can differ from what applications expect, although a
+client driver or a `SET` statement can override each default. The `options_in_use` and
+`options_configured` columns name every documented bit (Microsoft's table covers bits 1 to 16,384, and
+the documented range 0 to 32,767 holds only those bits). Remote query timeout rows are low: `0` means
+remote queries and remote procedure calls this server sends never time out, unless a linked server sets
+its own `query timeout` (`sp_serveroption`); it has no effect on queries the server receives. The note
+and Fix are conditional and ask the owner first; they never set an option without recording its
+current value. S56, S57, S58, S64, S65 and S66 options are not repeated. If either option has no
+`sys.configurations` row, or a value outside its documented range, S67 returns an `unknown` row, stored
+as a check error (not judged), never a pass. S67 does not read sessions, client drivers, linked server
+settings or remote query workloads. A server whose `user options` include `NOCOUNT` (512) also turns
+off sqlcmd's `(N rows affected)` line for this tool's own connection, so the row-count cross-check
+described under the report-escaping safeguard is not available there (rows are still parsed, and lines
+with the wrong column count are still reported). Lab proof 41 (`lab/seed-useropts.sql`,
+`lab/assert-useropts.py`) sets user options to 512 (`NOCOUNT` only, which changes no query result)
+and remote query timeout to 0 on the throwaway container, reads both options as sa and checks that
+every column of the reader's rows matches; the other user options bits, the pending and the not-judged
+branches have offline tests only.
+The sample report does not show S67 yet (not run).
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1361,7 +1391,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 70 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 71 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

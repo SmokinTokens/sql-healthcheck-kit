@@ -926,6 +926,9 @@
       "minimum set: SQL Server is not guaranteed to reach it, but once reached it does not free memory below it unless the value is lowered; often set on purpose, for example on a virtual machine or with several instances"
      ]
     ]
+   },
+   "S67": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

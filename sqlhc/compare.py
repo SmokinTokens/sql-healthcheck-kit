@@ -162,6 +162,9 @@ KEY_COLS = {
     # S66: one row per listed option, keyed on the option name; values, max server memory, pending
     # and note are details, so a pending change to an option is changed, not fixed plus new.
     "S66": ["option"],
+    # S67: one row per listed option (user options, remote query timeout), keyed on the option name;
+    # values, decoded options, pending and note are details, so a change is changed, not fixed plus new.
+    "S67": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.

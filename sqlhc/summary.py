@@ -83,6 +83,7 @@ IMPACT = {
     "S64": "These server tuning settings can cap user connections, refuse costly queries or change query memory and packet sizes; they are often set on purpose, so check each with its owner.",
     "S65": "Blocked process reporting can aid monitoring but is best effort; thresholds under 5 seconds may generate many reports, so confirm the setting and what collects the reports with the owner.",
     "S66": "A min server memory near max server memory can limit how much memory SQL Server gives back, and a changed cursor threshold alters API cursor keyset builds; both are often set on purpose, so check each with its owner.",
+    "S67": "Changed default SET options can alter query results and plans for clients that do not set their own, and a remote query timeout of 0 lets remote queries wait with no limit; both may be deliberate; check with the owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
