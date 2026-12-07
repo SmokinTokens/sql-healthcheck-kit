@@ -46,7 +46,7 @@ NOTE_PH_HIGH_TAIL = (" second(s), more than the default 60, to connect to a data
                      "temporary network issues; only matters where full-text indexes are populated; may be "
                      "deliberate")
 NOTE_UNKNOWN = ("unknown: automatic soft-NUMA disabled or PH timeout (s) has no single sys.configurations row, or "
-                "a value outside the minimum and maximum on its own row")
+                "a value outside the minimum and maximum on its own row, or no is_dynamic 0 or 1")
 UNKNOWN_ROW = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", NOTE_UNKNOWN]
 # (in use, configured, is_dynamic) per option, as seed-numaph.sql leaves them. The row's minimum and
 # maximum are not part of the fixture: they are whatever this SQL Server version reports.
@@ -116,7 +116,7 @@ def predict(opts):
     ok = True
     for name in NAMES:
         got = opts.get(name)
-        if got is None or not (got[3] <= got[0] <= got[4] and got[3] <= got[1] <= got[4]):
+        if got is None or got[2] not in (0, 1) or not (got[3] <= got[0] <= got[4] and got[3] <= got[1] <= got[4]):
             ok = False
             continue
         iu, cfg, dyn = got[:3]

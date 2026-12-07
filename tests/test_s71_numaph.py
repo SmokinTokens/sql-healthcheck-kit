@@ -45,7 +45,7 @@ def note_ph(secs):
 
 
 NOTE_UNK = ("unknown: automatic soft-NUMA disabled or PH timeout (s) has no single sys.configurations row, or a "
-            "value outside the minimum and maximum on its own row")
+            "value outside the minimum and maximum on its own row, or no is_dynamic 0 or 1")
 UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", NOTE_UNK]
 # Ranges as the Learn server configuration options table gives them; the check reads them from the row.
 NUMA_RANGE, PH_RANGE = (0, 1), (1, 3600)
@@ -131,6 +131,21 @@ class SqlTests(unittest.TestCase):
         # NULL minimum or maximum: not judged.
         self.assertEqual(run(ph=(120, 120), ph_range=(None, 3600)), [UNKNOWN])
         self.assertEqual(run(numa=(1, 1), numa_range=(0, None)), [UNKNOWN])
+
+    def test_unknown_when_is_dynamic_null_or_odd(self):
+        # is_dynamic decides the pending column, so NULL or a value other than 0/1 is not judged, at the
+        # defaults and with a change waiting, for each option.
+        for dyn in (None, 2, -1):
+            self.assertEqual(run(numa_dyn=dyn), [UNKNOWN], dyn)
+            self.assertEqual(run(ph_dyn=dyn), [UNKNOWN], dyn)
+            self.assertEqual(run(numa=(0, 1), numa_dyn=dyn), [UNKNOWN], dyn)
+            self.assertEqual(run(ph=(60, 120), ph_dyn=dyn), [UNKNOWN], dyn)
+            # The other, valid option is still listed next to the unknown row.
+            self.assertEqual(run(numa=(0, 1), ph=(120, 120), ph_dyn=dyn),
+                             [UNKNOWN, nrow(0, 1, RESTART, NOTE_NUMA_DEFAULT)], dyn)
+        for kw in ({"numa_dyn": None}, {"ph_dyn": None}):
+            res = run_check(Conn(run(**kw)), S71, "master")
+            self.assertEqual(res, {"error": S71["unjudged"]["error"]}, kw)
 
     def test_unknown_when_missing(self):
         for name in (NUMA, PH):

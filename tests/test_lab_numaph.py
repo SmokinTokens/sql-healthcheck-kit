@@ -61,6 +61,11 @@ class PredictionTests(unittest.TestCase):
             want = AN.predict(opts)
             got = run_sql(numa=(ni, nc), ph=(pi, pc), numa_dyn=nd, ph_dyn=pd)
             self.assertEqual(sorted(got, key=lambda r: r[0].lower()), want, (ni, nc, pi, pc, nd, pd))
+        # An is_dynamic other than 0 or 1 is not judged by either (the SA_READ parser refuses it too).
+        for dyn in (None, 2):
+            opts = {AN.SOFTNUMA: (0, 1, dyn, 0, 1), AN.PH: (120, 120, 1, 1, 3600)}
+            got = run_sql(numa=(0, 1), ph=(120, 120), numa_dyn=dyn)
+            self.assertEqual(sorted(got, key=lambda r: r[0].lower()), AN.predict(opts), dyn)
         # A wider maximum reported by the row is honoured by both.
         opts = {AN.SOFTNUMA: (0, 0, 0, 0, 1), AN.PH: (5000, 5000, 1, 1, 86400)}
         got = run_sql(ph=(5000, 5000), ph_range=(1, 86400))
