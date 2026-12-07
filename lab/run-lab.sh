@@ -681,9 +681,10 @@ python3 "$HERE/assert-datelang.py" "$OUT/results.json" "$DATELANG"
 PASSED_ASSERTIONS+=("lab/assert-datelang.py")
 
 # Read, as sa and independent of S69, the three S69 options as
-# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-loginacc.sql set remote
-# login timeout 0 and access check cache bucket count 256 and quota 1024 (all dynamic, so in use).
-LOGINACC=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('remote login timeout (s)', 'access check cache bucket count', 'access check cache quota') ORDER BY name;" |
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>|<minimum>|<maximum>;' (ordered by name). seed-loginacc.sql
+# set remote login timeout 0 and access check cache bucket count 256 and quota 1024 (all dynamic, so in
+# use). The assert takes each option's valid range from that row's own minimum and maximum.
+LOGINACC=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('remote login timeout (s)', 'access check cache bucket count', 'access check cache quota') ORDER BY name;" |
   SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
   $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || LOGINACC=""
 case "$LOGINACC" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read remote login timeout and access check cache options as sa"; exit 1;; esac

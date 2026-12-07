@@ -27,8 +27,10 @@ assert _spec is not None and _spec.loader is not None
 AL = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(AL)
 
-SA = ("O|access check cache bucket count|256|256|1;O|access check cache quota|1024|1024|1;"
-      "O|remote login timeout (s)|0|0|1;")
+# Minimum and maximum as a current SQL Server reports them (bucket count maximum 65536).
+SA = ("O|access check cache bucket count|256|256|1|0|65536;O|access check cache quota|1024|1024|1|0|2147483647;"
+      "O|remote login timeout (s)|0|0|1|0|2147483647;")
+TIMEOUT_ITEM = "O|remote login timeout (s)|0|0|1|0|2147483647;"
 OPTS = AL.parse_sa(SA)
 ROWS = AL.predict(OPTS)
 
@@ -54,16 +56,27 @@ class PredictionTests(unittest.TestCase):
     def test_prediction_matches_shipped_sql(self):
         # Every combination of interesting values: the assert's rule == the shipped SQL on SQLite.
         t_vals = [10, 0, 1, -1, 2147483648]
-        b_vals = [0, 256, 16384, 16385, -1]
+        b_vals = [0, 256, 16384, 16385, 65536, 65537, -1]
         q_vals = [0, 1024, 2147483647, -1]
-        for ti, tc, bi, bc, qi, qc, dyn in itertools.product(t_vals, t_vals[:3], b_vals, b_vals[:2], q_vals,
-                                                             q_vals[:2], (0, 1)):
-            opts = {AL.TIMEOUT: (ti, tc, dyn), AL.BUCKETS: (bi, bc, dyn), AL.QUOTA: (qi, qc, dyn)}
+        b_max = [16384, 65536]
+        mx = 2147483647
+        for ti, tc, bi, bc, qi, qc, dyn, bm in itertools.product(t_vals, t_vals[:3], b_vals, b_vals[:2], q_vals,
+                                                                 q_vals[:2], (0, 1), b_max):
+            opts = {AL.TIMEOUT: (ti, tc, dyn, 0, mx), AL.BUCKETS: (bi, bc, dyn, 0, bm),
+                    AL.QUOTA: (qi, qc, dyn, 0, mx)}
             want = AL.predict(opts)
-            got = run_sql(timeout=(ti, tc), buckets=(bi, bc), quota=(qi, qc), dyn=dyn)
-            self.assertEqual(sorted(got, key=lambda r: r[0].lower()), want, (ti, tc, bi, bc, qi, qc, dyn))
+            got = run_sql(timeout=(ti, tc), buckets=(bi, bc), quota=(qi, qc), dyn=dyn,
+                          ranges={AL.BUCKETS: (0, bm)})
+            self.assertEqual(sorted(got, key=lambda r: r[0].lower()), want, (ti, tc, bi, bc, qi, qc, dyn, bm))
+        # Row minimum and maximum other than the usual ones: the rule follows the row.
+        for lo, hi in ((1, mx), (0, 5), (300, 400)):
+            opts = {AL.TIMEOUT: (0, 0, 1, lo, hi), AL.BUCKETS: (256, 256, 1, lo, hi),
+                    AL.QUOTA: (1024, 1024, 1, lo, hi)}
+            got = run_sql(timeout=(0, 0), buckets=(256, 256), quota=(1024, 1024),
+                          ranges={n: (lo, hi) for n in AL.NAMES})
+            self.assertEqual(sorted(got, key=lambda r: r[0].lower()), AL.predict(opts), (lo, hi))
         for name in AL.NAMES:
-            opts = dict(AL.SEEDED)
+            opts = dict(OPTS)
             del opts[name]
             got = run_sql(timeout=(0, 0), buckets=(256, 256), quota=(1024, 1024), skip=(name,))
             self.assertEqual(sorted(got, key=lambda r: r[0].lower()), AL.predict(opts), name)
@@ -86,13 +99,26 @@ class AssertGateTests(unittest.TestCase):
         rc, out = run_on({"rows": list(reversed(ROWS))})
         self.assertEqual(rc, 0, out)
 
+    def test_row_range_not_part_of_fixture(self):
+        # Another version's maximum (16384) still matches the fixture; a maximum below the seeded value
+        # predicts the unknown row, so the reader's judged rows no longer match and the proof fails.
+        text = SA.replace("|0|65536;", "|0|16384;")
+        self.assertEqual(AL.predict(AL.parse_sa(text)), ROWS)
+        rc, out = run_on({"rows": ROWS}, text)
+        self.assertEqual(rc, 0, out)
+        low = AL.parse_sa(SA.replace("|0|65536;", "|0|255;"))
+        self.assertIn(list(AL.UNKNOWN_ROW), AL.predict(low))
+        self.assertNotIn(AL.BUCKETS, [r[0] for r in AL.predict(low)])
+        rc, out = run_on({"rows": ROWS}, SA.replace("|0|65536;", "|0|255;"))
+        self.assertEqual(rc, 1, out)
+
     def test_not_the_seeded_fixture(self):
-        for text in (SA.replace("|0|0|1;", "|10|10|1;"),
-                     SA.replace("|256|256|1;", "|512|512|1;"),
-                     SA.replace("|1024|1024|1;", "|2048|2048|1;"),
-                     SA.replace("|1024|1024|1;", "|1024|1024|0;"),
-                     SA.replace("|0|0|1;", "|10|0|1;"),
-                     SA.replace("O|access check cache quota|1024|1024|1;", "")):
+        for text in (SA.replace("|0|0|1|", "|10|10|1|"),
+                     SA.replace("|256|256|1|", "|512|512|1|"),
+                     SA.replace("|1024|1024|1|", "|2048|2048|1|"),
+                     SA.replace("|1024|1024|1|", "|1024|1024|0|"),
+                     SA.replace("|0|0|1|", "|10|0|1|"),
+                     SA.replace("O|access check cache quota|1024|1024|1|0|2147483647;", "")):
             parsed = AL.parse_sa(text)
             self.assertIsNotNone(parsed, text)
             rc, out = run_on({"rows": AL.predict(parsed)}, text)
@@ -134,13 +160,20 @@ class AssertGateTests(unittest.TestCase):
             self.assertTrue(out.startswith("FAIL"), name)
 
     def test_malformed_sa_read(self):
-        one = "O|remote login timeout (s)|0|0|1;"
-        for text in ("", "x", SA[:-1], one + one, "O|remote login timeout (s)|0|0;",
-                     "O|remote login timeout (s)|0|0|2;", "O|remote query timeout (s)|0|0|1;",
-                     "X|remote login timeout (s)|0|0|1;", "O|access check cache quota|\u00b9024|1024|1;",
-                     "O|access check cache quota|1024|\u0661|1;", "O|access check cache quota|" + "9" * 5000 + "|1|1;",
-                     "O|access check cache quota|2147483648|1|1;", " " + SA, SA + " ",
-                     "O|remote login timeout (s)|NULL|NULL|NULL;", "L|23|British English|dmy|1;"):
+        one = TIMEOUT_ITEM
+        r = "|0|2147483647;"
+        for text in ("", "x", SA[:-1], one + one, "O|remote login timeout (s)|0|0" + r,
+                     "O|remote login timeout (s)|0|0|2" + r, "O|remote query timeout (s)|0|0|1" + r,
+                     "X|remote login timeout (s)|0|0|1" + r, "O|access check cache quota|\u00b9024|1024|1" + r,
+                     "O|access check cache quota|1024|\u0661|1" + r,
+                     "O|access check cache quota|" + "9" * 5000 + "|1|1" + r,
+                     "O|access check cache quota|2147483648|1|1" + r, " " + SA, SA + " ",
+                     "O|remote login timeout (s)|NULL|NULL|NULL" + r, "L|23|British English|dmy|1;",
+                     "O|remote login timeout (s)|0|0|1;", "O|remote login timeout (s)|0|0|1|0;",
+                     "O|remote login timeout (s)|0|0|1|0|2147483647|0;",
+                     "O|remote login timeout (s)|0|0|1|NULL|NULL;", "O|remote login timeout (s)|0|0|1|0|;",
+                     "O|remote login timeout (s)|0|0|1|0|2147483648;",
+                     "O|remote login timeout (s)|0|0|1|0|\u0661;"):
             rc, out = run_on({"rows": ROWS}, text)
             self.assertEqual(rc, 1, text[:40])
             self.assertTrue(out.startswith("FAIL: SA_READ") or "seeded fixture" in out, (text[:40], out))
@@ -151,10 +184,10 @@ class AssertGateTests(unittest.TestCase):
     def test_signed_or_padded_numbers_refused(self):
         # sqlcmd prints canonical nonnegative integers; '-0', '+0' or zero padding never pass as 0 or 256.
         for bad in ("-0", "-0000000000", "+0", "00", "0000000000", "-1"):
-            for field in (2, 3):
-                parts = ["O", "remote login timeout (s)", "0", "0", "1"]
+            for field in (2, 3, 5, 6):
+                parts = ["O", "remote login timeout (s)", "0", "0", "1", "0", "2147483647"]
                 parts[field] = bad
-                text = SA.replace("O|remote login timeout (s)|0|0|1;", "|".join(parts) + ";")
+                text = SA.replace(TIMEOUT_ITEM, "|".join(parts) + ";")
                 self.assertIsNone(AL.parse_sa(text), (bad, field))
                 rc, out = run_on({"rows": ROWS}, text)
                 self.assertEqual(rc, 1, (bad, field))
