@@ -662,7 +662,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 281 MB, 46% of a 616 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 282 MB, 42% of a 664 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -993,7 +993,7 @@ sets min server memory to 512 MB and cursor threshold to 1000 on the throwaway c
 memory stays at the default), reads the three options as sa and checks that every column of the reader's
 rows matches; the near-max (medium), pending, cursor threshold 0 and not-judged branches have offline
 tests only.
-The sample report shows S66 as not run until the lab has run on this version.
+The sample report shows the lab result: S66 lists `cursor threshold` and `min server memory (MB)` only.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):

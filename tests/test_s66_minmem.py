@@ -263,7 +263,7 @@ class S66CheckTests(unittest.TestCase):
         self.assertIn("server-memory-server-configuration-options", readme)
         self.assertIn("configure-the-cursor-threshold-server-configuration-option", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("The sample report shows S66 as not run until the lab has run on this version.", readme)
+        self.assertIn("The sample report shows the lab result: S66 lists `cursor threshold` and `min server memory (MB)` only.", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 70)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -272,11 +272,14 @@ class S66CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S66", f.read())
 
-    def test_sample_marks_s66_not_run(self):
+    def test_sample_has_real_s66_result(self):
+        # Lab run 2026-12-06: cursor threshold 1000 and min server memory 512 MB, both low.
         import json
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s66 = json.load(f)["results"]["server"]["S66"]
-        self.assertTrue(s66["error"].startswith("not run"))
+        self.assertNotIn("error", s66)
+        self.assertEqual([(r[0], r[1], r[2], r[6]) for r in s66["rows"]],
+                         [("cursor threshold", "1000", "1000", "low"), ("min server memory (MB)", "512", "512", "low")])
 
     def test_compare_keyed_on_option(self):
         def res(s66):
