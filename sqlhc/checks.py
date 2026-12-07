@@ -2617,17 +2617,17 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'blocked p
         "area": "Configuration",
         "sql": """SELECT 'min server memory (MB)', CAST(mn.iu AS varchar(20)), CAST(mn.cfg AS varchar(20)), '0',
  CAST(mx.iu AS varchar(20)), CAST(mx.cfg AS varchar(20)),
- CASE WHEN (mn.iu NOT IN (0, 8, 16) AND mn.iu * 10 >= mx.iu * 9)
+ CASE WHEN (NOT (mn.cfg = 0 AND mn.iu IN (0, 8, 16)) AND mn.iu * 10 >= mx.iu * 9)
    OR (mn.cfg <> 0 AND mn.cfg * 10 >= (CASE WHEN mx.cfg = 0 THEN 2147483647 ELSE mx.cfg END) * 9)
   THEN 'medium' ELSE 'low' END,
  CASE WHEN mn.cfg = mn.iu OR (mn.cfg = 0 AND mn.iu IN (0, 8, 16)) THEN 'none'
   WHEN mn.dyn = 1 THEN 'configured value waits for RECONFIGURE'
   ELSE 'configured value waits for a service restart (static option)' END,
- CASE WHEN (mn.iu NOT IN (0, 8, 16) AND mn.iu * 10 >= mx.iu * 9)
+ CASE WHEN (NOT (mn.cfg = 0 AND mn.iu IN (0, 8, 16)) AND mn.iu * 10 >= mx.iu * 9)
    OR (mn.cfg <> 0 AND mn.cfg * 10 >= (CASE WHEN mx.cfg = 0 THEN 2147483647 ELSE mx.cfg END) * 9)
-   THEN 'minimum equal to or within 10% of max server memory (in use or configured): once SQL Server reaches the minimum it does not free memory below it, leaving the operating system and other services little room; Microsoft does not recommend setting them the same or near the same'
+   THEN 'minimum equal to or within 10% of max server memory (in use or configured): if applied and reached, SQL Server does not free memory below the minimum, so it can give back little memory; Microsoft does not recommend setting them the same or near the same; actual memory pressure is not checked'
   WHEN mn.iu IN (0, 8, 16) AND mn.cfg <> mn.iu
-   THEN 'default in use; the configured value is not in use yet'
+   THEN 'configured value not in use yet; the value in use (0, 8 or 16) is the default or a very small minimum'
   ELSE 'minimum set: SQL Server is not guaranteed to reach it, but once reached it does not free memory below it unless the value is lowered; often set on purpose, for example on a virtual machine or with several instances' END
 FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn
  FROM sys.configurations WHERE name = 'min server memory (MB)') mn
@@ -2674,8 +2674,8 @@ ORDER BY 1""",
                "set before changing anything. The concern column ranks each row. Min server memory equal to or "
                "within 10% of max server memory (medium): Microsoft does not recommend setting the two the "
                "same or near the same, because once SQL Server reaches the minimum it does not free memory "
-               "below it, so the operating system and other services on the server get little room when "
-               "memory runs short. Agree a lower minimum with the owner, sized from the memory the instance "
+               "below it unless the value is lowered, so it can give back little memory when the operating "
+               "system or other services need it (this check does not measure memory pressure). Agree a lower minimum with the owner, sized from the memory the instance "
                "needs for acceptable performance. On a virtual machine, check with the host owner first: "
                "Microsoft says a minimum there protects the buffer pool from host memory pressure. A minimum "
                "well below the maximum (low) is often deliberate, for example on a virtual machine or with "

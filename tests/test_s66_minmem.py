@@ -25,10 +25,12 @@ MIN, MAX, CT = "min server memory (MB)", "max server memory (MB)", "cursor thres
 BIG = 2147483647
 RECONF = "configured value waits for RECONFIGURE"
 RESTART = "configured value waits for a service restart (static option)"
-NOTE_NEAR = ("minimum equal to or within 10% of max server memory (in use or configured): once SQL Server "
-             "reaches the minimum it does not free memory below it, leaving the operating system and other "
-             "services little room; Microsoft does not recommend setting them the same or near the same")
-NOTE_MIN_DEFAULT = "default in use; the configured value is not in use yet"
+NOTE_NEAR = ("minimum equal to or within 10% of max server memory (in use or configured): if applied and "
+             "reached, SQL Server does not free memory below the minimum, so it can give back little memory; "
+             "Microsoft does not recommend setting them the same or near the same; actual memory pressure is "
+             "not checked")
+NOTE_MIN_DEFAULT = ("configured value not in use yet; the value in use (0, 8 or 16) is the default or "
+                    "a very small minimum")
 NOTE_MIN_SET = ("minimum set: SQL Server is not guaranteed to reach it, but once reached it does not free memory "
                 "below it unless the value is lowered; often set on purpose, for example on a virtual machine or "
                 "with several instances")
@@ -147,6 +149,30 @@ class S66CheckTests(unittest.TestCase):
         self.assertEqual(run(ct=(-1, 1000), dyn=0), [ctrow(-1, 1000, RESTART, NOTE_CT_DEFAULT)])
         self.assertEqual(run(mn=(0, 512), dyn=0)[0][7], RESTART)
 
+    def test_small_in_use_exempt_only_when_configured_zero(self):
+        # Review r1: in use 16 or 8 counts as the default only when configured 0. In use 16 with
+        # configured 8 and max 16 means the minimum in use equals the maximum: medium, not default.
+        self.assertEqual(run(mn=(16, 8), mx=(16, 16)),
+                         [minrow(16, 8, 16, 16, "medium", RECONF, NOTE_NEAR)])
+        self.assertEqual(run(mn=(16, 16), mx=(16, 16))[0][6], "medium")
+        # Small explicit minimum far from max: low, pending, the not-yet-in-use note.
+        self.assertEqual(run(mn=(16, 8)), [minrow(16, 8, BIG, BIG, "low", RECONF, NOTE_MIN_DEFAULT)])
+        # Configured 0 with each documented in-use form stays clean, even with max at its minimum 16.
+        for iu in (0, 8, 16):
+            self.assertEqual(run(mn=(iu, 0), mx=(16, 16)), [], iu)
+
+    def test_near_note_is_conditional(self):
+        # Review r1: the note must not claim the OS lacks room; it states the release limit if applied
+        # and reached, and that memory pressure is not checked. Active and pending-only rows alike.
+        for mn in ((9500, 9500), (0, 9500)):
+            row = run(mn=mn, mx=(10000, 10000))[0]
+            self.assertEqual(row[8], NOTE_NEAR, mn)
+        self.assertIn("if applied and reached", NOTE_NEAR)
+        self.assertIn("actual memory pressure is not checked", NOTE_NEAR)
+        self.assertNotIn("little room", NOTE_NEAR)
+        self.assertNotIn("little room", S66["fix"])
+        self.assertNotIn("little room", IMPACT["S66"])
+
     def test_min_sixteen_configured_is_listed(self):
         # A configured 16 is a set value, not the default 0.
         self.assertEqual(run(mn=(16, 16)), [minrow(16, 16, BIG, BIG, "low", "none", NOTE_MIN_SET)])
@@ -193,7 +219,7 @@ class S66CheckTests(unittest.TestCase):
         self.assertNotIn("\n", text)
         # Describes the settings, not an observed state, so it stays true for every branch, including
         # pending-only and unknown rows.
-        for phrase in ("can leave the OS little room", "cursor threshold", "often set on purpose",
+        for phrase in ("can limit how much memory SQL Server gives back", "cursor threshold", "often set on purpose",
                        "check each with its owner"):
             self.assertIn(phrase, text)
         for bad in ("is causing", "always", "is on", "is set", "has a change waiting", "are starving"):
