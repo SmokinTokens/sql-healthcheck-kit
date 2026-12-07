@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 28 medium, 25 low** findings.
+**4 high, 28 medium, 26 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -77,6 +77,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S70 Media retention set, or max text repl size changed (LOB replication limit), or a change waiting - \(instance\): 2 item(s)
 - **LOW** S71 Automatic soft-NUMA turned off, or PH timeout (full-text) changed, or a change waiting - \(instance\): 2 item(s)
 - **LOW** S72 ADR cleaner thread count or ADR preallocation factor changed, or a change waiting - \(instance\): 2 item(s)
+- **LOW** S74 Tempdb memory-optimized metadata or backup compression algorithm advisory - \(instance\): 1 item(s)
 
 ## Findings
 
@@ -592,6 +593,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are usually left at their defaults (ADR Cleaner Thread Count 1, ADR Preallocation Factor 4), so ask the server owner why each listed option was set before changing anything. Both matter only for databases with accelerated database recovery on; the adr_databases column counts them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps (for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long transactions or other workload causes (see Monitor and troubleshoot accelerated database recovery); more threads use more CPU, so a raised value can be deliberate on servers with many ADR databases. ADR Preallocation Factor: a higher value can help when the tx_version_optimized_insert_stats Extended Event shows foreground_allocation_percent well above zero, but Microsoft warns that a value set too high can contend with other allocations and reduce overall performance; take a performance baseline first. Microsoft recommends resetting a 0 left by the SQL Server 2019 CU12 and earlier known issue to the designed default 4. To change either option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both are advanced options), change one option at a time, and compare the persistent version store size and the workload before and after. The pending column says whether a configured value waits for RECONFIGURE or a service restart. This check reads sys.configurations and sys.databases only: it does not read persistent version store size, cleaner activity, Extended Events or CPU use.
 
+### S74 [LOW] Tempdb memory-optimized metadata or backup compression algorithm advisory (Configuration, \(instance\))
+
+| option | value_in_use | configured | in_use_detail | configured_detail | pending | note |
+|---|---|---|---|---|---|---|
+| tempdb metadata memory\-optimized | 0 | 1 | off | on | configured value waits for a service restart \(static option\) | memory\-optimized tempdb metadata can reduce metadata latch contention; review memory consumption and feature limits with the owner; may be deliberate; configured on is not proof it is in use |
+
+**Fix:** Ask the owner why each option was selected; do not disable solely because it is listed. Memory-optimized tempdb metadata may improve metadata latch contention; monitor workload and memory consumption, and review version-specific feature limits before changing it. A static change needs an owner-planned service restart, not an immediate restart. For backup compression algorithm, 1 is default MS_XPRESS and 0 means no explicit algorithm selection (MS_XPRESS baseline); this does not prove whether backups use compression or which algorithm existing backups used. 2 identifies Intel QAT (QAT_DEFLATE); verify supported platform, libraries and offload capability before choosing it. 3 identifies ZSTD (SQL Server 2025+); other in-range numbers are unassessed, not assumed to be QAT. Check the backup jobs and restore targets with their owners, monitor workload CPU and backup duration, and test restore compatibility on the intended restore servers before an owner-approved change. Record configured and in-use values first so they can be set back, change one option at a time in an agreed window, and follow the version-specific configuration instructions. The pending column follows is_dynamic: dynamic changes wait for RECONFIGURE, static changes for a service restart. This check reads only the two configuration rows, not feature usage, memory pressure, hardware capability or backup history.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -633,7 +642,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S74: not run
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
