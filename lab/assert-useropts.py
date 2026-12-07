@@ -1,16 +1,19 @@
 """LAB ONLY: check that S67 ran as hc_reader and judged the lab server's own user options and remote
 query timeout.
 
-lab/seed-useropts.sql set 'user options' to 512 (NOCOUNT) and 'remote query timeout (s)' to 0 (both
-dynamic: in use after RECONFIGURE). lab/run-lab.sh then reads, as sa and independent of S67, both
-options in sys.configurations as 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' and passes the
-string here.
+lab/seed-useropts.sql set 'remote query timeout (s)' to 0 (dynamic: in use after RECONFIGURE) and
+left 'user options' at the default 0 as a control. The lab cannot plant a user options row: SQL
+Server refuses any 'user options' value other than 0 while contained databases exist (Msg 12830),
+and seed-contained.sql plants ContainPartial. lab/run-lab.sh then reads, as sa and independent of
+S67, both options in sys.configurations as 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' and
+passes the string here.
 
 The proof holds only if the reader's S67 rows are exactly the rows S67's rule predicts from sa's
 read, every column compared (option, value_in_use, configured, default_value, concern, pending,
-options_in_use, options_configured, note), and sa's read shows the planted fixture. The other user
-options bits, the pending and the not-judged branches have offline tests only; the proof line says
-so.
+options_in_use, options_configured, note), sa's read shows the planted fixture, and the prediction
+is exactly the remote query timeout row (no user options row). The whole user options branch (every
+bit, pending), the remote query timeout pending branch and the not-judged branch have offline tests
+only; the proof line says so.
 
 Usage: python3 lab/assert-useropts.py OUT_DIR/results.json SA_READ
 Exit 0 = proof holds; 1 = invalid input, S67 errored, or S67 did not match the prediction.
@@ -49,8 +52,10 @@ NOTE_UNKNOWN = ("unknown: user options or remote query timeout (s) has no sys.co
 UNKNOWN_ROW = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "unknown", "unknown",
                "unknown", NOTE_UNKNOWN]
 # (in use, configured, is_dynamic) per option, as seed-useropts.sql leaves them.
-SEEDED = {UO: (512, 512, 1), RQT: (0, 0, 1)}
-OFFLINE = ("the other user options bits, the pending and the not-judged branches are proven offline only in "
+# user options stays 0: SQL Server refuses another value while contained databases exist (Msg 12830).
+SEEDED = {UO: (0, 0, 1), RQT: (0, 0, 1)}
+OFFLINE = ("the user options branch (SQL Server requires user options 0 while contained databases exist, "
+           "so the lab cannot set it), the pending and the not-judged branches are proven offline only in "
            "this run")
 _INT = re.compile(r"-?[0-9]{1,10}\Z")
 
@@ -140,7 +145,7 @@ def main(path, sa_text):
         print("FAIL: SA_READ is not 'O|<option>|<in use>|<configured>|<is_dynamic>;' items for S67 options")
         return 1
     if opts != SEEDED:
-        print("FAIL: sa's read does not show the seeded fixture (user options 512 and remote query timeout 0 "
+        print("FAIL: sa's read does not show the seeded fixture (remote query timeout 0 and user options 0 "
               "in use and configured; seed-useropts.sql)")
         return 1
     try:
@@ -181,12 +186,12 @@ def main(path, sa_text):
         if diff:
             print(f"FAIL: S67 row {w[0]!r} differs from sa's read in: {', '.join(diff)}")
             return 1
-    if sorted(r[0] for r in want) != sorted([UO, RQT]):
-        print("FAIL: the planted user options and remote query timeout rows are not exactly predicted")
+    if [r[0] for r in want] != [RQT]:
+        print("FAIL: the prediction is not exactly the planted remote query timeout row")
         return 1
     print(f"proof: hc_reader ran S67 and listed exactly the {len(want)} row(s) sa's read predicts "
-          f"(remote query timeout {opts[RQT][0]} in use and configured, concern low; user options "
-          f"{opts[UO][0]} ({decode(opts[UO][0])}) in use and configured, concern medium). NOTE: {OFFLINE}")
+          f"(remote query timeout {opts[RQT][0]} in use and configured, concern low; no user options row, "
+          f"user options {opts[UO][0]} in use and configured). NOTE: {OFFLINE}")
     return 0
 
 

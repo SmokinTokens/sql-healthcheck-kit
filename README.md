@@ -1020,10 +1020,13 @@ never a pass. S67 does not read sessions, client drivers, linked server settings
 workloads. A server whose `user options` include `NOCOUNT` (512) also turns off sqlcmd's `(N rows
 affected)` line for this tool's own connection, so the row-count cross-check described under the
 report-escaping safeguard is not available there (rows are still parsed, and lines with the wrong
-column count are still reported). Lab proof 41 (`lab/seed-useropts.sql`, `lab/assert-useropts.py`) sets
-user options to 512 (`NOCOUNT` only, which changes no query result) and remote query timeout to 0 on
-the throwaway container, reads both options as sa and checks that every column of the reader's rows
-matches; the other user options bits, the pending and the not-judged branches have offline tests only.
+column count are still reported). SQL Server refuses to set `user options` other than `0` while the
+instance has contained databases (Msg 12830), so this row is not expected on such a server. Lab proof
+41 (`lab/seed-useropts.sql`, `lab/assert-useropts.py`) sets remote query timeout to 0 on the throwaway
+container, reads both options as sa and checks that every column of the reader's rows matches, and
+that S67 lists no `user options` row (the control, left at `0`). The lab cannot set `user options`:
+it holds a contained database for S50, so SQL Server requires `user options` 0 there. The whole user
+options branch, the pending and the not-judged branches have offline tests only.
 The sample report does not show S67 yet (not run).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads

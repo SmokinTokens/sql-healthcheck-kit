@@ -291,6 +291,17 @@ class S67CheckTests(unittest.TestCase):
         self.assertIn("no `sys.configurations` row, more than one row, or a value outside its documented range",
                       readme)
         self.assertNotIn("`SET` options for every new connection", readme)
+        # Lab Msg 12830: user options must be 0 while contained databases exist, so the lab proves
+        # only the remote query timeout row; README and Fix both say so.
+        self.assertIn("SQL Server refuses to set `user options` other than `0` while the instance has contained "
+                      "databases (Msg 12830)", readme)
+        self.assertIn("that S67 lists no `user options` row (the control, left at `0`)", readme)
+        self.assertIn("The whole user options branch, the pending and the not-judged branches have offline tests "
+                      "only.", readme)
+        self.assertNotIn("sets user options to 512", readme)
+        fix = re.sub(r"\s+", " ", S67["fix"])
+        self.assertIn("SQL Server refuses to set user options other than 0 while the instance has contained "
+                      "databases (Msg 12830), so this row is not expected on such a server.", fix)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertEqual(n, 71)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
