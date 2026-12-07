@@ -232,7 +232,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S68 | `default language` away from the default 0 (us_english)", readme)
         for phrase in ("S68 (low) reads the server options", "Lab proof 42", "lab/seed-datelang.sql",
                        "lab/assert-datelang.py", "The sample report shows the lab result: S68 lists",
-                       "73 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "74 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s68_result(self):

@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 61 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 62 instance checks + 12 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -18,7 +18,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Summary
 
-**4 high, 27 medium, 22 low** findings.
+**4 high, 27 medium, 23 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -73,6 +73,7 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S62 Asynchronous statistics update (AUTO_UPDATE_STATISTICS_ASYNC) on in user databases - \(instance\): 2 item(s)
 - **LOW** S68 Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting - \(instance\): 2 item(s)
 - **LOW** S69 Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting - \(instance\): 3 item(s)
+- **LOW** S70 Media retention set, or max text repl size changed (LOB replication limit), or a change waiting - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -552,6 +553,15 @@ Note: 1 check(s) could not run, so this summary may miss risks. See Check errors
 | remote login timeout \(s\) | 0 | 0 | 10 | none | remote login timeout 0: logins this server makes to linked servers wait without a time\-out, unless a linked server sets its own connect timeout, so an unreachable remote server can hold the session; the default is 10 seconds; may be deliberate |
 
 **Fix:** These options are usually left at their defaults, so ask the server owner why each listed option was set before changing anything. Remote login timeout 0: logins this server makes to linked servers wait without a time-out unless a linked server sets its own connect timeout (sp_serveroption 'connect timeout'; see connect_timeout in sys.servers), so an unreachable remote server can hold a session and any locks it has; the default is 10 seconds. Agree a limit with the owners of the linked server jobs, longer than the slowest expected remote login, since a time-out makes that login fail. Access check cache bucket count or quota not 0: 0 lets SQL Server size the access check result cache itself, and Microsoft recommends changing these options only when Microsoft support directs, with bucket count to quota at 1:4. Find out whether support asked for the value and whether that reason still holds before setting it back to 0: a smaller cache can raise CPU use when permissions are checked again, and a larger one uses more memory. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both access check cache options are advanced options; all three take effect without a restart). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read linked server settings, the access check cache's actual size or memory use, or remote login workloads.
+
+### S70 [LOW] Media retention set, or max text repl size changed (LOB replication limit), or a change waiting (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | pending | note |
+|---|---|---|---|---|---|
+| max text repl size \(B\) | \-1 | \-1 | 65536 | none | no size limit \(\-1\) other than the data type's for LOB data one INSERT, UPDATE, WRITETEXT or UPDATETEXT adds to a replicated or captured column; applies to transactional replication and change data capture only; may be deliberate |
+| media retention | 7 | 7 | 0 | none | backup sets written without RETAINDAYS or EXPIREDATE expire 7 day\(s\) after the backup; until then a BACKUP WITH INIT onto the same media stops instead of overwriting them unless it uses SKIP or FORMAT, so a scheduled job that reuses a backup file can fail; appending \(NOINIT\) is not stopped; may be deliberate |
+
+**Fix:** These options are usually left at their defaults (max text repl size 65536 bytes, media retention 0 days), so ask the server owner why each listed option was set before changing anything. Media retention: BACKUP gives every backup set written without RETAINDAYS or EXPIREDATE this many days before it expires, and a later BACKUP WITH INIT onto media that still holds an unexpired backup set stops instead of overwriting it unless it uses SKIP or FORMAT. Check with the backup owner which jobs reuse backup files and how long backups must be kept. Do not add SKIP or FORMAT to a job just to get past the stop: both overwrite the backups the setting was meant to keep, so first confirm that copies exist elsewhere. The setting only stops SQL Server from overwriting; it does not stop files being deleted or replaced outside SQL Server, and a backup's RETAINDAYS or EXPIREDATE overrides it. Max text repl size: it applies only to transactional replication and change data capture. A value below the largest LOB change the replicated or captured columns get makes that INSERT or UPDATE fail (Msg 7139); -1 or a large value lets large LOB changes through, which the log, the distribution database and change tables then carry. Agree a value with the replication or change data capture owner from the real largest values before changing it. To change an option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (media retention is an advanced option; both take effect without a restart). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read backup history, backup files or their expiration dates, publications, capture instances or LOB sizes.
 
 ## Context (no action implied)
 
