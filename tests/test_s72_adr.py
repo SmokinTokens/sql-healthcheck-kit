@@ -308,16 +308,17 @@ class CatalogTests(unittest.TestCase):
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S72 | `ADR Cleaner Thread Count` not 1", readme)
         for phrase in ("S72 (low) reads the server options", "Lab proof 46", "lab/seed-adr.sql",
-                       "lab/assert-adr.py", "The sample report shows S72 as not run until the next lab run.",
+                       "lab/assert-adr.py", "The sample report shows the lab result: S72 lists",
                        "76 single `SELECT` checks", "stored as a check error (not judged)",
                        "Before SQL Server 2019 the options and the `sys.databases` column do not exist"):
             self.assertIn(phrase, readme, phrase)
 
-    def test_sample_marks_s72_not_run(self):
-        # Flip this to the real lab result after the Lead lab run (proof 46).
+    def test_sample_has_real_s72_result(self):
+        # Lab run 2026-12-07 (proof 46): ADR cleaner threads 2, preallocation factor 8.
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s72 = json.load(f)["results"]["server"]["S72"]
-        self.assertEqual(s72, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s72)
+        self.assertEqual([(r[0], r[1], r[2]) for r in s72["rows"]], [('ADR Cleaner Thread Count', '2', '2'), ('ADR Preallocation Factor', '8', '8')])
 
     def test_grant_reader_untouched(self):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:

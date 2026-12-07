@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 27 medium, 24 low** findings.
+**4 high, 27 medium, 25 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -75,6 +75,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **LOW** S69 Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting - \(instance\): 3 item(s)
 - **LOW** S70 Media retention set, or max text repl size changed (LOB replication limit), or a change waiting - \(instance\): 2 item(s)
 - **LOW** S71 Automatic soft-NUMA turned off, or PH timeout (full-text) changed, or a change waiting - \(instance\): 2 item(s)
+- **LOW** S72 ADR cleaner thread count or ADR preallocation factor changed, or a change waiting - \(instance\): 2 item(s)
 
 ## Findings
 
@@ -573,6 +574,15 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are usually left at their defaults (automatic soft-NUMA disabled 0, PH timeout 60 seconds), so ask the server owner why each listed option was set before changing anything. Automatic soft-NUMA disabled 1: it matters only when a hardware NUMA node or socket has more than eight physical cores; check the error log at startup and sys.dm_os_nodes for the node layout. It may be deliberate: manual soft-NUMA set in the registry needs automatic soft-NUMA off, and some owners turn it off after their own tests. Do not change it only because it is listed. A pending row (configured value not in use) is applied at the next service start, including an unplanned restart, so agree with the owner which value should be in use before that happens. To change it, record the current value and value in use first so it can be set back, then in an agreed window follow Microsoft's order: stop SQL Server Agent, run ALTER SERVER CONFIGURATION SET SOFTNUMA ON (or OFF), restart the SQL Server service, then start SQL Server Agent (if Agent stops between the change and the restart, it can set the change back). Compare the workload before and after. PH timeout: it is how long the full-text protocol handler waits to connect to a database before it reports a time-out for a row, which the full-text gatherer retries later; it matters only where full-text indexes are populated. Microsoft suggests a higher value when those connections time out because of temporary network issues, so a raised value is often deliberate. Check the full-text crawl logs for connection time-outs with the full-text owner before changing it, then record the current value and run sp_configure 'PH timeout (s)', <value>; RECONFIGURE; in an agreed window (it is an advanced option). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or a service restart. This check reads sys.configurations only: it does not read core counts, NUMA nodes, schedulers, the error log, full-text catalogs or crawl logs.
 
+### S72 [LOW] ADR cleaner thread count or ADR preallocation factor changed, or a change waiting (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | pending | adr_databases | note |
+|---|---|---|---|---|---|---|
+| ADR Cleaner Thread Count | 2 | 2 | 1 | none | 0 | the ADR cleaner may use up to 2 threads \(default 1; never more than the logical CPUs\) to remove page versions that are no longer needed from the persistent version store; more threads can clean faster but use more CPU; the setting is used from SQL Server 2022 and in Azure SQL Managed Instance, so on SQL Server 2019 cleanup stays single\-threaded whatever the value; Microsoft advises small steps, and only after checking that cleanup is not slowed or blocked by the workload; matters only for databases with accelerated database recovery on \(adr\_databases\); may be deliberate |
+| ADR Preallocation Factor | 8 | 8 | 4 | none | 0 | ADR preallocation factor 8 in use, above the default 4: the background thread preallocates more persistent version store pages at a time \(commonly 8 chunks of 512 pages\); Microsoft warns that a value set too high can contend with other allocations and reduce overall performance; matters only for databases with accelerated database recovery on \(adr\_databases\); may be deliberate |
+
+**Fix:** These options are usually left at their defaults (ADR Cleaner Thread Count 1, ADR Preallocation Factor 4), so ask the server owner why each listed option was set before changing anything. Both matter only for databases with accelerated database recovery on; the adr_databases column counts them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps (for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long transactions or other workload causes (see Monitor and troubleshoot accelerated database recovery); more threads use more CPU, so a raised value can be deliberate on servers with many ADR databases. ADR Preallocation Factor: a higher value can help when the tx_version_optimized_insert_stats Extended Event shows foreground_allocation_percent well above zero, but Microsoft warns that a value set too high can contend with other allocations and reduce overall performance; take a performance baseline first. Microsoft recommends resetting a 0 left by the SQL Server 2019 CU12 and earlier known issue to the designed default 4. To change either option, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both are advanced options), change one option at a time, and compare the persistent version store size and the workload before and after. The pending column says whether a configured value waits for RECONFIGURE or a service restart. This check reads sys.configurations and sys.databases only: it does not read persistent version store size, cleaner activity, Extended Events or CPU use.
+
 ## Context (no action implied)
 
 ### S12 Top waits since startup
@@ -614,7 +624,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S72: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
