@@ -191,7 +191,7 @@ class S65CheckTests(unittest.TestCase):
         self.assertIn("blocked-process-threshold-server-configuration-option", readme)
         self.assertIn("increase-or-disable-blocked-process-threshold", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
-        self.assertIn("The sample report shows S65 as not run until the lab has run on this version.", readme)
+        self.assertIn("The sample report shows the lab result: S65 lists one row (3 seconds in use and configured).", readme)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)
         self.assertGreaterEqual(n, 69)
         self.assertIn(f"| Checks | {n} single `SELECT` checks |", readme)
@@ -201,10 +201,12 @@ class S65CheckTests(unittest.TestCase):
         with open(os.path.join(ROOT, "sql", "grant-reader.sql"), encoding="utf-8") as f:
             self.assertNotIn("S65", f.read())
 
-    def test_sample_marks_s65_not_run(self):
+    def test_sample_has_real_s65_result(self):
+        # Lab run 2026-12-06: blocked process threshold 3 s in use and configured (medium).
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             s65 = json.load(f)["results"]["server"]["S65"]
-        self.assertEqual(s65, {"error": "not run: check added after this sample was generated"})
+        self.assertNotIn("error", s65)
+        self.assertEqual([r[:4] for r in s65["rows"]], [["3", "3", "0", "medium"]])
 
     def test_compare_singleton(self):
         def res(s65):

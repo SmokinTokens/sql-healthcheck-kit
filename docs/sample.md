@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 24 medium, 20 low** findings.
+**4 high, 25 medium, 20 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -48,6 +48,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S59 Delayed durability forced or allowed, or legacy automatic checkpoints, in user databases - \(instance\): 3 item(s)
 - **MEDIUM** S63 AUTO_CREATE_STATISTICS OFF or RECURSIVE_TRIGGERS ON in user databases - \(instance\): 2 item(s)
 - **MEDIUM** S64 Server tuning options away from their defaults (packet size, query governor, memory, connections) - \(instance\): 2 item(s)
+- **MEDIUM** S65 Blocked process threshold on (under 5 seconds is not recommended), or a change waiting - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -321,6 +322,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are usually changed on purpose, so ask the server owner why each listed option was set before changing anything. The concern column ranks each row. For user connections, compare the cap with the peak number of user connections the applications open: at the cap, new connections get an error until one closes, and Microsoft says each allowed connection has overhead, so do not set it too high either. For query governor cost limit, find out which workload it guards: it refuses queries by estimated cost, so turning it off lets large queries run, and raising or lowering it changes which queries are refused. For query wait and min memory per query, Microsoft does not recommend changing query wait, and warns that a high min memory per query on a busy server can make queries wait for memory (RESOURCE_SEMAPHORE). For index create memory, Microsoft says the self-configuring default usually works; a larger value may suit off-peak index builds. For network packet size, Microsoft says the default is best for most applications; a larger size can help bulk copy or large data transfers, and encrypted connections allow at most 16,383 bytes. To change an option, record the current value and value in use first so it can be set back, test against the real workload, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (advanced options). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE or, for a static option such as user connections, for a service restart, so plan the restart with the owner. This check reads sys.configurations only: it does not read the workload, connection counts, memory grant waits or client packet sizes.
 
+### S65 [MEDIUM] Blocked process threshold on (under 5 seconds is not recommended), or a change waiting (Configuration, \(instance\))
+
+| bpt_in_use | bpt_configured | default_value | concern | pending | note |
+|---|---|---|---|---|---|
+| 3 | 3 | 0 | medium | none | on below 5 seconds: blocked process reports for tasks blocked this long; Microsoft recommends 0 \(off\) or 5 seconds or more, as low values can greatly increase the number of reports |
+
+**Fix:** Ask the server owner why the threshold was set before changing it: blocked process reports are usually turned on on purpose, so a monitoring tool, an Extended Events session, a trace or a SQL Agent alert can collect them. Find what collects them first (sys.server_event_sessions for the blocked_process_report event, active traces, alerts) and agree with its owner. The concern column ranks each row. Under 5 seconds (medium): Microsoft's best-practice rule says set it to 0 (off) or 5 seconds or more, because low values can greatly increase the number of reports when many tasks are blocked; a common choice is the lowest value the monitoring needs, 5 or more. 5 seconds or more (low): no change is needed if the reports are wanted; set it to 0 only if the owner confirms nothing uses them, since turning it off stops those reports and any alert that depends on them. Microsoft says reporting is best effort, not real time. To change it, record the current value and value in use first so it can be set back, then in an agreed window run sp_configure 'blocked process threshold', <seconds>; RECONFIGURE; (advanced option; it takes effect without a restart). The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read Extended Events sessions, traces, alerts or current blocking.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -545,7 +554,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S65: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
