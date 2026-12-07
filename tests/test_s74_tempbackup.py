@@ -117,11 +117,13 @@ def test_integration_advice_and_sample_are_honest():
         if other['id'] != 'S74':
             assert TEMP not in other['sql'] and BACK not in other['sql']
     sample = json.loads((ROOT / 'docs/sample-results.json').read_text())
-    assert sample['results']['server']['S74'] == {'error': 'not run'}
-    assert sample['lab_proofs'] == {}
+    # Lab run 2026-12-07 (proof 48): tempdb metadata 1 configured, 0 in use (pending restart).
+    assert 'error' not in sample['results']['server']['S74']
+    assert [(r[0], r[1], r[2]) for r in sample['results']['server']['S74']['rows']] == [('tempdb metadata memory-optimized', '0', '1')]
+    assert 'S74' in sample['lab_proofs']
     text = re.sub(r'\s+', ' ', (ROOT / 'README.md').read_text())
     for phrase in ('78 single `SELECT` checks', '| S74 |', 'S74 (low)', 'Lab proof 48',
-                   'lab/seed-tempbackup.sql', 'lab/assert-tempbackup.py', 'S74 has offline tests only',
+                   'lab/seed-tempbackup.sql', 'lab/assert-tempbackup.py', 'The sample report shows the lab result: S74 lists',
                    '1 is default MS_XPRESS', 'no explicit algorithm selection'):
         assert phrase in text
 
