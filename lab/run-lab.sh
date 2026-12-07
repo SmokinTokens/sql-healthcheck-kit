@@ -83,6 +83,10 @@ as_sa "$HERE/seed-tuning.sql"
 as_sa "$HERE/seed-bpt.sql"
 # seed-minmem runs RECONFIGURE too, so it also runs before seed-plancache.
 as_sa "$HERE/seed-minmem.sql"
+# seed-useropts runs RECONFIGURE too, so it also runs before seed-plancache. It turns NOCOUNT on
+# by default for every later connection (user options 512): every sa read below already sets
+# NOCOUNT ON, and no assert parses sqlcmd's row-count line.
+as_sa "$HERE/seed-useropts.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -636,6 +640,20 @@ echo "ok: S66 options (sa, sys.configurations): $MINMEM"
 # configured, low, far below max server memory) and the planted cursor threshold row (1000, low).
 python3 "$HERE/assert-minmem.py" "$OUT/results.json" "$MINMEM"
 PASSED_ASSERTIONS+=("lab/assert-minmem.py")
+
+# Read, as sa and independent of S67, both S67 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>;' (ordered by name). seed-useropts.sql set user
+# options 512 (NOCOUNT) and remote query timeout 0 (both dynamic, so in use).
+USEROPTS=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), ';') FROM sys.configurations WHERE name IN ('user options', 'remote query timeout (s)') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || USEROPTS=""
+case "$USEROPTS" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read user options and remote query timeout as sa"; exit 1;; esac
+echo "ok: S67 options (sa, sys.configurations): $USEROPTS"
+
+# Proof 41: the reader login ran S67 (user options, remote query timeout) and listed exactly the
+# rows sa's read predicts, every column compared: the planted user options row (512 = NOCOUNT in
+# use and configured, medium) and the planted remote query timeout row (0, low).
+python3 "$HERE/assert-useropts.py" "$OUT/results.json" "$USEROPTS"
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
