@@ -670,7 +670,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 282 MB, 45% of a 629 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 282 MB, 41% of a 682 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1245,11 +1245,10 @@ min-server-memory baseline. The backup algorithm is left untouched at the image'
 and in-use baseline 0 or 1. No QAT or other algorithm is tried on Linux without real capability evidence.
 The assertion requires the actual planted tempdb pending shape and compares every reader output
 column with sa's independent read; baseline 1 correctly adds a default-MS_XPRESS advisory.
-S74 has offline tests only; the sample remains `not run` until the next Lead lab. Nonbaseline
+The sample report shows the lab result: S74 lists `tempdb metadata memory-optimized` (waiting for a restart). Nonbaseline
 algorithm, algorithm-pending and not-judged branches are offline only until separately exercised.
-Adding these shared sources invalidates all older sample proof bindings: they have been removed,
-not backfilled, while existing real display results are preserved. The next successful Lead lab
-may rebind only exact matching scopes using the refresh workflow below.
+Adding these shared sources invalidated all older sample proof bindings; they were not backfilled.
+The Lead lab run for proof 48 rebound only the exact matching scopes using the refresh workflow below.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
