@@ -14,11 +14,11 @@ Top 3 category-prioritized findings (data loss before security, then configurati
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
 
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
+Note: 1 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
-**4 high, 26 medium, 20 low** findings.
+**4 high, 27 medium, 20 low** findings.
 
 - **HIGH** S02 Databases without a recent full backup (7 days) - \(instance\): 1 item(s)
 - **HIGH** S03 FULL recovery databases without log backups (24 h) - \(instance\): 1 item(s)
@@ -50,6 +50,7 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 - **MEDIUM** S64 Server tuning options away from their defaults (packet size, query governor, memory, connections) - \(instance\): 2 item(s)
 - **MEDIUM** S65 Blocked process threshold on (under 5 seconds is not recommended), or a change waiting - \(instance\): 1 item(s)
 - **MEDIUM** S66 Min server memory set (near max server memory is not recommended), or cursor threshold changed - \(instance\): 2 item(s)
+- **MEDIUM** S67 User options set (default SET options changed), or remote query timeout off (0) - \(instance\): 1 item(s)
 - **LOW** D03 Left-prefix overlapping indexes - DemoShop: 2 item(s)
 - **LOW** D04 Untrusted foreign keys / check constraints - DemoShop: 1 item(s)
 - **LOW** D05 Write-only indexes (writes, no reads since startup) - DemoShop: 2 item(s)
@@ -340,6 +341,14 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 **Fix:** These options are usually set on purpose, so ask the server owner why each listed option was set before changing anything. The concern column ranks each row. Min server memory equal to or within 10% of max server memory (medium): Microsoft does not recommend setting the two the same or near the same, because once SQL Server reaches the minimum it does not free memory below it unless the value is lowered, so it can give back little memory when the operating system or other services need it (this check does not measure memory pressure). Agree a lower minimum with the owner, sized from the memory the instance needs for acceptable performance. On a virtual machine, check with the host owner first: Microsoft says a minimum there protects the buffer pool from host memory pressure. A minimum well below the maximum (low) is often deliberate, for example on a virtual machine or with several instances on one server; no change is needed if the owner confirms it. Cursor threshold (low) affects API server cursors only (SQL Server does not build Transact-SQL cursors asynchronously); Microsoft says the default -1 suits small cursor sets and not to set it too low, because small result sets are better built synchronously. Change it only if the owner confirms no application depends on the current value. To change an option, record the current value and value in use first so it can be set back, test against the real workload, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (advanced options; both take effect without a restart). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read memory use, memory pressure, the virtualization host or cursor workloads.
 
+### S67 [MEDIUM] User options set (default SET options changed), or remote query timeout off (0) (Configuration, \(instance\))
+
+| option | value_in_use | configured | default_value | concern | pending | options_in_use | options_configured | note |
+|---|---|---|---|---|---|---|---|---|
+| remote query timeout \(s\) | 0 | 0 | 600 | low | none | n/a | n/a | remote query timeout 0: remote queries and remote procedure calls this server sends never time out, unless a linked server sets its own query timeout; the default is 600 seconds; may be deliberate for long remote work |
+
+**Fix:** These options are often set on purpose, so ask the server owner why each listed option was set before changing anything. The concern column ranks each row. User options not 0 (medium): it sets default SET options for new connections (the options_in_use column names them). A client driver or a SET statement can still override them, so the effect depends on each application; Microsoft says IMPLICIT_TRANSACTIONS in user options affects dblib connections only and has no effect on ODBC or OLE DB connections. SQL Server refuses to set user options other than 0 while the instance has contained databases (Msg 12830), so this row is not expected on such a server. Before changing it, list the applications that connect to this server and test each against the planned value: turning an option off can change query results, error handling and transactions for an application that relied on it without setting it itself. Remote query timeout 0 (low): remote queries and remote procedure calls this server sends (linked servers) never time out, unless a linked server sets its own query timeout, so a stuck remote server can hold a session and its locks indefinitely; the default is 600 seconds. Agree a limit with the owners of the linked server jobs, longer than the longest expected remote query, since a time-out stops those queries. To change an option, record the current value and value in use first so it can be set back, test against the real workload, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; (both take effect without a restart; user options applies only to new connections). Change one option at a time. The pending column says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: it does not read sessions, client drivers, linked server settings or remote query workloads.
+
 ### D03 [LOW] Left-prefix overlapping indexes (Schema, DemoShop)
 
 | table | narrower_index | covered_by |
@@ -564,7 +573,6 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 
 ## Check errors
 - S34: not run: check added after this sample was generated
-- S67: not run: check added after this sample was generated
 
 ---
 Generated by sql-healthcheck-kit. Every fix is for your DBA to review and run in a change window.
