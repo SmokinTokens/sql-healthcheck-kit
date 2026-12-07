@@ -30,9 +30,10 @@ AU = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(AU)
 
 BIG = AU.BIG
-SA = "O|remote query timeout (s)|0|0|1;O|user options|512|512|1;"
-ROWS = [[AU.RQT, "0", "0", "600", "low", AU.PENDING_NONE, "n/a", "n/a", AU.NOTE_RQT_ZERO],
-        [AU.UO, "512", "512", "0", "medium", AU.PENDING_NONE, "NOCOUNT", "NOCOUNT", AU.NOTE_UO_SET]]
+SA = "O|remote query timeout (s)|0|0|1;O|user options|0|0|1;"
+ROWS = [[AU.RQT, "0", "0", "600", "low", AU.PENDING_NONE, "n/a", "n/a", AU.NOTE_RQT_ZERO]]
+# A user options row the lab cannot plant (Msg 12830 with contained databases): listing it fails.
+UO_ROW = [AU.UO, "512", "512", "0", "medium", AU.PENDING_NONE, "NOCOUNT", "NOCOUNT", AU.NOTE_UO_SET]
 
 
 def run_on(check, sa_text=SA, raw=None):
@@ -82,17 +83,27 @@ class AssertUseroptsTests(unittest.TestCase):
         self.assertEqual(AU.parse_sa(SA), AU.SEEDED)
         rc, out = run_on({"rows": ROWS})
         self.assertEqual(rc, 0, out)
-        self.assertTrue(out.startswith("proof: hc_reader ran S67 and listed exactly the 2 row(s)"), out)
-        self.assertIn("(NOCOUNT)", out)
+        self.assertTrue(out.startswith("proof: hc_reader ran S67 and listed exactly the 1 row(s)"), out)
+        self.assertIn("no user options row", out)
+        self.assertIn("contained databases", out)
         self.assertIn("offline only", out)
-        self.assertEqual(run_on({"rows": list(reversed(ROWS))})[0], 0)
+
+    def test_user_options_row_fails(self):
+        # The control: user options stays 0, so a listed user options row is a mismatch.
+        for rows in (ROWS + [UO_ROW], [UO_ROW]):
+            rc, out = run_on({"rows": rows})
+            self.assertEqual(rc, 1)
+            self.assertIn("listed options", out)
 
     def test_sa_read_not_the_fixture_fails(self):
-        for text in (SA.replace("|512|512|", "|0|0|"),
+        uo = "O|user options|0|0|1;"
+        for text in (SA.replace(uo, "O|user options|512|512|1;"),
                      SA.replace("|0|0|1;O|user", "|600|600|1;O|user"),
-                     SA.replace("|512|512|", "|520|520|"),
-                     SA.replace("|512|512|1;", "|512|512|0;"),
-                     SA.replace("|512|512|", "|512|0|")):
+                     SA.replace(uo, "O|user options|0|512|1;"),
+                     SA.replace(uo, "O|user options|0|0|0;"),
+                     SA.replace("|0|0|1;O|user", "|0|0|0;O|user"),
+                     SA.replace("|0|0|1;O|user", "|0|600|1;O|user")):
+            self.assertNotEqual(text, SA)
             opts = AU.parse_sa(text)
             self.assertIsNotNone(opts, text)
             rc, out = run_on({"rows": AU.predict(opts)}, text)
@@ -116,17 +127,15 @@ class AssertUseroptsTests(unittest.TestCase):
     def test_failures(self):
         cases = {
             "no rows": {"rows": []},
-            "only user options": {"rows": [ROWS[1]]},
-            "only timeout": {"rows": [ROWS[0]]},
+            "only user options": {"rows": [UO_ROW]},
             "duplicate": {"rows": ROWS + [ROWS[0]]},
-            "low user options": {"rows": [ROWS[0], ROWS[1][:4] + ["low"] + ROWS[1][5:]]},
-            "wrong decode": {"rows": [ROWS[0], ROWS[1][:6] + ["NOCOUNT; ", "NOCOUNT", AU.NOTE_UO_SET]]},
-            "pending": {"rows": [ROWS[0], ROWS[1][:5] + [AU.PENDING_RECONFIGURE] + ROWS[1][6:]]},
+            "medium timeout": {"rows": [ROWS[0][:4] + ["medium"] + ROWS[0][5:]]},
+            "pending": {"rows": [ROWS[0][:5] + [AU.PENDING_RECONFIGURE] + ROWS[0][6:]]},
             "extra unknown": {"rows": ROWS + [list(AU.UNKNOWN_ROW)]},
             "errored": {"error": "boom"},
             "not judged": {"error": S67["unjudged"]["error"]},
-            "short row": {"rows": [ROWS[0][:8], ROWS[1]]},
-            "non-string": {"rows": [ROWS[0], [512] + ROWS[1][1:]]},
+            "short row": {"rows": [ROWS[0][:8]]},
+            "non-string": {"rows": [[0] + ROWS[0][1:]]},
             "rows not list": {"rows": "x"},
             "row not list": {"rows": ["x"]},
         }
@@ -136,7 +145,7 @@ class AssertUseroptsTests(unittest.TestCase):
             self.assertTrue(out.startswith("FAIL"), name)
 
     def test_malformed_sa_read(self):
-        one = "O|user options|512|512|1;"
+        one = "O|user options|0|0|1;"
         for text in ("", "x", SA[:-1], one + one, "O|user options|512|512;",
                      "O|user options|512|512|2;", "O|cursor threshold|0|0|1;", "X|user options|512|512|1;",
                      "O|user options|\u00b9512|512|1;", "O|user options|512|\u0661|1;",
@@ -182,24 +191,36 @@ class SeedTests(unittest.TestCase):
 
     def test_plants_fixture_and_gates(self):
         self.assertIn("LAB ONLY. Never run this on a real server.", self.sql)
-        self.assertIn("EXEC sp_configure 'user options', 512;", self.sql)
+        # SQL Server refuses user options other than 0 while contained databases exist (Msg 12830),
+        # and seed-contained plants one, so the seed must not set user options at all.
+        self.assertNotIn("sp_configure 'user options'", self.sql)
         self.assertIn("EXEC sp_configure 'remote query timeout', 0;", self.sql)
-        # The seed changes no other option: exactly two sp_configure calls and one RECONFIGURE.
-        self.assertEqual(self.sql.count("EXEC sp_configure"), 2)
+        self.assertIn("Msg 12830", self.sql)
+        # The seed changes no other option: exactly one sp_configure call and one RECONFIGURE.
+        self.assertEqual(self.sql.count("EXEC sp_configure"), 1)
         self.assertNotIn("EXEC sp_configure 'show advanced options'", self.sql)
         self.assertEqual(self.sql.count("RECONFIGURE;"), 1)
         self.assertNotIn("WITH OVERRIDE", self.sql)
         self.assertNotIn("SHUTDOWN", self.sql.upper())
-        set_at = self.sql.index("EXEC sp_configure 'user options'")
+        set_at = self.sql.index("EXEC sp_configure 'remote query timeout'")
         for code in ("50227", "50228", "50229", "50230"):
             self.assertLess(self.sql.index(f"THROW {code}"), set_at, code)
         for code in ("50231", "50232"):
             self.assertGreater(self.sql.index(f"THROW {code}"), set_at, code)
-        self.assertEqual(AU.SEEDED, {AU.UO: (512, 512, 1), AU.RQT: (0, 0, 1)})
+        self.assertEqual(AU.SEEDED, {AU.UO: (0, 0, 1), AU.RQT: (0, 0, 1)})
 
-    def test_only_nocount_planted(self):
-        # 512 is NOCOUNT alone: no bit that changes results, errors or transactions.
-        self.assertEqual(AU.decode(AU.SEEDED[AU.UO][0]), "NOCOUNT")
+    def test_user_options_control_gate(self):
+        # After the seed, 50231 requires user options still 0 in use and configured (the control).
+        uo = self._probe("50231")
+        for in_use, cfg, ok in ((0, 0, True), (512, 512, False), (0, 512, False), (512, 0, False)):
+            self.assertEqual(self._hit(uo, [("user options", cfg, in_use, 1)]), ok, (in_use, cfg))
+        self.assertFalse(self._hit(uo, [("user options", 0, 0, 0)]))
+
+    def test_contained_seed_kept_before_useropts(self):
+        # Do not reorder or drop seed-contained: it is why user options cannot be planted.
+        with open(os.path.join(ROOT, "lab", "run-lab.sh"), encoding="utf-8") as f:
+            sh = f.read()
+        self.assertLess(sh.index('as_sa "$HERE/seed-contained.sql"'), sh.index('as_sa "$HERE/seed-useropts.sql"'))
 
     def test_throw_codes_unique_across_seeds(self):
         mine = set(re.findall(r"THROW (\d+)", self.sql))
