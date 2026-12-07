@@ -112,6 +112,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S71 | `automatic soft-NUMA disabled` not 0 (SQL Server does not split a NUMA node or socket with more than eight physical cores into soft-NUMA nodes at startup; static, so a change waits for a service restart) or `PH timeout (s)` not 60 (how long the full-text protocol handler waits to connect to a database), or a change waiting; may be deliberate | low |
 | S72 | `ADR Cleaner Thread Count` not 1 (more threads clean the persistent version store of accelerated database recovery faster but use more CPU; used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL Server 2019) or `ADR Preallocation Factor` not 4 (how many chunks of version store pages are allocated ahead; 0 is a known SQL Server 2019 issue, too high can contend with other allocations), or a change waiting; shows how many databases have accelerated database recovery on; may be deliberate | low |
 | S74 | `tempdb metadata memory-optimized` or `backup compression algorithm` nonzero configured or in use; advisory includes default MS_XPRESS (1), not just nondefault selections; may be deliberate or pending | low |
+| S75 | `column encryption enclave type` not 0 (informational: an Always Encrypted secure enclave is requested at startup; a restart is needed for a change) or `openrowset auto_create_statistics` 0 (no Microsoft Learn page; `OPENROWSET` queries may run without automatically created statistics), or a change waiting; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -1251,6 +1252,41 @@ algorithm, algorithm-pending and not-judged branches are offline only until sepa
 Adding these shared sources invalidated all older sample proof bindings; they were not backfilled.
 The Lead lab run for proof 48 rebound only the exact matching scopes using the refresh workflow below.
 
+S75 (low) reads the server options
+[`column encryption enclave type`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-column-encryption-enclave-type)
+and `openrowset auto_create_statistics` in `sys.configurations` (which the reader already reads; no new
+grant). It lists one row per option that is away from its default in use or configured (enclave type
+not `0`, openrowset auto_create_statistics not `1`), with the value in use, the configured value, the
+default, decoded details, a `pending` column that follows `is_dynamic` and a note.
+`column encryption enclave type` is informational: Microsoft says it is SQL Server 2019 and later on
+Windows only, `0` means no secure enclave and `1` asks for a virtualization-based security (VBS)
+enclave for [Always Encrypted with secure enclaves](https://learn.microsoft.com/sql/relational-databases/security/encryption/always-encrypted-enclaves),
+and a change takes effect only after a restart. SQL Server does not support Intel SGX enclaves, so
+any other in-range value is shown as unassessed. A listed value does not prove the enclave started
+(Microsoft says `sys.dm_column_encryption_enclave` then has exactly one row, which S75 does not read) or
+that any column uses it; the note also says client drivers must turn on enclave computations.
+`openrowset auto_create_statistics` has no Microsoft Learn page, so S75 treats its exact scope as
+undocumented. New installs report `1`, and the
+[PolyBase performance page](https://learn.microsoft.com/sql/relational-databases/polybase/polybase-performance)
+says SQL Server 2022 and later create missing column statistics for `OPENROWSET` queries automatically
+and synchronously. With `0`, `OPENROWSET` queries over external files may run without those statistics,
+which can give poorer estimates; an owner may have turned it off to avoid the synchronous delay. Both
+may be deliberate, so the notes and the Fix are conditional, ask the owner first, and change one option
+at a time. The valid range is read from the `minimum` and `maximum` columns of each option's own
+`sys.configurations` row, never hard-coded. If `openrowset auto_create_statistics` has no single row,
+`column encryption enclave type` has more than one, a value is outside its row's range (or a NULL
+minimum or maximum), or an `is_dynamic` is not 0 or 1, S75 returns an `unknown` row, stored as a check
+error (not judged), never a pass. `column encryption enclave type` is optional: a build without that row
+(for example SQL Server on Linux) lists nothing for it. Builds before SQL Server 2022 have no
+`openrowset auto_create_statistics` row, so S75 is not judged there. S75 does not read the enclave DMV,
+column encryption keys, attestation settings, `OPENROWSET` queries or statistics. Lab proof 49
+(`lab/seed-enclaveors.sql`, `lab/assert-enclaveors.py`) configures `openrowset auto_create_statistics` 0
+on the throwaway Linux container (no `OPENROWSET` query or external data source exists there), leaves
+`column encryption enclave type` absent or 0 as the control (Windows only, so it is never set in the
+lab), reads both options as sa and checks that every column of the reader's rows matches. A listed
+`column encryption enclave type` row and the not-judged branch have offline tests only. S75 has offline
+tests only so far: the sample report marks it as not run until the next lab run.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1620,7 +1656,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 78 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 79 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

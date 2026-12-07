@@ -1081,6 +1081,9 @@
       "memory-optimized tempdb metadata can reduce metadata latch contention; review memory consumption and feature limits with the owner; may be deliberate; configured on is not proof it is in use"
      ]
     ]
+   },
+   "S75": {
+    "error": "not run: check added after this sample was generated"
    }
   },
   "db": {

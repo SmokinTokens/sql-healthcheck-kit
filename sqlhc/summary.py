@@ -91,6 +91,7 @@ IMPACT = {
     "S72": "ADR Cleaner Thread Count (used from SQL Server 2022) sets how many threads clean the persistent version store, and ADR Preallocation Factor how much of it is allocated ahead; check each with its owner.",
     "S73": "Allow polybase export lets PolyBase write data from this server to external storage, and hadoop connectivity is a legacy PolyBase Hadoop setting; a change may be pending, so check each with its owner.",
     "S74": "Tempdb metadata and backup algorithm selections merit owner review of memory, feature limits, workload and restore compatibility; a listing can include default MS_XPRESS or a pending change, not an observed fault.",
+    "S75": "Column encryption enclave type sets the Always Encrypted secure enclave, and openrowset auto_create_statistics whether OPENROWSET gets automatic statistics; a change may be pending, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
