@@ -87,6 +87,7 @@ IMPACT = {
     "S68": "A changed default language or two digit year cutoff can make the same date string convert to another date or century than on a default server; both may be deliberate, so check each with its owner.",
     "S69": "A remote login timeout of 0 lets linked server logins wait without a time-out unless a link sets its own; hand-set access check cache sizes can change permission-check CPU or memory use; check each with its owner.",
     "S70": "Media retention sets the default expiry of new backup sets, and max text repl size sets the LOB size limit for transactional replication and CDC; a change may still be pending, so check each with its owner.",
+    "S71": "Automatic soft-NUMA disabled sets whether SQL Server splits large NUMA nodes at startup, and PH timeout sets how long full-text indexing waits to connect; a change may still be pending, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",

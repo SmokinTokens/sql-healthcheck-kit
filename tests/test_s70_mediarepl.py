@@ -154,7 +154,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(S70["severity"], "low")
         self.assertEqual(S70["area"], "Configuration")
         self.assertIn(S70["area"], AREA_RANK)
-        self.assertEqual(SERVER_CHECKS[-1]["id"], "S70")
+        ids = [c["id"] for c in SERVER_CHECKS]
+        self.assertEqual(ids[ids.index("S70") + 1], "S71")
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
         guard(S70["sql"])
 
@@ -226,7 +227,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("| S70 | `media retention` not 0", readme)
         for phrase in ("S70 (low) reads the server options", "Lab proof 44", "lab/seed-mediarepl.sql",
                        "lab/assert-mediarepl.py", "The sample report shows the lab result: S70 lists",
-                       "74 single `SELECT` checks", "stored as a check error (not judged)"):
+                       "75 single `SELECT` checks", "stored as a check error (not judged)"):
             self.assertIn(phrase, readme, phrase)
 
     def test_sample_has_real_s70_result(self):

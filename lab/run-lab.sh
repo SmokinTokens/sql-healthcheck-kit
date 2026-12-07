@@ -99,6 +99,10 @@ as_sa "$HERE/seed-loginacc.sql"
 # 7 and max text repl size -1. Every lab BACKUP ... WITH INIT (seed-demo, seed-tlog, seed-certs) runs
 # before it, and no later step writes a backup, so the retention never stops a lab backup.
 as_sa "$HERE/seed-mediarepl.sql"
+# seed-numaph runs RECONFIGURE too, so it also runs before seed-plancache. It sets PH timeout 120
+# (dynamic, in use) and then turns automatic soft-NUMA off (static: 1 configured, the default 0 stays
+# in use because the lab never restarts). No later step runs RECONFIGURE.
+as_sa "$HERE/seed-numaph.sql"
 as_sa "$HERE/seed-plancache.sql"
 as_sa "$HERE/seed-triggers.sql"
 # seed-cdc runs AFTER seed-triggers: sys.sp_cdc_enable_db creates the Microsoft server trigger
@@ -714,6 +718,23 @@ echo "ok: S70 options (sa, sys.configurations): $MEDIAREPL"
 # 7, both in use and configured).
 python3 "$HERE/assert-mediarepl.py" "$OUT/results.json" "$MEDIAREPL"
 PASSED_ASSERTIONS+=("lab/assert-mediarepl.py")
+
+# Read, as sa and independent of S71, the two S71 options as
+# 'O|<name>|<value_in_use>|<value>|<is_dynamic>|<minimum>|<maximum>;' (ordered by name). seed-numaph.sql
+# set PH timeout 120 (dynamic, so in use) and automatic soft-NUMA disabled 1 (static, so pending: the
+# default 0 stays in use). The assert takes each option's valid range from that row's own minimum and
+# maximum.
+NUMAPH=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('automatic soft-NUMA disabled', 'PH timeout (s)') ORDER BY name;" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || NUMAPH=""
+case "$NUMAPH" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read automatic soft-NUMA disabled and PH timeout as sa"; exit 1;; esac
+echo "ok: S71 options (sa, sys.configurations): $NUMAPH"
+
+# Proof 45: the reader login ran S71 (automatic soft-NUMA disabled, PH timeout) and listed exactly the
+# rows sa's read predicts, every column compared: the planted rows (automatic soft-NUMA disabled 1
+# configured with 0 in use, waiting for a service restart; PH timeout 120 in use and configured).
+python3 "$HERE/assert-numaph.py" "$OUT/results.json" "$NUMAPH"
+PASSED_ASSERTIONS+=("lab/assert-numaph.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1

@@ -108,6 +108,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S69 | `remote login timeout (s)` 0 (logins this server makes to linked servers wait without a time-out unless a linked server sets its own connect timeout) or `access check cache bucket count` / `access check cache quota` not 0 (set by hand; Microsoft advises changing them only when support directs), or a change waiting for `RECONFIGURE`; may be deliberate | low |
 | S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
 | S70 | `media retention` not 0 (a later `BACKUP ... WITH INIT` onto a reused file stops until older backup sets expire, unless it uses `SKIP` or `FORMAT`) or `max text repl size (B)` not 65536 (the LOB size limit for transactional replication and change data capture; `-1` = no limit), or a change waiting for `RECONFIGURE`; may be deliberate | low |
+| S71 | `automatic soft-NUMA disabled` not 0 (SQL Server does not split a NUMA node or socket with more than eight physical cores into soft-NUMA nodes at startup; static, so a change waits for a service restart) or `PH timeout (s)` not 60 (how long the full-text protocol handler waits to connect to a database), or a change waiting; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -666,7 +667,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 280 MB, 42% of a 674 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 281 MB, 45% of a 627 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -1114,6 +1115,38 @@ and checks that every column of the reader's rows matches. The pending and not-j
 offline tests only.
 The sample report shows the lab result: S70 lists `max text repl size (B)` and `media retention`.
 
+S71 (low) reads the server options
+[`automatic soft-NUMA disabled`](https://learn.microsoft.com/sql/database-engine/configure-windows/soft-numa-sql-server)
+and
+[`PH timeout (s)`](https://learn.microsoft.com/sql/database-engine/configure-windows/ph-timeout-server-configuration-option)
+in `sys.configurations`, which the reader already reads; no new grant. It lists one row per option
+with the value in use, the configured value, the default and a `pending` column that follows
+`is_dynamic` (automatic soft-NUMA disabled is static, so a configured value waits for a service
+restart). Automatic soft-NUMA disabled is listed when it is not `0` in use or configured: with `1`,
+SQL Server 2016 and later do not split a hardware NUMA node or socket with more than eight physical
+cores into smaller soft-NUMA nodes at startup, which can concentrate scheduler and memory contention
+on that node; it has no effect with eight or fewer cores per node, and manual soft-NUMA set in the
+registry needs it off, so it can be deliberate. PH timeout is listed when it is not `60` in use or
+configured: it is how long the full-text protocol handler waits to connect to a database before it
+reports a time-out for a row (the full-text gatherer retries the row later), and Microsoft suggests a
+higher value when connections time out because of temporary network issues. All rows are low
+concern. The note and Fix are conditional and ask the owner first; the Fix follows Microsoft's order
+for a soft-NUMA change
+([`ALTER SERVER CONFIGURATION SET SOFTNUMA`](https://learn.microsoft.com/sql/t-sql/statements/alter-server-configuration-transact-sql):
+stop SQL Server Agent, change, restart the service, start Agent), warns that a pending value is
+applied at the next service start, and never sets an option without recording its current value.
+S56, S58, S64, S65, S66, S67, S68, S69 and S70 options are not repeated. The valid range is read from
+the `minimum` and `maximum` columns of each option's own `sys.configurations` row, never
+hard-coded. If either option has no single row, or a value outside that range (or a NULL minimum or
+maximum), S71 returns an `unknown` row, stored as a check error (not judged), never a pass. S71 does
+not read core counts, NUMA nodes, schedulers, the error log, full-text catalogs or crawl logs. Lab
+proof 45 (`lab/seed-numaph.sql`, `lab/assert-numaph.py`) sets PH timeout 120 and then configures
+automatic soft-NUMA disabled 1 on the throwaway container after the last other `RECONFIGURE` seed;
+the lab never restarts, so the soft-NUMA row stays pending with the default 0 in use. It reads the
+two options as sa and checks that every column of the reader's rows matches. The not-judged branch,
+soft-NUMA off in use, PH timeout below the default and a pending PH timeout have offline tests only.
+The sample report shows the lab result: S71 lists `automatic soft-NUMA disabled` (waiting for a restart) and `PH timeout (s)`.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1480,7 +1513,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 74 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 75 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |
