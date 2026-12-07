@@ -39,6 +39,7 @@ REGISTRY = {
     'S62': 'lab/assert-asyncstats.py', 'S63': 'lab/assert-autostats.py',
     'S64': 'lab/assert-tuning.py', 'S65': 'lab/assert-bpt.py',
     'S66': 'lab/assert-minmem.py',
+    'S67': 'lab/assert-useropts.py',
     'D01': None, 'D02': None, 'D03': None, 'D04': None, 'D05': None, 'D06': None,
     'D07': 'lab/assert-security.py', 'D08': 'lab/assert-security.py',
     'D09': 'lab/assert-tlog.py', 'D10': 'lab/assert-tlog.py',
@@ -60,6 +61,7 @@ COMMON = (
     'lab/seed-asyncstats.sql', 'lab/seed-autostats.sql', 'lab/seed-startup.sql',
     'lab/seed-workers.sql', 'lab/seed-dbmailxps.sql', 'lab/seed-fillfactor.sql',
     'lab/seed-tuning.sql', 'lab/seed-bpt.sql', 'lab/seed-minmem.sql',
+    'lab/seed-useropts.sql',
     'lab/seed-plancache.sql', 'lab/seed-triggers.sql', 'lab/seed-cdc.sql',
     'lab/seed-audits.sql',
 )

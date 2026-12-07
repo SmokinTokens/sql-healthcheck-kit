@@ -654,6 +654,7 @@ echo "ok: S67 options (sa, sys.configurations): $USEROPTS"
 # rows sa's read predicts, every column compared: the planted remote query timeout row (0, low) and
 # no user options row (0, the control; the user options branch is proven offline only).
 python3 "$HERE/assert-useropts.py" "$OUT/results.json" "$USEROPTS"
+PASSED_ASSERTIONS+=("lab/assert-useropts.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
