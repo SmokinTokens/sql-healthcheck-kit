@@ -661,7 +661,7 @@ S54's own SQL as sa with both thresholds set to 0 (the only text change), checks
 are counted, and checks that the reader's S54 result is exactly what sa's numbers predict under the
 shipped thresholds (no row here). The threshold logic itself has offline tests only (both boundaries to
 the byte). The sample report shows the lab result: S54
-lists no row (single-use plans were 279 MB, 44% of a 627 MB cache, below the 512 MB floor).
+lists no row (single-use plans were 281 MB, 46% of a 616 MB cache, below the 512 MB floor).
 
 S55 (low) reads the
 [`backup checksum default`](https://learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default)
@@ -962,7 +962,7 @@ S65 does not read Extended Events sessions, traces, alerts or current blocking. 
 (`lab/seed-bpt.sql`, `lab/assert-bpt.py`) sets the threshold to 3 seconds on the throwaway container,
 reads the option as sa and checks that every column of the reader's row matches; the 5-or-more, pending
 and not-judged branches have offline tests only.
-The sample report shows S65 as not run until the lab has run on this version.
+The sample report shows the lab result: S65 lists one row (3 seconds in use and configured).
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
