@@ -2893,6 +2893,106 @@ ORDER BY 1""",
                "sys.syslanguages only: it does not read logins' own languages, contained database languages, "
                "client session settings or application date handling.",
     },
+    {
+        # Server options 'remote login timeout (s)' (dynamic; default 10; 0 = wait without a time-out),
+        # 'access check cache bucket count' (advanced, dynamic; default 0 = SQL Server manages it) and
+        # 'access check cache quota' (advanced, dynamic; default 0 = SQL Server manages it). The valid
+        # range is read from the minimum and maximum columns of each option's own sys.configurations
+        # row, never hard-coded (published maximums differ by source and version). One row per option: remote login timeout
+        # when the value in use or the configured value is 0 (outgoing linked server logins wait without
+        # a time-out unless a linked server sets its own connect timeout); each access check cache
+        # option when the value in use or the configured value is not 0 (Microsoft recommends changing
+        # them only when Microsoft support directs). Each row shows the value in use, the configured
+        # value, the default and whether a change waits for RECONFIGURE (is_dynamic). All rows are low
+        # concern and may be deliberate; the note and Fix are conditional. Reads sys.configurations only
+        # (the reader already does; no new grant). S56, S58 and S64-S68 options are not repeated. Fail
+        # closed: an option with no row, more than one row, or a value outside the minimum and maximum on
+        # its own row (or a NULL minimum or maximum) gives an 'unknown' row, stored as a check error (not judged). It does not read linked server
+        # settings, the cache's actual size or memory use, or remote login workloads.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-remote-login-timeout-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/access-check-cache-server-configuration-options
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/system-stored-procedures/sp-serveroption-transact-sql
+        "id": "S69", "title": "Remote login timeout off (0), or access check cache sizes set by hand, or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT 'access check cache bucket count', CAST(b.iu AS varchar(20)), CAST(b.cfg AS varchar(20)), '0',
+ CASE WHEN b.cfg = b.iu THEN 'none'
+  WHEN b.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN b.iu = 0
+   THEN '0 (SQL Server manages it) in use; the configured value is not in use yet'
+  ELSE 'number of hash buckets of the access check result cache set by hand (0 lets SQL Server manage it; on SQL Server 2016 and later that means 256); Microsoft recommends changing it only when Microsoft support directs, with bucket count to quota at 1:4; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'access check cache bucket count') b
+WHERE (b.iu <> 0 OR b.cfg <> 0)
+ AND b.iu BETWEEN b.lo AND b.hi AND b.cfg BETWEEN b.lo AND b.hi
+UNION ALL
+SELECT 'access check cache quota', CAST(q.iu AS varchar(20)), CAST(q.cfg AS varchar(20)), '0',
+ CASE WHEN q.cfg = q.iu THEN 'none'
+  WHEN q.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN q.iu = 0
+   THEN '0 (SQL Server manages it) in use; the configured value is not in use yet'
+  ELSE 'number of entries the access check result cache holds set by hand (0 lets SQL Server manage it; on SQL Server 2016 and later that means 1,024); Microsoft recommends changing it only when Microsoft support directs, with bucket count to quota at 1:4; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'access check cache quota') q
+WHERE (q.iu <> 0 OR q.cfg <> 0)
+ AND q.iu BETWEEN q.lo AND q.hi AND q.cfg BETWEEN q.lo AND q.hi
+UNION ALL
+SELECT 'remote login timeout (s)', CAST(r.iu AS varchar(20)), CAST(r.cfg AS varchar(20)), '10',
+ CASE WHEN r.cfg = r.iu THEN 'none'
+  WHEN r.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN r.iu = 0
+   THEN 'remote login timeout 0: logins this server makes to linked servers wait without a time-out, unless a linked server sets its own connect timeout, so an unreachable remote server can hold the session; the default is 10 seconds; may be deliberate'
+  ELSE 'time-out in use; the configured 0 (no time-out) is not in use yet' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'remote login timeout (s)') r
+WHERE (r.iu = 0 OR r.cfg = 0)
+ AND r.iu BETWEEN r.lo AND r.hi AND r.cfg BETWEEN r.lo AND r.hi
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: remote login timeout (s), access check cache bucket count or access check cache quota has no single sys.configurations row, or a value outside the minimum and maximum on its own row'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'access check cache bucket count') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'access check cache bucket count'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'access check cache quota') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'access check cache quota'
+  AND CAST(c4.value_in_use AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
+  AND CAST(c4.value AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c5 WHERE c5.name = 'remote login timeout (s)') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c6 WHERE c6.name = 'remote login timeout (s)'
+  AND CAST(c6.value_in_use AS bigint) BETWEEN CAST(c6.minimum AS bigint) AND CAST(c6.maximum AS bigint)
+  AND CAST(c6.value AS bigint) BETWEEN CAST(c6.minimum AS bigint) AND CAST(c6.maximum AS bigint)) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented remote login timeout, access "
+                              "check cache bucket count and access check cache quota value in sys.configurations"},
+        "severity": "low",
+        "fix": "These options are usually left at their defaults, so ask the server owner why each listed option "
+               "was set before changing anything. Remote login timeout 0: logins this server makes to linked "
+               "servers wait without a time-out unless a linked server sets its own connect timeout "
+               "(sp_serveroption 'connect timeout'; see connect_timeout in sys.servers), so an unreachable "
+               "remote server can hold a session and any locks it has; the default is 10 seconds. Agree a "
+               "limit with the owners of the linked server jobs, longer than the slowest expected remote login, "
+               "since a time-out makes that login fail. Access check cache bucket count or quota not 0: 0 lets "
+               "SQL Server size the access check result cache itself, and Microsoft recommends changing these "
+               "options only when Microsoft support directs, with bucket count to quota at 1:4. Find out "
+               "whether support asked for the value and whether that reason still holds before setting it back "
+               "to 0: a smaller cache can raise CPU use when permissions are checked again, and a larger one "
+               "uses more memory. To change an option, record the current value and value in use first so it "
+               "can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; "
+               "(both access check cache options are advanced options; all three take effect without a "
+               "restart). Change one option at a time. The pending column says whether a configured value "
+               "waits for RECONFIGURE. This check reads sys.configurations only: it does not read linked server "
+               "settings, the access check cache's actual size or memory use, or remote login workloads.",
+    },
 ]
 
 DB_CHECKS = [
