@@ -1294,6 +1294,28 @@ sections have data to show. See [docs/sample.md](docs/sample.md) and
 [docs/sample.html](docs/sample.html) (demo data only; CPU, RAM and run time are
 placeholders). Rebuild both from `docs/sample-results.json` with `python3 docs/make-samples.py`.
 
+### Lab proofs and keeping them fresh
+
+`docs/sample-results.json` has a `lab_proofs` map. Each proof records SHA-256 hashes of one
+check's SQL, its columns, its result in the sample, and every lab file it depends on (the
+driver, the common seeds and its own assert). `tests/test_lab_proofs.py` and
+`docs/make-samples.py` fail when any recorded proof no longer matches today's files. They
+never create or refresh a proof.
+
+When a proof goes stale (you changed a check, a seed, an assert or the driver):
+
+1. Run the lab into a new output directory. `lab/run-lab.sh` refuses an existing one,
+   so every proof comes from one clean run: `bash lab/run-lab.sh sqlhc-lab lab-out-2`.
+2. The driver hashes the lab files before Docker starts and, only after every assert
+   passed, writes `lab-out-2-proof/raw-bound-results.json`. That file holds the raw
+   results and proofs. It is not the redacted sample; do not commit it.
+3. Copy into `docs/sample-results.json` only the proofs whose sample result equals the
+   raw result (`sqlhc.lab_proofs.scoped_result` gives both). Checks whose sample output
+   is trimmed or redacted stay unproven; do not copy their proofs.
+4. Run `python3 docs/make-samples.py` and the tests.
+
+A missing proof means "not proven by the lab", never "failed".
+
 **Never run `lab/seed-demo.sql` on a real server.** It plants defects on purpose.
 
 ## Compare two runs (re-check)
