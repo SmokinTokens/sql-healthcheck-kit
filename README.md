@@ -949,9 +949,10 @@ the configured value is not `0`, with the value in use, the configured value, th
 column that says whether a change waits for `RECONFIGURE` (the option is dynamic). The `concern` column
 ranks the row: medium when either value is 1 to 4 seconds, because Microsoft's best-practice rule
 ([Increase or disable blocked process threshold](https://learn.microsoft.com/sql/relational-databases/policy-based-management/increase-or-disable-blocked-process-threshold))
-asks for `0` or 5 seconds or more and low values can greatly increase the number of reports; low at 5
-seconds or more, where reports are on and usually wanted, for example by an Extended Events session, a
-trace or an alert that collects the
+asks for `0` or 5 seconds or more and low values can greatly increase the number of reports; low when
+neither value is 1 to 4 seconds (5 seconds or more, or `0` with the other value 5 or more). Reports are on
+only when the value in use is not `0`, and are then usually wanted, for example by an Extended Events
+session, a trace or an alert that collects the
 [blocked process report](https://learn.microsoft.com/sql/relational-databases/event-classes/blocked-process-report-event-class).
 The note and Fix are conditional: the Fix asks the owner what collects the reports before any change,
 records the current values, and never turns reporting off unless the owner confirms nothing uses it.
