@@ -183,6 +183,13 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(text.endswith("."))
         self.assertLessEqual(len(text), 220)
         self.assertNotIn("\n", text)
+        # IMPACT must stay true for every branch (unknown, pending, unassessed values): it names the
+        # settings and the limits, never an observed effect of the undocumented option.
+        for phrase in ("merit owner review", "may be pending", "enclave startup is not verified",
+                       "exact scope is undocumented"):
+            self.assertIn(phrase, text)
+        for bad in ("sets whether", "gets automatic statistics", "is on", "is off"):
+            self.assertNotIn(bad, text)
 
     def test_compare_pending_transition_is_changed(self):
         def result(rows):
