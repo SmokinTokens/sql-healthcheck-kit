@@ -2806,6 +2806,93 @@ ORDER BY 1""",
                "says whether a configured value waits for RECONFIGURE. This check reads sys.configurations only: "
                "it does not read sessions, client drivers, linked server settings or remote query workloads.",
     },
+    {
+        # Server options 'default language' (dynamic, not advanced; default 0 = us_english; 0-9999 in
+        # the Learn options table, only langids in sys.syslanguages can be set) and 'two digit year
+        # cutoff' (advanced, dynamic; default 2049; 1753-9999). One row per option away from its
+        # default or with a change waiting for RECONFIGURE, with the value in use, the configured
+        # value, the default and (default language row only) the language in use and configured as
+        # named by sys.syslanguages (alias, dateformat, datefirst), or the bare langid when no
+        # sys.syslanguages row is visible. Both rows are low concern: the settings change how date
+        # strings convert (two-digit years; date format and first day of the week for new logins)
+        # and the language of system messages, and may be deliberate. The note and Fix are
+        # conditional. Reads sys.configurations and sys.syslanguages only (no new grant). S56, S58,
+        # S64, S65, S66 and S67 options are not repeated. Fail closed: an option with no row, more
+        # than one row, or a value outside its documented range gives an 'unknown' row, stored as
+        # a check error (not judged). It does not read logins' own default languages, contained
+        # database languages, client session settings or application date handling.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-default-language-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-two-digit-year-cutoff-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        # https://learn.microsoft.com/sql/relational-databases/system-compatibility-views/sys-syslanguages-transact-sql
+        "id": "S68", "title": "Default language or two digit year cutoff changed (date strings can convert differently), or a change waiting",
+        "area": "Configuration",
+        "sql": """SELECT 'default language', CAST(l.iu AS varchar(11)), CAST(l.cfg AS varchar(11)), '0',
+ COALESCE((SELECT MIN(CONCAT(s.alias, ' (langid ', CAST(s.langid AS varchar(11)), ', dateformat ', s.dateformat,
+   ', datefirst ', CAST(s.datefirst AS varchar(11)), ')')) FROM sys.syslanguages s WHERE s.langid = l.iu),
+  CONCAT('langid ', CAST(l.iu AS varchar(11)), ' (no sys.syslanguages row visible)')),
+ COALESCE((SELECT MIN(CONCAT(s.alias, ' (langid ', CAST(s.langid AS varchar(11)), ', dateformat ', s.dateformat,
+   ', datefirst ', CAST(s.datefirst AS varchar(11)), ')')) FROM sys.syslanguages s WHERE s.langid = l.cfg),
+  CONCAT('langid ', CAST(l.cfg AS varchar(11)), ' (no sys.syslanguages row visible)')),
+ CASE WHEN l.cfg = l.iu THEN 'none'
+  WHEN l.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN l.iu = 0
+   THEN 'us_english (0) in use; the configured language is not in use yet; once applied, logins created afterwards without DEFAULT_LANGUAGE get it'
+  ELSE 'logins created without DEFAULT_LANGUAGE get this language; it sets their date format and first day of the week and the language of system messages, so a date string such as 01/02/2026 can convert to another date than on a us_english server; existing logins keep their own language and a client can set another per session; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS int) AS iu, CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'default language') l
+WHERE (l.iu <> 0 OR l.cfg <> 0)
+ AND l.iu BETWEEN 0 AND 9999 AND l.cfg BETWEEN 0 AND 9999
+UNION ALL
+SELECT 'two digit year cutoff', CAST(y.iu AS varchar(11)), CAST(y.cfg AS varchar(11)), '2049', 'n/a', 'n/a',
+ CASE WHEN y.cfg = y.iu THEN 'none'
+  WHEN y.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN y.iu = 2049
+   THEN 'default 2049 in use; the configured value is not in use yet'
+  ELSE CONCAT('two-digit years in date strings convert to years ', CAST(y.iu - 99 AS varchar(11)), ' to ',
+   CAST(y.iu AS varchar(11)), ' (default 2049: 1950 to 2049), so the same string can give another century than on a default server; Microsoft recommends four-digit years; may be deliberate, for example to match OLE Automation clients, which use 2030') END
+FROM (SELECT CAST(value_in_use AS int) AS iu, CAST(value AS int) AS cfg, CAST(is_dynamic AS int) AS dyn
+ FROM sys.configurations WHERE name = 'two digit year cutoff') y
+WHERE (y.iu <> 2049 OR y.cfg <> 2049)
+ AND y.iu BETWEEN 1753 AND 9999 AND y.cfg BETWEEN 1753 AND 9999
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: default language or two digit year cutoff has no single sys.configurations row, or a value outside its documented range'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'default language') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'default language'
+  AND CAST(c2.value_in_use AS int) BETWEEN 0 AND 9999 AND CAST(c2.value AS int) BETWEEN 0 AND 9999) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'two digit year cutoff') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'two digit year cutoff'
+  AND CAST(c4.value_in_use AS int) BETWEEN 1753 AND 9999 AND CAST(c4.value AS int) BETWEEN 1753 AND 9999) <> 1
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "language_in_use",
+                 "language_configured", "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one documented default language and two "
+                              "digit year cutoff value in sys.configurations"},
+        "severity": "low",
+        "fix": "These options are often set on purpose, so ask the server owner why each listed option was set "
+               "before changing anything, and find which applications send date strings. Two digit year cutoff: "
+               "it decides the century of two-digit years in date strings SQL Server converts (the default 2049 "
+               "reads 50 as 1950 and 49 as 2049); Microsoft says leave it at the default for backward "
+               "compatibility and use four-digit years. Changing it back changes how existing two-digit strings "
+               "convert, so test against the real applications first. Default language: it applies only to logins "
+               "created afterwards without DEFAULT_LANGUAGE; existing logins keep their own language (see "
+               "sys.server_principals.default_language_name), and a client can set another per session. The "
+               "language sets the date format, the first day of the week and the language of system messages. "
+               "Changing the option does not change existing logins; change a login's language only with its "
+               "owner (ALTER LOGIN ... WITH DEFAULT_LANGUAGE). In code, prefer language-independent date "
+               "strings (yyyymmdd, or yyyy-mm-ddThh:mm:ss) so results do not depend on either setting. To change "
+               "an option, record the current value and value in use first so it can be set back, then in an "
+               "agreed window run sp_configure '<option>', <value>; RECONFIGURE; (two digit year cutoff is an "
+               "advanced option; both take effect without a restart). The pending column says whether a "
+               "configured value waits for RECONFIGURE. This check reads sys.configurations and "
+               "sys.syslanguages only: it does not read logins' own languages, contained database languages, "
+               "client session settings or application date handling.",
+    },
 ]
 
 DB_CHECKS = [

@@ -105,6 +105,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S61 | User databases with change data capture on, or marked as a transactional/snapshot publication, merge publication or distribution database, with `log_reuse_wait_desc`; usually deliberate; listed for owner review and monitoring of the relevant processes | low |
 | S62 | User databases with `AUTO_UPDATE_STATISTICS_ASYNC` ON (with or without effect); often deliberate, listed so stale-statistics plans are visible | low |
 | S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or `RECURSIVE_TRIGGERS` ON (low concern); only non-default values are listed | medium |
+| S68 | `default language` away from the default 0 (us_english) or `two digit year cutoff` away from the default 2049, or configured and waiting for `RECONFIGURE`: the same date string can convert to another date or century than on a default server; may be deliberate | low |
 | D03 | Left-prefix overlapping indexes | low |
 | D04 | Untrusted foreign keys / check constraints | low |
 | D05 | Write-only indexes | low |
@@ -1029,6 +1030,35 @@ it holds a contained database for S50, so SQL Server requires `user options` 0 t
 options branch, the pending and the not-judged branches have offline tests only.
 The sample report shows the lab result: S67 lists `remote query timeout (s)` only (user options must stay 0 while contained databases exist).
 
+S68 (low) reads the server options
+[`default language`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-default-language-server-configuration-option)
+and [`two digit year cutoff`](https://learn.microsoft.com/sql/database-engine/configure-windows/configure-the-two-digit-year-cutoff-server-configuration-option)
+in `sys.configurations`, and names the language from
+[`sys.syslanguages`](https://learn.microsoft.com/sql/relational-databases/system-compatibility-views/sys-syslanguages-transact-sql)
+(alias, date format, first day of the week), both of which the reader already reads; no new grant. It
+lists one row per option that is away from its default (`0` = us_english; `2049`) or has a change
+waiting for `RECONFIGURE` (both options are dynamic), with the value in use, the configured value, the
+default and a `pending` column. If no `sys.syslanguages` row is visible for a langid, the language
+column shows the bare langid. The default language applies only to logins created afterwards without
+`DEFAULT_LANGUAGE`; it sets their date format, first day of the week and the language of system
+messages, so a date string such as `01/02/2026` can convert to another date than on a us_english
+server. Existing logins keep their own language, and a client can set another per session. The two
+digit year cutoff decides the century of two-digit years in date strings (the default reads `50` as
+1950 and `49` as 2049); Microsoft says leave it at the default and use four-digit years. Both rows are
+low concern, since either setting may be deliberate. The note and Fix are conditional and ask the
+owner first; they never set an option without recording its current value. S56, S58, S64, S65, S66 and
+S67 options are not repeated. If either option has no single `sys.configurations` row, or a value
+outside its documented range, S68 returns an `unknown` row, stored as a check error (not judged),
+never a pass. S68 does not read logins' own default languages, contained database languages, client
+session settings or application date handling. Lab proof 42 (`lab/seed-datelang.sql`,
+`lab/assert-datelang.py`) sets default language 23 (British English: `dmy`, Monday first, English
+messages) and two digit year cutoff 2030 on the throwaway container before the reader login is
+created, so the reader runs every check under a `dmy` language; it reads both options and the
+language row as sa and checks that every column of the reader's rows matches. British English keeps
+English system messages, which the kit matches in its own error handling. The pending, us_english in
+use, language-not-visible and not-judged branches have offline tests only.
+The sample report shows S68 as not run until the lab has run on this version.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1395,7 +1425,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 71 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 72 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

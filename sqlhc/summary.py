@@ -84,6 +84,7 @@ IMPACT = {
     "S65": "Blocked process reporting can aid monitoring but is best effort; thresholds under 5 seconds may generate many reports, so confirm the setting and what collects the reports with the owner.",
     "S66": "A min server memory near max server memory can limit how much memory SQL Server gives back, and a changed cursor threshold alters API cursor keyset builds; both are often set on purpose, so check each with its owner.",
     "S67": "Changed default SET options may change results for clients that do not set their own; a remote query timeout of 0 removes the outgoing time-out unless a linked server sets one; check both with the owner.",
+    "S68": "A changed default language or two digit year cutoff can make the same date string convert to another date or century than on a default server; both may be deliberate, so check each with its owner.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
