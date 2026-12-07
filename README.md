@@ -1237,7 +1237,8 @@ stored as a check error (not judged), never a pass. No maximum is guessed; older
 both rows are not judged. No feature-use, memory-pressure, hardware-capability or actual backup
 compression claim is made.
 
-Lab proof 48 (`lab/seed-tempbackup.sql`, `lab/assert-tempbackup.py`) is prepared but not run.
+Lab proof 48 (`lab/seed-tempbackup.sql`, `lab/assert-tempbackup.py`) ran on 2026-12-07 and exercised
+only the pending-tempdb fixture below.
 The seed configures tempdb metadata 1 with 0 still in use, static, pending restart; no restart occurs.
 It runs before `seed-numaph.sql` and `seed-plancache.sql`, does not run `RECONFIGURE`, requires
 advanced options 1 configured and in use, and refuses pending dynamic changes except the documented
