@@ -124,8 +124,11 @@ def parse(text, plan, nonce):
     got = []
     for ln in text.splitlines():
         p = ln.split(SEP)
-        if len(p) != 5 or p[0].strip() != "TDB":
+        if p[0].strip() != "TDB":
             continue  # check output, not a reading
+        # The TDB marker is reserved: a record with it must be a whole, well-formed reading.
+        if len(p) != 5:
+            raise Incomplete(f"malformed reading record ({len(p)} fields)")
         if p[1].strip() != nonce:
             raise Incomplete("reading with a foreign nonce")
         idx, u, i = (x.strip() for x in p[2:])

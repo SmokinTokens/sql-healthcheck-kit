@@ -118,6 +118,11 @@ class ParseTests(unittest.TestCase):
             "huge": [good[0], reading(1, "9" * 19, 1), good[2]],
             "leading zero": [good[0], reading(1, "01", 1), good[2]],
             "empty": [],
+            "truncated after complete set": good + [SEP.join(["TDB", NONCE, "3"])],
+            "overwide after complete set": good + [reading(3, 3, 3) + SEP + "x"],
+            "truncated foreign nonce after complete set": good + [SEP.join(["TDB", "f" * 32])],
+            "marker only": good + ["TDB"],
+            "padded marker, short": good + [" TDB " + SEP + NONCE],
         }
         for name, lines in cases.items():
             with self.subTest(name):
