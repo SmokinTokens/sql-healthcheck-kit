@@ -490,7 +490,10 @@ def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=(
              f"{sum(1 for r in rows if r['matched'] == 'yes')}; unmatched XE rows: {len(unmatched_xe)}.")
     L.append("- Server numbers: sqlserver.sql_batch_completed for login hc_reader (duration, cpu_time, "
              "logical/physical reads, writes). Client wall time includes docker exec, sqlcmd start and login.")
-    L.append("- tempdb: per-check readings from --tempdb when given (KB); '-' means no reading.")
+    L.append("- tempdb: per-check readings from --tempdb when given (KB); '-' means no reading. "
+             "run-load.sh takes them in a separate pass after the timed runs (warm cache): each check "
+             "runs once as sa under EXECUTE AS LOGIN = 'hc_reader' in one session, and the reading is "
+             "pages allocated (user + internal objects), not pages held.")
     L += ["", "## Per run", "", "| run | calls | client wall s | server ms | CPU ms | logical reads | "
           "physical reads | writes | check errors |", "|---|---|---|---|---|---|---|---|---|"]
     errs = {d["run"]: len(d.get("check_errors", [])) for d in call_docs}
