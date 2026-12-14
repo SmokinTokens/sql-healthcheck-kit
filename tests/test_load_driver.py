@@ -74,6 +74,11 @@ if cmd == "exec":
             if delay:
                 open(os.environ["FAKE_MARK"] + ".stop", "w").close()
                 time.sleep(delay)
+        elif "dm_db_session_space_usage" in sql:
+            kind = "tempdb"
+            import re as _re
+            for n, (nonce, idx) in enumerate(_re.findall(r"SELECT 'TDB', '([0-9a-f]+)', ([0-9]+),", sql)):
+                print("\x1f".join(["TDB", nonce, idx, str(n), str(2 * n)]))
         elif "fn_xe_file_target_read_file" in sql:
             kind = "xe-export"
             if os.environ.get("FAKE_EXPORT_HANG"):
@@ -129,13 +134,22 @@ if a and a[0] == "lab/load/measure_collector.py":
         open(os.environ["FAKE_MARK"], "w").close()
         time.sleep(60)
         sys.exit(0)
+    calls = []
+    if mode == "checks":  # two real catalog checks, with the hashes the collector would record
+        sys.path.insert(0, "lab/load")
+        sys.path.insert(0, ".")
+        import measure_collector as mc
+        from sqlhc.checks import PRIV_PROBE, SERVER_CHECKS
+        for i, (cid, sql) in enumerate(((PRIV_PROBE["id"], PRIV_PROBE["sql"]),
+                                        (SERVER_CHECKS[0]["id"], SERVER_CHECKS[0]["sql"])), 1):
+            calls.append({"run": 1, "seq": i, "check": cid, "db": "master", "text_sha256_utf16": mc.text_hash(sql)})
     with open(a[a.index("--out") + 1], "x") as f:
         json.dump({"run": int(a[a.index("--run") + 1]), "host_token": "hcload-%016x" % 1,
-                   "complete": True, "calls": []}, f)
+                   "complete": True, "calls": calls}, f)
     sys.exit(0)
 if a and a[0] == "lab/load/aggregate.py":
     with open(os.environ["FAKE_LOG"], "a") as f:
-        f.write("aggregate\n")
+        f.write("aggregate" + (" tempdb" if "--tempdb" in a else "") + "\n")
 os.execv({py!r}, [{py!r}] + a)
 '''
 
@@ -193,7 +207,7 @@ class RunLoadDriverTests(unittest.TestCase):
     def test_normal_run_stops_once_before_export_and_aggregates(self):
         r = self.run_script()
         c = self.calls()
-        # No tempdb pass in this driver yet, so strict aggregate reports INCOMPLETE (exit 4).
+        # The fake collector sends no calls, so strict aggregate reports INCOMPLETE (exit 4).
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
         self.assert_stop_after_start_then_rm(c, stops=1)
         self.assertLess(c.index("exec xe-stop"), c.index("exec xe-export"))
@@ -750,6 +764,49 @@ class RunLoadDriverTests(unittest.TestCase):
         # Passwords never on argv: only -e NAME (copied from the environment).
         self.assertNotRegex(code, r"-e (MSSQL_SA_PASSWORD|SQLCMDPASSWORD|HC_PW)=")
         self.assertNotRegex(code, r"-P\s")
+
+
+class TempdbPassDriverTests(RunLoadDriverTests):
+    """The tempdb pass runs only after the capture is stopped and exported, and its
+    readings reach aggregate.py; a failed stop skips it (EXECUTE AS hc_reader batches
+    would otherwise be captured as hc_reader events)."""
+
+    def test_pass_runs_after_stop_and_export_and_feeds_aggregate(self):
+        r = self.run_script(FAKE_COLLECTOR="checks", RUNS="1")
+        c = self.calls()
+        self.assertIn("exec tempdb", c, r.stdout + r.stderr)
+        self.assertLess(c.index("exec xe-stop"), c.index("exec tempdb"))
+        self.assertLess(c.index("exec xe-export"), c.index("exec tempdb"))
+        with open(self.log) as f:
+            self.assertIn("aggregate tempdb", f.read().splitlines())
+        self.assertIn("ok: tempdb pass", self.meta())
+        with open(os.path.join(self.out, "tempdb.json")) as f:
+            t = __import__("json").load(f)
+        self.assertEqual(len(t), 2)
+        self.assertEqual(t[0]["check"], "P01")
+        self.assertEqual([x["db"] for x in t], ["master", "master"])
+        self.assertEqual(t[0]["tempdb_kb"], (1 + 2) * 8)  # fake counters rise by 1 user + 2 internal pages
+        self.assertEqual(r.returncode, 4)  # the fake XE export has no events, so still INCOMPLETE
+
+    def test_failed_stop_skips_tempdb_pass(self):
+        r = self.run_script(FAKE_COLLECTOR="checks", RUNS="1", FAKE_FAIL="xe-stop")
+        c = self.calls()
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertNotIn("exec tempdb", c)
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertIn("tempdb pass skipped: capture not stopped", f.read())
+
+    def test_failed_tempdb_exec_is_a_harness_failure(self):
+        r = self.run_script(FAKE_COLLECTOR="checks", RUNS="1", FAKE_FAIL="tempdb")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.out, "tempdb.json")))
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertIn("tempdb pass exit 1", f.read())
+
+
+# Only the new tests run in TempdbPassDriverTests, not the inherited ones a second time.
+for _n in [n for n in dir(RunLoadDriverTests) if n.startswith("test_")]:
+    setattr(TempdbPassDriverTests, _n, None)
 
 
 if __name__ == "__main__":
