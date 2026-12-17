@@ -13,7 +13,10 @@ that starts with the XE tag but cannot be parsed is counted as malformed; with
 OK, invalid call start_epoch, XE row outside its call window, missing/shared run token,
 XE row whose token is not one of these runs', or an export trailer
 (XEF) that is missing, reports more than one .xel file or a different event count
-makes the result incomplete (exit 4).
+makes the result incomplete (exit 4). Without --strict, a run where no call matched an
+XE row (or no calls were recorded) still exits 4: no server data is never a pass. A
+partial match, unmatched XE rows or malformed lines then only warn (stderr, summary
+banner and the JSON "warnings" list), with counts.
 
 The run token is client-supplied correlation (the sqlcmd workstation name), not
 provenance or authentication. It separates runs only when every client on the lab
@@ -430,6 +433,25 @@ def completeness(rows, unmatched_xe, call_docs, expect_runs=None, tempdb=None, h
     return why
 
 
+def lax_check(rows, unmatched_xe, malformed_xe):
+    """Without --strict: (fail, warnings). A run that matched NO call (or recorded no
+    calls) has no server data at all, so it fails (exit 4) instead of passing silently.
+    A partial match, unmatched XE rows or malformed XE lines only warn, with counts;
+    use --strict to make those fail too."""
+    n = len(rows)
+    m = sum(1 for r in rows if r["matched"] == "yes")
+    warn = []
+    if n == 0:
+        warn.append("no calls recorded")
+    elif m < n:
+        warn.append(f"matched {m} of {n} calls to Extended Events rows ({n - m} unmatched)")
+    if unmatched_xe:
+        warn.append(f"{len(unmatched_xe)} Extended Events rows match no call")
+    if malformed_xe:
+        warn.append(f"{len(malformed_xe)} malformed Extended Events lines")
+    return m == 0, warn
+
+
 # Upper bound for any reading (tempdb KB, client wall ms, start epoch seconds). Far above any
 # real value (1e15 ms is ~31,000 years), low enough that sums, medians and /1000 stay finite.
 MAX_READING = 10 ** 15
@@ -450,12 +472,19 @@ def _reading(v):
     return isinstance(v, float) and math.isfinite(v) and 0 <= v <= MAX_READING
 
 
-def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=()):
+def summary(rows, unmatched_xe, call_docs, meta_lines=(), incomplete=(), setup=(), lax_failed=False,
+            warnings=()):
     runs = sorted({r["run"] for r in rows})
     L = ["# Collector load per check (lab only)", ""]
     if incomplete:
         L += ["**INCOMPLETE - NOT USABLE AS EVIDENCE.** Reasons:", ""]
         L += [f"- {w}" for w in incomplete] + [""]
+    if lax_failed:
+        L += ["**NO CALL MATCHED AN EXTENDED EVENTS ROW - NOT USABLE AS EVIDENCE.** Details:", ""]
+        L += [f"- {w}" for w in warnings] + [""]
+    elif warnings:
+        L += ["**WARNING - PARTIAL DATA (not checked with --strict).** Details:", ""]
+        L += [f"- {w}" for w in warnings] + [""]
     L += [f"- {m}" for m in meta_lines]
     L.append(f"- Runs: {len(runs)}; calls: {len(rows)}; matched to Extended Events: "
              f"{sum(1 for r in rows if r['matched'] == 'yes')}; unmatched XE rows: {len(unmatched_xe)}.")
@@ -560,19 +589,26 @@ def main(argv=None):
     no_token = sum(1 for x in xe if x.get("host_token") not in run_tokens)  # setup rows included
     why = (completeness(rows, unmatched, docs, a.expect_runs, tdb, a.harness_failure, malformed, null_xe,
                         bad_result, len(oow), trailer, xe_lines, no_token) if a.strict else [])
+    # --strict keeps its own gate unchanged; lax mode still refuses a run with no matched call.
+    lax_failed, warnings = (False, []) if a.strict else lax_check(rows, unmatched, malformed)
     with open(a.csv, "x", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS)
         w.writeheader()
         w.writerows(rows)
     with open(a.summary, "x", encoding="utf-8") as f:
-        f.write(summary(rows, unmatched, docs, meta, why, setup))
-    print(json.dumps({"rows": len(rows), "matched": sum(1 for r in rows if r["matched"] == "yes"),
-                      "unmatched_xe": len(unmatched), "malformed_xe": len(malformed),
-                      "setup_xe": sum(s["count"] for s in setup), "out_of_window_xe": len(oow),
-                      "foreign_token_xe": no_token,
-                      "strict": a.strict,
-                      "complete": bool(a.strict) and not why, "incomplete_reasons": why}))
-    return 4 if why else 0
+        f.write(summary(rows, unmatched, docs, meta, why, setup, lax_failed, warnings))
+    res = {"rows": len(rows), "matched": sum(1 for r in rows if r["matched"] == "yes"),
+           "unmatched_xe": len(unmatched), "malformed_xe": len(malformed),
+           "setup_xe": sum(s["count"] for s in setup), "out_of_window_xe": len(oow),
+           "foreign_token_xe": no_token,
+           "strict": a.strict,
+           "complete": bool(a.strict) and not why, "incomplete_reasons": why}
+    if not a.strict:
+        res.update(no_match=lax_failed, warnings=warnings)
+        for w_ in warnings:
+            print(f"aggregate.py: {'ERROR' if lax_failed else 'WARNING'}: {w_}", file=sys.stderr)
+    print(json.dumps(res))
+    return 4 if why or lax_failed else 0
 
 
 if __name__ == "__main__":
