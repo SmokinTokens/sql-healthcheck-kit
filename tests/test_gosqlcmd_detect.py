@@ -75,6 +75,42 @@ class GoDetectTests(unittest.TestCase):
                         side_effect=subprocess.TimeoutExpired("sqlcmd", 15)):
             self.assertEqual(sqlcmd_flavor("sqlcmd"), "unknown")
 
+    def _raw_sqlcmd(self, name, rc=1):
+        # Writes bytes that are not valid UTF-8 to both stdout and stderr.
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\nprintf '\\377\\376\\200 bad\\n'\nprintf '\\351\\377\\n' >&2\n"
+                    "exit " + str(rc) + "\n")
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        return path
+
+    def test_undecodable_output_is_unknown(self):
+        for rc in (0, 1):
+            self.assertEqual(sqlcmd_flavor(self._raw_sqlcmd("raw%d" % rc, rc=rc)), "unknown")
+
+    def test_undecodable_bytes_from_run_are_unknown(self):
+        done = subprocess.CompletedProcess(["sqlcmd"], 1, stdout=b"\xff\xfe\x80", stderr=b"\xe9\xff")
+        with mock.patch("sqlhc.runner.subprocess.run", return_value=done):
+            self.assertEqual(sqlcmd_flavor("sqlcmd"), "unknown")
+
+    def test_decode_error_raised_by_run_is_unknown(self):
+        boom = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with mock.patch("sqlhc.runner.subprocess.run", side_effect=boom):
+            self.assertEqual(sqlcmd_flavor("sqlcmd"), "unknown")
+
+    def test_go_version_survives_bad_bytes_elsewhere(self):
+        done = subprocess.CompletedProcess(["sqlcmd"], 0, stdout=b"\xff\nVersion: v1.11.0\n",
+                                           stderr=b"\xe9")
+        with mock.patch("sqlhc.runner.subprocess.run", return_value=done):
+            self.assertEqual(sqlcmd_flavor("sqlcmd"), "go")
+
+    def test_sql_login_refused_for_undecodable_output(self):
+        p = self._raw_sqlcmd("raw")
+        with self.assertRaises(SystemExit) as cm:
+            Sqlcmd("srv", user="u", sqlcmd=p)
+        self.assertIn("could not tell which sqlcmd", str(cm.exception))
+        self.assertNotIn("canary-pw-7731", str(cm.exception))
+
     def test_sql_login_refused_when_flavor_unknown(self):
         p = fake_sqlcmd(self.tmp.name, "empty", "")
         with self.assertRaises(SystemExit) as cm:

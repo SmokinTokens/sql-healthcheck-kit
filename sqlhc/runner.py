@@ -64,6 +64,15 @@ def guard(sql):
         raise GuardError(f"forbidden token {m.group(0)!r}")
 
 
+def _probe_text(data):
+    """Probe output as text; undecodable bytes become U+FFFD instead of raising."""
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return str(data)
+
+
 def sqlcmd_flavor(path):
     """Return "go", "odbc" or "unknown" for the sqlcmd at `path`.
 
@@ -73,14 +82,17 @@ def sqlcmd_flavor(path):
     version, or gave an answer that is neither of the two).
     """
     try:
-        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
+        # Bytes, decoded here with errors="replace": output in an unexpected encoding must
+        # not raise past this function (it would skip the fail-closed refusal).
+        r = subprocess.run([path, "--version"], capture_output=True, timeout=15)
+        out, err = _probe_text(r.stdout), _probe_text(r.stderr)
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
         return "unknown"
-    if re.search(r"^Version:\s*v?\d", r.stdout, re.M):
+    if re.search(r"^Version:\s*v?\d", out, re.M):
         return "go"
     # Positive evidence for ODBC: a non-zero exit AND its own option-error text. Any other
     # answer (empty output, a different error, a signal, exit 0) stays "unknown".
-    said = (r.stdout or "") + "\n" + (r.stderr or "")
+    said = out + "\n" + err
     if r.returncode > 0 and re.search(r"^Sqlcmd:.*(Unknown Option|Syntax error)", said, re.M | re.I):
         return "odbc"
     return "unknown"
