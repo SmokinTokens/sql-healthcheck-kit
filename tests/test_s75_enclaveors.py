@@ -3,7 +3,7 @@
 Offline proof only. The shipped SQL text is run unchanged on SQLite against a fake sys.configurations table
 (attached as schema "sys"). This proves the row filter, the range read from each row's own minimum and
 maximum, the detail, pending and note columns and the fail-closed unknown row, not SQL Server execution.
-Lab proof 49 checks the reader's rows against sa's own read on a real container.
+There is no lab proof for S75: SQL Server 2022 on Linux refuses sp_configure for this option (Msg 15392).
 """
 import json
 import os
@@ -224,10 +224,9 @@ class CatalogTests(unittest.TestCase):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             readme = re.sub(r"\s+", " ", f.read())
         self.assertIn("| S75 | `column encryption enclave type` not 0", readme)
-        for phrase in ("S75 (low) reads the server options", "Lab proof 49", "lab/seed-enclaveors.sql",
-                       "lab/assert-enclaveors.py", f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks",
+        for phrase in ("S75 (low) reads the server options", f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks",
                        "stored as a check error (not judged)", "has no Microsoft Learn page",
-                       "S75 has offline tests only so far"):
+                       "S75 is proven offline only, and it has no lab proof", "(Msg 15392)"):
             self.assertIn(phrase, readme, phrase)
         with open(os.path.join(ROOT, "docs", "sample-results.json"), encoding="utf-8") as f:
             sample = json.load(f)

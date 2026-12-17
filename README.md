@@ -1279,13 +1279,12 @@ minimum or maximum), or an `is_dynamic` is not 0 or 1, S75 returns an `unknown` 
 error (not judged), never a pass. `column encryption enclave type` is optional: a build without that row
 (for example SQL Server on Linux) lists nothing for it. Builds before SQL Server 2022 have no
 `openrowset auto_create_statistics` row, so S75 is not judged there. S75 does not read the enclave DMV,
-column encryption keys, attestation settings, `OPENROWSET` queries or statistics. Lab proof 49
-(`lab/seed-enclaveors.sql`, `lab/assert-enclaveors.py`) configures `openrowset auto_create_statistics` 0
-on the throwaway Linux container (no `OPENROWSET` query or external data source exists there), leaves
-`column encryption enclave type` absent or 0 as the control (Windows only, so it is never set in the
-lab), reads both options as sa and checks that every column of the reader's rows matches. A listed
-`column encryption enclave type` row and the not-judged branch have offline tests only. S75 has offline
-tests only so far: the sample report marks it as not run until the next lab run.
+column encryption keys, attestation settings, `OPENROWSET` queries or statistics. S75 is proven offline
+only, and it has no lab proof. The lab cannot plant the `openrowset auto_create_statistics` row: the
+SQL Server 2022 Linux container image refuses `sp_configure` for that option (Msg 15392), and
+`column encryption enclave type` is Windows only. The shipped SQL text runs unchanged on SQLite against
+a fake `sys.configurations` table in the offline tests; no live SQL Server run is claimed. The sample
+report marks S75 as not run on a lab server.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
