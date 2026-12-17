@@ -118,9 +118,10 @@ class OutputTableTests(unittest.TestCase):
 
 
 class PublicTextTests(unittest.TestCase):
-    def test_no_host_private_text(self):
+    def test_no_absolute_paths_or_private_addresses(self):
+        # Paths in the README are placeholders (<lab output folder>), never a real home or address.
         text = _read(README)
-        bad = re.findall(r"/home/|\.hermes|prototypes/|\.config/|192\.168|AZ-[0-9]+|az1[0-9]{3}", text)
+        bad = re.findall(r"/home/|/Users/|[A-Za-z]:\\\\Users|~/|192\.168\.|\b10\.[0-9]+\.[0-9]+\.[0-9]+", text)
         self.assertEqual(bad, [])
 
     def test_run_token_limit_stated(self):
