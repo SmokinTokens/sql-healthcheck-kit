@@ -28,9 +28,9 @@
 # Exit codes: 0 = every run, the workload, the capture and the join are complete;
 # 2 = refused or container setup failed; 3 = a setup SQL script failed;
 # 4 = finished but INCOMPLETE (reasons in OUT_DIR/SUMMARY.md and meta.txt): not evidence;
-# 130/143 = interrupted. Per-check tempdb readings are not taken by this driver yet,
-# so aggregate.py --strict lists "tempdb pass missing" and the result is 4 until a
-# tempdb pass is added; every other reason is a real problem with the run.
+# 130/143 = interrupted. Per-check tempdb pages come from a separate pass after the
+# capture is stopped (lab/load/tempdb_pass.py, warm cache, impersonated hc_reader in one
+# sa session); a failed or skipped pass also gives 4.
 set -uo pipefail
 NAME="${1:-test-sqlhc-load}"
 OUT="${2:-lab-load-out}"
@@ -328,9 +328,28 @@ if [ "${#CALLS[@]}" = 0 ]; then
   note "RESULT: INCOMPLETE (no calls files written; ${FAIL[*]:-no driver failure recorded}) - not usable as evidence"
   exit 4
 fi
+# tempdb pass (lab/load/tempdb_pass.py): replays the collector's (check, db) pairs as sa
+# under EXECUTE AS LOGIN = 'hc_reader' and reads the session's tempdb page counters.
+# Those batches look like hc_reader to the capture filter, so it runs only once the
+# capture is stopped (XE_ON=0) and exported. Any failure leaves no tempdb.json, and
+# aggregate.py --strict then reports the pass missing (exit 4).
+TDB=()
+if [ "$XE_ON" = 0 ]; then
+  if ( cd "$ROOT" && exec "$PY" lab/load/tempdb_pass.py script --calls "${CALLS[@]}" \
+         --sql "$OUT/tempdb-pass.sql" --plan "$OUT/tempdb-plan.json" ) 2>"$OUT/tempdb-script.err"; then
+    if sa_out "$OUT/tempdb-pass.sql" "$OUT/tempdb-raw.txt"; then
+      if ( cd "$ROOT" && exec "$PY" lab/load/tempdb_pass.py parse --plan "$OUT/tempdb-plan.json" \
+             --raw "$OUT/tempdb-raw.txt" --out "$OUT/tempdb.json" ) 2>"$OUT/tempdb-parse.err"; then
+        TDB=(--tempdb "$OUT/tempdb.json"); echo "ok: tempdb pass" >> "$META"
+      else FAIL+=("tempdb parse exit $?"); fi
+    else FAIL+=("tempdb pass exit $?"); fi
+  else FAIL+=("tempdb script exit $?"); fi
+else
+  FAIL+=("tempdb pass skipped: capture not stopped")
+fi
 FARGS=(); for f in "${FAIL[@]}"; do FARGS+=(--harness-failure "$f"); done
 ( cd "$ROOT" && exec "$PY" lab/load/aggregate.py --strict --expect-runs "$RUNS" --calls "${CALLS[@]}" \
-    --xe "$OUT/xe-raw.txt" "${FARGS[@]}" --csv "$OUT/per-check.csv" --summary "$OUT/SUMMARY.md" --meta "$META" )
+    --xe "$OUT/xe-raw.txt" "${TDB[@]}" "${FARGS[@]}" --csv "$OUT/per-check.csv" --summary "$OUT/SUMMARY.md" --meta "$META" )
 arc=$?
 if [ "$arc" = 0 ] && [ "${#FAIL[@]}" = 0 ]; then
   note "RESULT: done ($OUT/per-check.csv, $OUT/SUMMARY.md)"; exit 0
