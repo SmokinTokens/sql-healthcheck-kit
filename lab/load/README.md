@@ -103,9 +103,20 @@ The driver's own exit codes:
 | 0 | Complete: every run, the workload, the capture, the tempdb pass and the join are complete. |
 | 2 | Refused, or container setup failed (bad variable, existing output folder or container, missing `setsid`, wrong image, docker create or start failed, server not ready). |
 | 3 | A setup SQL script failed. Its output is withheld, because a failed batch can echo values. |
-| 4 | Finished but INCOMPLETE. Not evidence. Reasons are in `SUMMARY.md` and `meta.txt`. |
+| 4 | Finished but INCOMPLETE. Not evidence. Reasons are in `meta.txt`, and in `SUMMARY.md` when it was written (see below). |
 | 130 | Interrupted (INT). |
 | 143 | Interrupted (TERM). |
+
+Only exit 0 is evidence. Judge a run by the driver's exit code and the last
+`RESULT:` and `WARNING:` lines of `meta.txt`, not by `SUMMARY.md` alone:
+
+- When no collector run wrote a calls file, the driver exits 4 before the join, so
+  there is no `SUMMARY.md` or `per-check.csv`.
+- The exit-time cleanup (capture stop, container stop or remove) runs after
+  `SUMMARY.md` is written. If it fails, the driver turns exit 0 into exit 4 and
+  writes a `WARNING:` line to `meta.txt` only. `SUMMARY.md` then still looks
+  complete, but the run is not evidence. A cleanup failure never changes an exit
+  code that is already nonzero.
 
 Exit 4 covers every incomplete measurement, including:
 
