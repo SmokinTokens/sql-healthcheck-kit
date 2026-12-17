@@ -64,6 +64,49 @@ def guard(sql):
         raise GuardError(f"forbidden token {m.group(0)!r}")
 
 
+def _probe_text(data):
+    """Probe output as text; undecodable bytes become U+FFFD instead of raising."""
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return str(data)
+
+
+def sqlcmd_flavor(path):
+    """Return "go", "odbc" or "unknown" for the sqlcmd at `path`.
+
+    go-sqlcmd prints "Version: v1.x" for --version. The ODBC sqlcmd from mssql-tools18
+    has no --version flag: it prints its own option error and exits non-zero. "unknown"
+    means the probe could not tell (it would not run, timed out, exited 0 without a
+    version, or gave an answer that is neither of the two).
+    """
+    try:
+        # Bytes, decoded here with errors="replace": output in an unexpected encoding must
+        # not raise past this function (it would skip the fail-closed refusal).
+        r = subprocess.run([path, "--version"], capture_output=True, timeout=15)
+        out, err = _probe_text(r.stdout), _probe_text(r.stderr)
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+        return "unknown"
+    if re.search(r"^Version:\s*v?\d", out, re.M):
+        return "go"
+    # Positive evidence for ODBC: a non-zero exit AND its own option-error text. Any other
+    # answer (empty output, a different error, a signal, exit 0) stays "unknown".
+    said = out + "\n" + err
+    # Lossy output (any byte that was not valid UTF-8) is never evidence for ODBC: the
+    # rest of the answer cannot be trusted, so it stays "unknown" and is refused.
+    if "\ufffd" in said:
+        return "unknown"
+    if r.returncode > 0 and re.search(r"^Sqlcmd:.*(Unknown Option|Syntax error)", said, re.M | re.I):
+        return "odbc"
+    return "unknown"
+
+
+def is_go_sqlcmd(path):
+    """True if `path` is the Go sqlcmd (go-sqlcmd), not the ODBC one from mssql-tools18."""
+    return sqlcmd_flavor(path) == "go"
+
+
 class Sqlcmd:
     def __init__(self, server, user=None, windows_auth=False, trust_cert=False, docker=None,
                  sqlcmd="sqlcmd", timeout=120, docker_cmd="docker"):
@@ -81,6 +124,19 @@ class Sqlcmd:
             base = docker_cmd.split() + ["exec", "-i", "-e", "SQLCMDPASSWORD", docker] + base
         elif not shutil.which(sqlcmd):
             raise SystemExit(f"{sqlcmd} not found (install mssql-tools18 or pass --sqlcmd PATH)")
+        elif not windows_auth:
+            # go-sqlcmd ignores SQLCMDPASSWORD under -X1 and then tries a console prompt,
+            # which fails with our redirected stdin/stdout. Fail now with a clear reason.
+            # An unidentified sqlcmd is refused too (fail closed).
+            flavor = sqlcmd_flavor(shutil.which(sqlcmd))
+            if flavor == "go":
+                raise SystemExit("this is the Go sqlcmd: with -X1 it ignores SQLCMDPASSWORD, so a SQL login "
+                                 "cannot connect. Use the ODBC sqlcmd from mssql-tools18 (--sqlcmd PATH), "
+                                 "or --windows-auth.")
+            if flavor == "unknown":
+                raise SystemExit("could not tell which sqlcmd this is ('--version' did not run or gave no "
+                                 "answer), so a SQL login is not started. Use the ODBC sqlcmd from "
+                                 "mssql-tools18 (--sqlcmd PATH), or --windows-auth.")
         self.base = base
 
     def query(self, sql, db="master"):
