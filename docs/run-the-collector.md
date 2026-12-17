@@ -13,7 +13,8 @@ step 2 cannot do those things: SQL Server itself refuses them.
 - A Linux or macOS machine (or Windows with WSL) that can reach the SQL Server.
 - Python 3.8 or newer: `python3 --version`.
 - Microsoft's ODBC `sqlcmd` from `mssql-tools18`: `sqlcmd -?` should print
-  "SQL Server Command Line Tool". (The newer Go `sqlcmd` is not tested yet.)
+  "SQL Server Command Line Tool". (The newer Go `sqlcmd` does not work with a SQL login: it ignores
+  `SQLCMDPASSWORD` under `-X1`. The tool detects it and stops with a message. It also stops for a SQL login when it cannot tell which `sqlcmd` it has.)
 - A sysadmin login for steps 2 and 6 only. The check itself does not use it.
 - This kit, unpacked. Run all commands from the kit folder.
 
