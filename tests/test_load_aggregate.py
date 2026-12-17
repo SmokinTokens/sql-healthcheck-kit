@@ -136,10 +136,105 @@ class AggregateTests(unittest.TestCase):
             with contextlib.redirect_stdout(buf):
                 rc = aggregate.main(["--calls", cp, "--xe", xp, "--csv", os.path.join(d, "o.csv"),
                                      "--summary", os.path.join(d, "s.md")])
-            self.assertEqual(rc, 0)
+            # No XE data at all: lax mode must not pass (exit 4), and never claims complete.
+            self.assertEqual(rc, 4)
             res = json.loads(buf.getvalue())
             self.assertFalse(res["strict"])
             self.assertFalse(res["complete"])
+            self.assertTrue(res["no_match"])
+
+
+class LaxModeTests(unittest.TestCase):
+    """Without --strict: 0 matched calls fails, a partial match warns with counts, a full match passes."""
+
+    def setUp(self):
+        self.s1, self.d1 = SERVER_CHECKS[0], DB_CHECKS[0]
+
+    def doc(self):
+        calls = []
+        for i, (chk, db) in enumerate(((self.s1, "master"), (self.d1, "DemoShop"))):
+            calls.append({"run": 1, "seq": i + 1, "check": chk["id"], "db": db, "start_epoch": E0 + 1 + i,
+                          "client_wall_ms": 40.0, "rc": 0, "text_sha256_utf16": mc.text_hash(chk["sql"]),
+                          "host_token": tok(1)})
+        return {"run": 1, "host_token": tok(1), "complete": True, "incomplete_reasons": [], "calls": calls,
+                "check_errors": []}
+
+    def run_lax(self, xe_lines, docs=None):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            cp, xp = os.path.join(d, "calls-1.json"), os.path.join(d, "xe.txt")
+            with open(cp, "w") as f:
+                json.dump(self.doc() if docs is None else docs, f)
+            with open(xp, "w") as f:
+                f.write("\n".join(xe_lines) + "\n")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = aggregate.main(["--calls", cp, "--xe", xp, "--csv", os.path.join(d, "o.csv"),
+                                     "--summary", os.path.join(d, "s.md")])
+            with open(os.path.join(d, "s.md")) as f:
+                md = f.read()
+        return rc, json.loads(out.getvalue()), err.getvalue(), md
+
+    def line(self, n):
+        chk, db = ((self.s1, "master"), (self.d1, "DemoShop"))[n]
+        return xe_line(f"2026-01-01T00:00:0{n + 1}", db, 1000, 10, chk["sql"])
+
+    def test_zero_matched_fails(self):
+        rc, res, err, md = self.run_lax([xe_line("2026-01-01T00:00:01", "tempdb", 9, 9, "SELECT 1")])
+        self.assertEqual(rc, 4)
+        self.assertEqual(res["matched"], 0)
+        self.assertTrue(res["no_match"])
+        self.assertFalse(res["complete"])
+        self.assertIn("ERROR: matched 0 of 2 calls", err)
+        self.assertIn("NO CALL MATCHED AN EXTENDED EVENTS ROW - NOT USABLE AS EVIDENCE", md)
+
+    def test_zero_matched_with_only_malformed_lines_fails(self):
+        # The November run-4 shape: every XE line has the old column count, so all are malformed.
+        old = SEP.join(self.line(0).split(SEP)[:-1])  # 12 columns, no host_token
+        rc, res, err, md = self.run_lax([old, old, old])
+        self.assertEqual(rc, 4)
+        self.assertEqual((res["matched"], res["malformed_xe"]), (0, 3))
+        self.assertIn("matched 0 of 2 calls", " ".join(res["warnings"]))
+        self.assertIn("3 malformed Extended Events lines", res["warnings"])
+        self.assertIn("ERROR: 3 malformed Extended Events lines", err)
+
+    def test_no_calls_recorded_fails(self):
+        doc = self.doc()
+        doc["calls"] = []
+        rc, res, err, _ = self.run_lax([self.line(0)], docs=doc)
+        self.assertEqual(rc, 4)
+        self.assertEqual(res["rows"], 0)
+        self.assertIn("no calls recorded", res["warnings"])
+
+    def test_partial_match_warns_with_counts(self):
+        rc, res, err, md = self.run_lax([self.line(0)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["matched"], 1)
+        self.assertFalse(res["no_match"])
+        self.assertFalse(res["complete"])
+        self.assertEqual(res["warnings"], ["matched 1 of 2 calls to Extended Events rows (1 unmatched)"])
+        self.assertIn("WARNING: matched 1 of 2 calls", err)
+        self.assertIn("WARNING - PARTIAL DATA (not checked with --strict)", md)
+        self.assertIn("- matched 1 of 2 calls to Extended Events rows (1 unmatched)", md)
+
+    def test_full_match_with_malformed_line_warns(self):
+        bad = SEP.join(["XE", "2026-01-01T00:00:09", "55", "master", "1", "2"])
+        rc, res, err, md = self.run_lax([self.line(0), self.line(1), bad])
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["warnings"], ["1 malformed Extended Events lines"])
+        self.assertIn("WARNING: 1 malformed", err)
+
+    def test_full_match_passes_quietly(self):
+        rc, res, err, md = self.run_lax([self.line(0), self.line(1)])
+        self.assertEqual(rc, 0)
+        self.assertEqual(res["matched"], 2)
+        self.assertEqual(res["warnings"], [])
+        self.assertFalse(res["no_match"])
+        self.assertFalse(res["complete"])  # lax never claims complete
+        self.assertEqual(err, "")
+        self.assertNotIn("WARNING", md)
+        self.assertNotIn("NOT USABLE", md)
 
 
 class ParseTests(unittest.TestCase):
