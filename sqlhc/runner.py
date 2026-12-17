@@ -93,6 +93,10 @@ def sqlcmd_flavor(path):
     # Positive evidence for ODBC: a non-zero exit AND its own option-error text. Any other
     # answer (empty output, a different error, a signal, exit 0) stays "unknown".
     said = out + "\n" + err
+    # Lossy output (any byte that was not valid UTF-8) is never evidence for ODBC: the
+    # rest of the answer cannot be trusted, so it stays "unknown" and is refused.
+    if "\ufffd" in said:
+        return "unknown"
     if r.returncode > 0 and re.search(r"^Sqlcmd:.*(Unknown Option|Syntax error)", said, re.M | re.I):
         return "odbc"
     return "unknown"
