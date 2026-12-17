@@ -146,7 +146,7 @@ if a and a[0] == "lab/load/measure_collector.py":
     with open(a[a.index("--out") + 1], "x") as f:
         json.dump({"run": int(a[a.index("--run") + 1]), "host_token": "hcload-%016x" % 1,
                    "complete": True, "calls": calls}, f)
-    sys.exit(0)
+    sys.exit(int(mode[2:]) if mode.startswith("rc") else 0)  # rc5/rc6: collector's own nonzero exits
 if a and a[0] == "lab/load/aggregate.py":
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write("aggregate" + (" tempdb" if "--tempdb" in a else "") + "\n")
@@ -802,6 +802,24 @@ class TempdbPassDriverTests(RunLoadDriverTests):
         self.assertFalse(os.path.exists(os.path.join(self.out, "tempdb.json")))
         with open(os.path.join(self.out, "SUMMARY.md")) as f:
             self.assertIn("tempdb pass exit 1", f.read())
+
+    def test_collector_exit_5_or_6_is_recorded_and_gives_driver_exit_4(self):
+        # README "Exit codes": measure_collector.py exit 5 (check errors) or 6 (skipped
+        # databases) is recorded as "collector run N exit 5|6" and the driver ends with 4.
+        for rc in (5, 6):
+            with self.subTest(rc=rc):
+                import shutil
+                shutil.rmtree(self.out, ignore_errors=True)
+                r = self.run_script(FAKE_COLLECTOR=f"rc{rc}", RUNS="1")
+                self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+                with open(os.path.join(self.out, "SUMMARY.md")) as f:
+                    self.assertIn(f"collector run 1 exit {rc}", f.read())
+                self.assertIn("RESULT: INCOMPLETE", self.meta())
+
+    def test_collector_exit_0_records_no_collector_failure(self):
+        r = self.run_script(FAKE_COLLECTOR="checks", RUNS="1")
+        with open(os.path.join(self.out, "SUMMARY.md")) as f:
+            self.assertNotIn("collector run 1 exit", f.read(), r.stdout + r.stderr)
 
 
 # Only the new tests run in TempdbPassDriverTests, not the inherited ones a second time.

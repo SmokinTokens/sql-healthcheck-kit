@@ -76,6 +76,82 @@ class ExitCodeTableTests(unittest.TestCase):
         sec = _section(self.readme, "Exit codes")
         self.assertRegex(sec, r"\| 4 \| Finished but INCOMPLETE\. Not evidence\.")
 
+    def table_meanings(self):
+        table = _section(self.readme, "Exit codes").split("\n\n")[1]
+        return {int(r[0]): r[1] for r in _table_rows(table)}
+
+    def test_each_meaning_is_bound_to_its_code(self):
+        m = self.table_meanings()
+        self.assertTrue(m[0].startswith("Complete:"), m[0])
+        self.assertTrue(m[2].startswith("Refused, or container setup failed"), m[2])
+        self.assertTrue(m[3].startswith("A setup SQL script failed."), m[3])
+        self.assertTrue(m[4].startswith("Finished but INCOMPLETE."), m[4])
+        self.assertEqual(m[130], "Interrupted (INT).")
+        self.assertEqual(m[143], "Interrupted (TERM).")
+        # Each meaning names only its own outcome.
+        for code, text in m.items():
+            if code != 0:
+                self.assertNotIn("Complete:", text, code)
+            if code != 4:
+                self.assertNotIn("INCOMPLETE", text, code)
+
+    def code_lines(self):
+        return [ln for ln in self.script.splitlines() if not ln.lstrip().startswith("#")]
+
+    def test_script_uses_each_code_for_its_documented_outcome(self):
+        lines = self.code_lines()
+        by_code = {}
+        for ln in lines:
+            if ln.strip() == "wait; exit 0":
+                continue  # the background workload subshell's own TERM trap, not a driver exit
+            for n in re.findall(r"\bexit (\d+)\b", ln):
+                by_code.setdefault(int(n), []).append(ln)
+        # 0: only after the done RESULT line, which needs a clean aggregate and no driver failure.
+        self.assertEqual(len(by_code[0]), 1, by_code[0])
+        self.assertIn('note "RESULT: done', by_code[0][0])
+        i = lines.index(by_code[0][0])
+        self.assertIn('[ "$arc" = 0 ] && [ "${#FAIL[@]}" = 0 ]', lines[i - 1])
+        # 2: refusals and setup failures only.
+        for ln in by_code[2]:
+            self.assertRegex(ln, r"refusing|RESULT: (docker|SQL Server not ready|image id|could not make)", ln)
+        # 3: only the failed setup-SQL path, which withholds output.
+        self.assertEqual(len(by_code[3]), 1, by_code[3])
+        self.assertIn("output withheld", by_code[3][0])
+        # 4: INCOMPLETE results only.
+        self.assertTrue(by_code[4])
+        for ln in by_code[4]:
+            self.assertTrue("INCOMPLETE" in ln or ln.strip() == "exit 4", ln)
+        # 130 / 143: the INT / TERM traps.
+        self.assertEqual(by_code[130], ["trap 'note \"RESULT: interrupted (INT)\"; exit 130' INT"])
+        self.assertEqual(by_code[143], ["trap 'note \"RESULT: interrupted (TERM)\"; exit 143' TERM"])
+
+    def test_cleanup_turns_only_exit_0_into_4(self):
+        # README: a failed exit-time cleanup turns 0 into 4 (WARNING in meta.txt only) and
+        # never changes an exit code that is already nonzero.
+        body = self.script.split("cleanup() {", 1)[1].split("\n}\n", 1)[0]
+        self.assertEqual(body.count("WARNING:"), 3)
+        # Every rc assignment in cleanup is the initial capture or the guarded 0 -> 4 turn.
+        assigns = re.findall(r"\brc=[^\s;}]+", body)
+        guarded = body.count('[ "$rc" = 0 ] && rc=4')
+        self.assertEqual(guarded, 3)
+        self.assertEqual(sorted(set(assigns)), ["rc=$?", "rc=4"], assigns)
+        self.assertEqual(assigns.count("rc=$?"), 1)
+        self.assertEqual(assigns.count("rc=4"), guarded)
+        self.assertIn('exit "$rc"', body)
+        sec = re.sub(r"\s+", " ", _section(self.readme, "Exit codes"))
+        self.assertIn("the driver turns exit 0 into exit 4 and writes a `WARNING:` line to `meta.txt` only", sec)
+        self.assertIn("never changes an exit code that is already nonzero", sec)
+
+    def test_no_calls_path_has_no_summary(self):
+        i = self.script.index('if [ "${#CALLS[@]}" = 0 ]; then')
+        j = self.script.index('exec "$PY" lab/load/aggregate.py --strict')
+        self.assertLess(i, j)
+        block = self.script[i:self.script.index("\nfi\n", i)]
+        self.assertIn("exit 4", block)
+        sec = re.sub(r"\s+", " ", _section(self.readme, "Exit codes"))
+        self.assertIn("there is no `SUMMARY.md` or `per-check.csv`", sec)
+        self.assertIn("Only exit 0 is evidence.", sec)
+
 
 class VariableTableTests(unittest.TestCase):
     def test_defaults_match_script(self):
