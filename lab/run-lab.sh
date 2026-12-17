@@ -106,11 +106,8 @@ as_sa "$HERE/seed-adr.sql"
 # (no RECONFIGURE may follow seed-numaph). It sets allow polybase export 1 and leaves hadoop
 # connectivity (absent or 0) as the control.
 as_sa "$HERE/seed-polyexport.sql"
-# seed-enclaveors runs RECONFIGURE too, so it also runs before seed-plancache, before seed-tempbackup
-# (its static tempdb change stays pending either way) and before seed-numaph (no RECONFIGURE may follow
-# seed-numaph). It sets openrowset auto_create_statistics 0 and leaves column encryption enclave type
-# (absent on Linux, or 0) as the control.
-as_sa "$HERE/seed-enclaveors.sql"
+# S75 (enclave type, openrowset auto_create_statistics) has no lab seed: SQL Server 2022 on Linux
+# refuses sp_configure for openrowset auto_create_statistics (Msg 15392), so S75 is proven offline only.
 # Configure static tempdb metadata 1 pending restart; leave backup algorithm at baseline 0 or 1.
 # No restart and no algorithm change. Run before seed-numaph and seed-plancache.
 as_sa "$HERE/seed-tempbackup.sql"
@@ -794,23 +791,6 @@ echo "ok: S74 options (sa, sys.configurations): $TEMPBACKREAD"
 # 0 or 1. Compare every column. Nonbaseline algorithm and algorithm pending branches stay offline only.
 python3 "$HERE/assert-tempbackup.py" "$OUT/results.json" "$TEMPBACKREAD"
 PASSED_ASSERTIONS+=("lab/assert-tempbackup.py")
-
-# Read, as sa and independent of S75, the two S75 options as
-# 'O|<name>|<value_in_use>|<value>|<is_dynamic>|<minimum>|<maximum>;' (ordered by name; column encryption
-# enclave type is Windows only, so it may be absent here), then the end marker 'E;'. seed-enclaveors.sql
-# configured openrowset auto_create_statistics 0. The option name holds '_', so this read's allowed
-# characters add '_' to the usual set.
-ENCLAVEORSREAD=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(35)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('column encryption enclave type', 'openrowset auto_create_statistics') ORDER BY name; SELECT 'E;';" |
-  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
-  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || ENCLAVEORSREAD=""
-case "$ENCLAVEORSREAD" in ''|*[!A-Za-z0-9_\(\)\ \|\;-]*) echo "FAIL: could not read column encryption enclave type and openrowset auto_create_statistics as sa"; exit 1;; esac
-echo "ok: S75 options (sa, sys.configurations): $ENCLAVEORSREAD"
-
-# Proof 49: the reader login ran S75 (column encryption enclave type, openrowset auto_create_statistics)
-# and listed exactly the rows sa's read predicts, every column compared: the planted openrowset
-# auto_create_statistics row; column encryption enclave type (absent or 0) is not listed.
-python3 "$HERE/assert-enclaveors.py" "$OUT/results.json" "$ENCLAVEORSREAD"
-PASSED_ASSERTIONS+=("lab/assert-enclaveors.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
