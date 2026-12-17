@@ -1430,7 +1430,10 @@ and how many statistics were skipped, and the run is never reported as clean.
 
 1. Install the ODBC [sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/sqlcmd-utility) from
    `mssql-tools18`. That is the version the tool is tested with. The newer Go `sqlcmd`
-   is not tested yet.
+   is not supported with a SQL login: its `-X1` mode ignores `SQLCMDPASSWORD`, so the tool
+   stops at start-up with a clear message. A `sqlcmd` that cannot be identified (its
+   `--version` check fails or times out) is refused for a SQL login in the same way. (Windows authentication with Go `sqlcmd` parses
+   cleanly in offline tests but has no live run yet.)
 2. Your DBA creates the reader login (sysadmin needed once). The password comes from the
    environment, not the command line:
 
