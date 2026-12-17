@@ -3372,6 +3372,180 @@ ORDER BY 1""",
                "sys.configurations only: it does not read external data sources, external tables, file "
                "formats, permissions or exported data.",
     },
+    {
+        "id": "S74", "title": "Tempdb memory-optimized metadata or backup compression algorithm advisory",
+        "area": "Configuration",
+        # Read only these two options; require exactly one valid row for each, including total row counts.
+        # Ranges come from each row, not a version-specific guessed maximum. Missing on older builds is
+        # not judged. Algorithm 1 is the default MS_XPRESS, not a nondefault/risky setting.
+        # https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/view-or-configure-the-backup-compression-algorithm-server-configuration-option
+        "sql": """SELECT 'tempdb metadata memory-optimized', CAST(t.iu AS varchar(20)), CAST(t.cfg AS varchar(20)),
+ CASE WHEN t.iu = 0 THEN 'off' ELSE 'on' END,
+ CASE WHEN t.cfg = 0 THEN 'off' ELSE 'on' END,
+ CASE WHEN t.cfg = t.iu THEN 'none'
+  WHEN t.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ 'memory-optimized tempdb metadata can reduce metadata latch contention; review memory consumption and feature limits with the owner; may be deliberate; configured on is not proof it is in use'
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') t
+WHERE (t.iu <> 0 OR t.cfg <> 0)
+ AND t.iu BETWEEN t.lo AND t.hi AND t.cfg BETWEEN t.lo AND t.hi AND t.dyn IN (0, 1)
+UNION ALL
+SELECT 'backup compression algorithm', CAST(b.iu AS varchar(20)), CAST(b.cfg AS varchar(20)),
+ CASE b.iu WHEN 0 THEN 'MS_XPRESS baseline (0: no explicit algorithm selection)'
+  WHEN 1 THEN 'MS_XPRESS (default algorithm)' WHEN 2 THEN 'Intel QAT (QAT_DEFLATE)'
+  WHEN 3 THEN 'ZSTD (SQL Server 2025+)'
+  ELSE CONCAT('unassessed algorithm ', CAST(b.iu AS varchar(20))) END,
+ CASE b.cfg WHEN 0 THEN 'MS_XPRESS baseline (0: no explicit algorithm selection)'
+  WHEN 1 THEN 'MS_XPRESS (default algorithm)' WHEN 2 THEN 'Intel QAT (QAT_DEFLATE)'
+  WHEN 3 THEN 'ZSTD (SQL Server 2025+)'
+  ELSE CONCAT('unassessed algorithm ', CAST(b.cfg AS varchar(20))) END,
+ CASE WHEN b.cfg = b.iu THEN 'none'
+  WHEN b.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ 'algorithm selection advisory only: 1 is default MS_XPRESS, 0 is no explicit algorithm selection; this does not prove whether backups use compression or which algorithm a backup used; may be deliberate; monitor workload and test restore compatibility before changing'
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'backup compression algorithm') b
+WHERE (b.iu <> 0 OR b.cfg <> 0)
+ AND b.iu BETWEEN b.lo AND b.hi AND b.cfg BETWEEN b.lo AND b.hi AND b.dyn IN (0, 1)
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: tempdb metadata memory-optimized or backup compression algorithm has no single valid sys.configurations row (NULL, outside its own minimum/maximum, or is_dynamic not 0 or 1)'
+WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+ORDER BY 1""",
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read exactly one valid tempdb metadata memory-optimized "
+                              "and backup compression algorithm row in sys.configurations"},
+        "cols": ["option", "value_in_use", "configured", "in_use_detail", "configured_detail", "pending", "note"],
+        "severity": "low",
+        "fix": "Ask the owner why each option was selected; do not disable solely because it is listed. "
+               "Memory-optimized tempdb metadata may improve metadata latch contention; monitor workload and "
+               "memory consumption, and review version-specific feature limits before changing it. A static "
+               "change needs an owner-planned service restart, not an immediate restart. For backup compression "
+               "algorithm, 1 is default MS_XPRESS and 0 means no explicit algorithm selection (MS_XPRESS baseline); "
+               "this does not prove whether backups use compression or which algorithm existing backups used. "
+               "2 identifies Intel QAT (QAT_DEFLATE); verify supported platform, libraries and offload capability "
+               "before choosing it. 3 identifies ZSTD (SQL Server 2025+); other in-range numbers are unassessed, "
+               "not assumed to be QAT. Check the backup jobs and restore targets with their owners, monitor "
+               "workload CPU and backup duration, and test restore compatibility on the intended restore servers "
+               "before an owner-approved change. Record configured and in-use values first so they can be set "
+               "back, change one option at a time in an agreed window, and follow the version-specific "
+               "configuration instructions. The pending column follows is_dynamic: dynamic changes wait for "
+               "RECONFIGURE, static changes for a service restart. This check reads only the two configuration "
+               "rows, not feature usage, memory pressure, hardware capability or backup history.",
+    },
+    {
+        # Server options 'column encryption enclave type' (SQL Server 2019 and later, Windows only; Learn
+        # table: minimum 0, maximum 2, default 0, needs a Database Engine restart; 0 = no secure enclave,
+        # 1 = virtualization-based security (VBS); Learn says SQL Server does not support Intel SGX
+        # enclaves, so any other value is unassessed, never assumed to be SGX) and 'openrowset
+        # auto_create_statistics' (seen on SQL Server 2022 and later builds; no Microsoft Learn page
+        # documents it; 1 is the value new installs report, and the PolyBase performance page says SQL
+        # Server 2022 and later create missing column statistics for OPENROWSET queries automatically and
+        # synchronously). One row per option away from its default (enclave type not 0, openrowset
+        # auto_create_statistics not 1) in use or configured, with both values, the default, decoded
+        # details, whether a change waits for RECONFIGURE or a service restart (is_dynamic) and a
+        # conditional note. The valid range is read from the minimum and maximum columns of each option's
+        # own sys.configurations row, never hard-coded. Fail closed: no single 'openrowset
+        # auto_create_statistics' row, more than one 'column encryption enclave type' row, a value outside
+        # its own row's range (or a NULL minimum or maximum), or an is_dynamic other than 0 or 1 gives an
+        # 'unknown' row, stored as a check error (not judged). 'column encryption enclave type' is
+        # optional: Learn says it is Windows only, so a build without the row lists nothing for it. Reads
+        # sys.configurations only (the reader already does; no new grant). It does not read
+        # sys.dm_column_encryption_enclave, column encryption keys, attestation settings, OPENROWSET
+        # queries or statistics.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/configure-column-encryption-enclave-type
+        # https://learn.microsoft.com/sql/relational-databases/security/encryption/always-encrypted-enclaves
+        # https://learn.microsoft.com/sql/relational-databases/polybase/polybase-performance
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/server-configuration-options-sql-server
+        "id": "S75", "title": "Always Encrypted enclave type set, or OPENROWSET automatic statistics turned off",
+        "area": "Configuration",
+        "sql": """SELECT 'column encryption enclave type', CAST(e.iu AS varchar(20)), CAST(e.cfg AS varchar(20)), '0',
+ CASE e.iu WHEN 0 THEN 'no secure enclave' WHEN 1 THEN 'VBS (virtualization-based security)'
+  ELSE CONCAT('unassessed enclave type ', CAST(e.iu AS varchar(20))) END,
+ CASE e.cfg WHEN 0 THEN 'no secure enclave' WHEN 1 THEN 'VBS (virtualization-based security)'
+  ELSE CONCAT('unassessed enclave type ', CAST(e.cfg AS varchar(20))) END,
+ CASE WHEN e.cfg = e.iu THEN 'none'
+  WHEN e.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN e.iu = 0
+   THEN 'no secure enclave in use; a configured enclave type is not in use yet'
+  ELSE 'informational: an enclave type for Always Encrypted with secure enclaves is in use; this does not prove the enclave started (Microsoft says sys.dm_column_encryption_enclave then has exactly one row) or that any column uses it; client drivers must also turn on enclave computations, and Microsoft lists HGS attestation or no attestation for SQL Server VBS enclaves; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'column encryption enclave type') e
+WHERE (e.iu <> 0 OR e.cfg <> 0)
+ AND e.iu BETWEEN e.lo AND e.hi AND e.cfg BETWEEN e.lo AND e.hi AND e.dyn IN (0, 1)
+UNION ALL
+SELECT 'openrowset auto_create_statistics', CAST(o.iu AS varchar(20)), CAST(o.cfg AS varchar(20)), '1',
+ CASE o.iu WHEN 0 THEN 'off' WHEN 1 THEN 'on' ELSE CONCAT('unassessed value ', CAST(o.iu AS varchar(20))) END,
+ CASE o.cfg WHEN 0 THEN 'off' WHEN 1 THEN 'on' ELSE CONCAT('unassessed value ', CAST(o.cfg AS varchar(20))) END,
+ CASE WHEN o.cfg = o.iu THEN 'none'
+  WHEN o.dyn = 1 THEN 'configured value waits for RECONFIGURE'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN o.iu = 0
+   THEN 'off in use: OPENROWSET queries over external files may then run without automatically created column statistics, which can give the optimizer poorer estimates; Microsoft Learn has no page for this option, so its exact scope is not documented; automatic creation is synchronous, so it may be off on purpose; may be deliberate'
+  WHEN o.iu = 1 THEN 'on (1) in use; a configured value is not in use yet'
+  ELSE 'unassessed value in use; Microsoft Learn has no page for this option; may be deliberate' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, CAST(is_dynamic AS int) AS dyn,
+  CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'openrowset auto_create_statistics') o
+WHERE (o.iu <> 1 OR o.cfg <> 1)
+ AND o.iu BETWEEN o.lo AND o.hi AND o.cfg BETWEEN o.lo AND o.hi AND o.dyn IN (0, 1)
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: openrowset auto_create_statistics has no single sys.configurations row, or column encryption enclave type has more than one, or a value is outside the minimum and maximum on its own row, or no is_dynamic 0 or 1'
+WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'openrowset auto_create_statistics') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'openrowset auto_create_statistics'
+  AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
+  AND CAST(c2.is_dynamic AS int) IN (0, 1)) <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'column encryption enclave type') > 1
+ OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'column encryption enclave type')
+  <> (SELECT COUNT(*) FROM sys.configurations c5 WHERE c5.name = 'column encryption enclave type'
+  AND CAST(c5.value_in_use AS bigint) BETWEEN CAST(c5.minimum AS bigint) AND CAST(c5.maximum AS bigint)
+  AND CAST(c5.value AS bigint) BETWEEN CAST(c5.minimum AS bigint) AND CAST(c5.maximum AS bigint)
+  AND CAST(c5.is_dynamic AS int) IN (0, 1))
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "in_use_detail", "configured_detail",
+                 "pending", "note"],
+        # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one valid openrowset auto_create_statistics value "
+                              "(and at most one column encryption enclave type value) in sys.configurations"},
+        "severity": "low",
+        "fix": "Both settings may be deliberate, so ask the server owner why each listed option was set before "
+               "changing anything, and do not change one only because it is listed. column encryption enclave "
+               "type: it is informational. A nonzero value asks SQL Server to start a secure enclave for "
+               "Always Encrypted with secure enclaves at startup (1 is VBS; SQL Server does not support Intel "
+               "SGX enclaves, so other values are unassessed). Ask the owner which databases and applications "
+               "use enclave computations, and check sys.dm_column_encryption_enclave (exactly one row means the "
+               "enclave started) and the SQL Server error log. Do not set it to 0 while any application relies "
+               "on enclave computations: those queries then fail. openrowset auto_create_statistics: Microsoft "
+               "Learn has no page for this option, so treat its scope as undocumented. With 0, OPENROWSET "
+               "queries over external files may run without automatically created column statistics; the "
+               "owner may have turned it off to avoid the synchronous statistics creation delay. Ask which jobs "
+               "query external files, compare their plans and run times, and test any change outside "
+               "production first. To change an option, record the current value and value in use first so it "
+               "can be set back, then in an agreed window run sp_configure '<option>', <value>; RECONFIGURE; "
+               "and change one option at a time. The pending column says whether a configured value waits for "
+               "RECONFIGURE or a service restart; Microsoft says an enclave type change takes effect only after "
+               "a restart, so plan that with the owner. This check reads sys.configurations only: it does not "
+               "read the enclave DMV, column encryption keys, attestation settings, OPENROWSET queries or "
+               "statistics.",
+    },
 ]
 
 DB_CHECKS = [

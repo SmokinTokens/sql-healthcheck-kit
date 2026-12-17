@@ -58,12 +58,12 @@ class FreshnessTests(unittest.TestCase):
         lab_proofs.verify_sample(data, ROOT)
 
     def test_sample_proofs_come_from_the_first_lead_lab_run(self):
-        # Lead lab run 2026-12-06: only checks whose sample result equals the raw
+        # Lead lab run 2026-12-07 (proof 48): only checks whose sample result equals the raw
         # lab result carry a proof; redacted or trimmed display results stay unproven.
         data = json.loads((ROOT / 'docs/sample-results.json').read_text())
         unproven = lab_proofs.verify_sample(data, ROOT)
-        self.assertEqual(len(data['lab_proofs']), 35)
-        for cid in ('S65', 'S66', 'S67', 'S68', 'S69', 'S70', 'S71', 'S72', 'S73', 'S64'):
+        self.assertEqual(len(data['lab_proofs']), 36)
+        for cid in ('S65', 'S66', 'S67', 'S68', 'S69', 'S70', 'S71', 'S72', 'S73', 'S74', 'S64'):
             self.assertNotIn(cid, unproven)
         for cid in ('D07', 'S22', 'S53'):
             self.assertIn(cid, unproven)
