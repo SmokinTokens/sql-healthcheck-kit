@@ -104,6 +104,36 @@ class GoDetectTests(unittest.TestCase):
         with mock.patch("sqlhc.runner.subprocess.run", return_value=done):
             self.assertEqual(sqlcmd_flavor("sqlcmd"), "go")
 
+    def _mixed_sqlcmd(self, name, odbc_on, bad_on):
+        # ODBC option-error text on one stream, bytes that are not valid UTF-8 on the other
+        # (or the same) stream, exit 1.
+        path = os.path.join(self.tmp.name, name)
+        to = {"out": "", "err": " >&2"}
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\nprintf '%s\\n' \"" + ODBC_VERSION.strip() + "\"" + to[odbc_on] + "\n"
+                    "printf '\\351\\377\\n'" + to[bad_on] + "\nexit 1\n")
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        return path
+
+    def test_odbc_text_with_lossy_bytes_is_unknown(self):
+        for odbc_on in ("out", "err"):
+            for bad_on in ("out", "err"):
+                p = self._mixed_sqlcmd("mixed-%s-%s" % (odbc_on, bad_on), odbc_on, bad_on)
+                self.assertEqual(sqlcmd_flavor(p), "unknown", (odbc_on, bad_on))
+
+    def test_odbc_text_with_lossy_bytes_from_run_is_unknown(self):
+        done = subprocess.CompletedProcess(["sqlcmd"], 1, stdout=ODBC_VERSION.encode(),
+                                           stderr=b"\xe9\xff\n")
+        with mock.patch("sqlhc.runner.subprocess.run", return_value=done):
+            self.assertEqual(sqlcmd_flavor("sqlcmd"), "unknown")
+
+    def test_sql_login_refused_for_odbc_text_with_lossy_bytes(self):
+        p = self._mixed_sqlcmd("mixed", "out", "err")
+        with self.assertRaises(SystemExit) as cm:
+            Sqlcmd("srv", user="u", sqlcmd=p)
+        self.assertIn("could not tell which sqlcmd", str(cm.exception))
+        self.assertNotIn("canary-pw-7731", str(cm.exception))
+
     def test_sql_login_refused_for_undecodable_output(self):
         p = self._raw_sqlcmd("raw")
         with self.assertRaises(SystemExit) as cm:
