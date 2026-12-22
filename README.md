@@ -125,7 +125,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 The report also warns when uptime is under 7 days (DMV stats reset at restart) and when
 AUTO_CLOSE is on (it empties DMV stats for that database).
 
-S21 reads `sys.dm_io_virtual_file_stats` joined to `sys.master_files` (`VIEW SERVER STATE`)
+S21 reads `sys.dm_io_virtual_file_stats` joined to `sys.master_files` (`VIEW SERVER STATE` + `VIEW ANY DEFINITION`)
 and shows logical file names only, never physical paths. Its numbers are averages since each
 file came online, so they hide short spikes; Microsoft puts the point where users start to
 notice at about 10-15 ms per transfer
@@ -1569,10 +1569,22 @@ a command line; the container keeps `MSSQL_SA_PASSWORD` in its config (`docker i
 until you remove it. Starting the container sets `ACCEPT_EULA=Y`: by running the script you
 accept the Microsoft SQL Server Developer Edition licence.
 
+The script never downloads the SQL Server image (it runs docker with `--pull=never`), so the
+image must already be on the host. Download it once, before the first run:
+
+```sh
+docker pull mcr.microsoft.com/mssql/server:2022-latest
+```
+
+Then run the lab:
+
 ```sh
 bash lab/run-lab.sh sqlhc-lab lab-out     # needs docker
 docker rm -f sqlhc-lab                     # clean up
 ```
+
+If the image is missing, the script stops at the docker step and leaves the folder
+`lab-out-proof` behind. Pull the image, then remove that folder or use a new output name.
 
 If docker needs sudo, keep the password variables across it:
 `DOCKER="sudo --preserve-env=MSSQL_SA_PASSWORD,SQLCMDPASSWORD,HC_PW docker" bash lab/run-lab.sh`.
