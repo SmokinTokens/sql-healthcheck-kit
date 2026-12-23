@@ -119,7 +119,7 @@ kill_jobs() {  # every child still in this shell's job table: TERM, up to 10 s, 
   done
   j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
   for g in $grps; do kill -KILL -- "-$g" 2>/dev/null; done
-  wait 2>/dev/null
+  [ -n "$j" ] && wait $j 2>/dev/null   # by pid, never a bare wait (see wl_term)
 }
 
 stop_group() {  # $1 = process group id: TERM, up to 10 s, then KILL anything left in it
@@ -246,6 +246,8 @@ WLOG="$OUT/workload.log"
 # client's timeout: on TERM, timeout KILLs a client that ignores TERM after 5 s, so it
 # must not itself be KILLed first (that would orphan the client). The in-container
 # session is checked separately below.
+# The final wait names its pids: with no arguments, bash 5.3.9 can loop forever in a trap
+# on a child it already reaped ("wait: pid N is not a child of this shell").
 ( trap - EXIT INT
   c=""
   wl_term() {
@@ -253,7 +255,8 @@ WLOG="$OUT/workload.log"
     j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
     for k in $(seq 1 80); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
     j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
-    wait; exit 0
+    [ -n "$j" ] && wait $j 2>/dev/null
+    exit 0
   }
   trap wl_term TERM
   while true; do
