@@ -345,10 +345,11 @@ class RunLoadDriverTests(unittest.TestCase):
         import re
         with open(SCRIPT) as f:
             lines = [re.sub(r"(^|\s)#.*", "", ln) for ln in f.read().splitlines()]
-        waits = [ln.strip() for ln in lines if re.search(r"(^|[\s;&|({])wait(?![\w-])", ln)]
-        self.assertGreaterEqual(len(waits), 6, waits)
-        for ln in waits:
-            self.assertRegex(ln, r"(^|[\s;&|({])wait \"?\$\w+", ln)
+        # What follows each "wait" command, so 'wait "$p"; wait' is caught too.
+        args = [(a, ln) for ln in lines for a in re.findall(r"(?:^|[\s;&|({])wait(?![\w-])([^;&|)}]*)", ln)]
+        self.assertGreaterEqual(len(args), 6, args)
+        for a, ln in args:
+            self.assertRegex(a, r"^ \"?\$\w+", ln)
 
     def test_workload_sessions_left_open_make_result_incomplete(self):
         r = self.run_script(FAKE_SESSIONS_LEFT="2", WL_WAIT="2")

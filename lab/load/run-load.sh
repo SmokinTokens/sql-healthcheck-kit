@@ -255,8 +255,7 @@ WLOG="$OUT/workload.log"
     j="$(jobs -pr)"; [ -n "$j" ] && kill -TERM $j 2>/dev/null
     for k in $(seq 1 80); do [ -z "$(jobs -pr)" ] && break; sleep 0.1; done
     j="$(jobs -pr)"; [ -n "$j" ] && kill -KILL $j 2>/dev/null
-    [ -n "$j" ] && wait $j 2>/dev/null
-    exit 0
+    [ -n "$j" ] && wait $j 2>/dev/null; exit 0
   }
   trap wl_term TERM
   while true; do

@@ -102,7 +102,7 @@ class ExitCodeTableTests(unittest.TestCase):
         lines = self.code_lines()
         by_code = {}
         for ln in lines:
-            if ln.strip() == "wait; exit 0":
+            if ln.strip() == '[ -n "$j" ] && wait $j 2>/dev/null; exit 0':
                 continue  # the background workload subshell's own TERM trap, not a driver exit
             for n in re.findall(r"\bexit (\d+)\b", ln):
                 by_code.setdefault(int(n), []).append(ln)
