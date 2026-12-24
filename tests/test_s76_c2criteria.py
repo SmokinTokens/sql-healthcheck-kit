@@ -107,7 +107,7 @@ def test_catalog_compare_advice_and_documentation():
         assert phrase in fix, phrase
     readme = re.sub(r'\s+', ' ', (Path(__file__).resolve().parents[1] / 'README.md').read_text())
     for phrase in ('| S76 |', 'Lab proof 49', 'lab/seed-c2criteria.sql', 'lab/assert-c2criteria.py',
-                   'enabled and pending branches have offline tests only', 'S76 has not run in a live lab',
+                   'enabled and pending branches have offline tests only', 'S76 ran with both options off',
                    f'{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks'):
         assert phrase in readme, phrase
 
@@ -165,13 +165,13 @@ def test_actual_severity_across_reports_and_comparison():
     assert check()['severity'] == 'medium'  # reporting must not mutate the catalog
 
 
-def test_sample_omits_unrun_s76_without_fabricating_baseline():
+def test_sample_carries_the_real_s76_lab_baseline():
     import json
     from pathlib import Path
     data = json.loads((Path(__file__).resolve().parents[1] / 'docs/sample-results.json').read_text())
-    # Preserve the older sample bytes; absence must not be interpreted as a clean result.
-    assert 'S76' not in data['results']['server']
-    assert 'S76' not in data['lab_proofs']
+    # Lead lab run 2026-12-23 (proof 49): both options off, so no row, and the result carries a proof.
+    assert data['results']['server']['S76'] == {'rows': []}
+    assert data['lab_proofs']['S76']['check_id'] == 'S76'
 
 
 def test_missing_s76_is_reported_as_incomplete_without_mutating_input():
