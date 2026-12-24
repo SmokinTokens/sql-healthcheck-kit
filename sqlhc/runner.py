@@ -350,7 +350,8 @@ def row_severity(chk, row):
 def findings_of(data):
     res, out = data["results"], []
     for chk in SERVER_CHECKS:
-        r = res["server"][chk["id"]]
+        # Older results may predate a new check; errors_of reports that coverage gap.
+        r = res["server"].get(chk["id"], {})
         if chk.get("severity", "info") != "info" and r.get("rows"):
             groups = {}
             for row in r['rows']:
@@ -388,6 +389,8 @@ def partial_reads(data):
 def errors_of(data):
     res = data["results"]
     errs = [(cid, r["error"]) for cid, r in res["server"].items() if "error" in r]
+    errs += [(chk["id"], "not run: check not present in this result")
+             for chk in SERVER_CHECKS if chk["id"] not in res["server"]]
     errs += [(f"{db}/{cid}", r["error"]) for db in data["dbs"] for cid, r in res["db"][db].items() if "error" in r]
     return errs
 

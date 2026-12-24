@@ -165,12 +165,31 @@ def test_actual_severity_across_reports_and_comparison():
     assert check()['severity'] == 'medium'  # reporting must not mutate the catalog
 
 
-def test_sample_marks_s76_not_run_without_fabricating_baseline():
+def test_sample_omits_unrun_s76_without_fabricating_baseline():
     import json
     from pathlib import Path
     data = json.loads((Path(__file__).resolve().parents[1] / 'docs/sample-results.json').read_text())
-    assert 'not run' in data['results']['server']['S76']['error']
+    # Preserve the older sample bytes; absence must not be interpreted as a clean result.
+    assert 'S76' not in data['results']['server']
     assert 'S76' not in data['lab_proofs']
+
+
+def test_missing_s76_is_reported_as_incomplete_without_mutating_input():
+    import copy
+    from test_sqlhc import ReportTests
+    from sqlhc.runner import render_markdown
+    from sqlhc.html_report import render_html
+
+    data = ReportTests()._clean()
+    del data['results']['server']['S76']
+    before = copy.deepcopy(data)
+    for render in (render_markdown, render_html):
+        text, counts, errors = render(data)
+        assert errors == [('S76', 'not run: check not present in this result')]
+        assert counts == {'high': 0, 'medium': 0, 'low': 0}
+        assert 'INCOMPLETE' in text and 'S76' in text
+        assert 'No findings. Nothing' not in text
+        assert data == before
 
 
 def test_ranges_come_from_each_row_and_options_do_not_match_lookalikes():
@@ -178,4 +197,3 @@ def test_ranges_come_from_each_row_and_options_do_not_match_lookalikes():
     row, = run(c2=(2, 2), metadata={C2: (0, 0, 2)})
     assert row[:5] == [C2, '2', '2', '0', 'medium']
     assert run(extra=[('c2 audit mode extra', 1, 1, 0, 0, 1)]) == []
-
