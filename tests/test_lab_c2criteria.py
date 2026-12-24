@@ -160,4 +160,3 @@ def test_seed_guard_executes_offline_and_refuses_duplicates_nulls_or_any_enablem
     for other in (ROOT / 'lab').glob('seed-*.sql'):
         if other.name != 'seed-c2criteria.sql':
             assert not mine.intersection(re.findall(r'THROW (\d+)', other.read_text())), other.name
-
