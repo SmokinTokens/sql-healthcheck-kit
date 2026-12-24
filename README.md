@@ -1322,9 +1322,8 @@ before `seed-plancache.sql`. The driver independently reads both controls as sa;
 and compares every reader output column (including concern, pending and note), rejecting malformed
 JSON, duplicate keys, nonfinite numbers and noncanonical numeric input. Neither option is ever enabled
 by the seed; enabled and pending branches have offline tests only, as does the not-judged branch.
-S76 has not run in a live lab; no Docker capability evidence exists for enabling these options.
-Existing sample proof bindings are intentionally retained but stale until the next successful Lead
-lab run rebinds matching results; the freshness gate and sample generator must continue to refuse them.
+The sample report shows the lab result: S76 ran with both options off and lists nothing. No lab run has
+enabled either option.
 
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
