@@ -61,8 +61,18 @@ sqlcmd -S myserver -E -Q "SELECT pe.permission_name FROM sys.server_permissions 
 ```
 
 You should see exactly these four: `CONNECT ANY DATABASE`, `CONNECT SQL`,
-`VIEW ANY DEFINITION`, `VIEW SERVER STATE`. The script also lets the login read one
-table in `msdb`: `dbo.backupset` (backup history).
+`VIEW ANY DEFINITION`, `VIEW SERVER STATE`. The script also gives the login read access
+to 11 tables in `msdb`:
+
+- All of `dbo.backupset` (backup history).
+- Only named columns of 10 SQL Server Agent tables:
+  - Jobs and schedules: `sysjobs`, `sysjobhistory`, `sysjobschedules`, `sysschedules`.
+  - Alerts and operators: `sysalerts`, `sysnotifications`, `sysoperators`.
+  - Proxies: `sysproxies`, `sysproxysubsystem`, `sysproxylogin`.
+
+These columns hold job names and run results, alert settings, and which login or role may
+use a proxy (as a SID). The login cannot read job step output, job owners, operator names
+or e-mail addresses, or credential secrets. `sql/grant-reader.sql` lists every column.
 
 ## Step 3. Run the check as the reader login
 

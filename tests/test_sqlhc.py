@@ -1124,6 +1124,17 @@ class GrantReaderScriptTests(unittest.TestCase):
         self.assertEqual(self.code.count("GRANT "), 14)
         self.assertEqual(self.code.count("GRANT SELECT ("), 10)
 
+    def test_guide_names_every_granted_msdb_table(self):
+        # The DBA guide must not claim less access than the script grants.
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "run-the-collector.md")
+        with open(path, encoding="utf-8") as f:
+            step2 = f.read().split("## Step 2.", 1)[1].split("## Step 3.", 1)[0]
+        granted = re.findall(r"GRANT SELECT (?:\([^)]*\) )?ON dbo\.(\w+) TO hc_reader", self.code)
+        self.assertEqual(len(granted), len(set(granted)))
+        self.assertIn(f"to {len(granted)} tables in `msdb`", " ".join(step2.split()))
+        for table in granted:
+            self.assertRegex(step2, rf"`(?:dbo\.)?{table}`")
+
     def test_no_sp_executesql_for_bin2_servers(self):
         # SQL Server 2022 (Linux, CU28) with server collation Latin1_General_100_BIN2
         # fails every sp_executesql call with Msg 17750; EXEC (N'...') works there.
