@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, DB_PRIV_PROBE, PRIV_PROBE, SERVER_CHECKS  # noqa: E402
 from sqlhc.redact import redact  # noqa: E402
 from sqlhc.summary import AREA_RANK, IMPACT, top_findings  # noqa: E402
@@ -13,9 +14,7 @@ from sqlhc.html_report import render_html  # noqa: E402
 from sqlhc.runner import RESTRICTED_SQL  # noqa: E402
 from sqlhc.runner import GuardError, collect, esc, findings_of, guard, md_table, partial_reads, render_markdown, rows_of  # noqa: E402
 
-with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
-          encoding="utf-8") as _f:
-    README = _f.read()
+README = " ".join(kit_docs().split())
 
 ALL = SERVER_CHECKS + DB_CHECKS + [PRIV_PROBE, DB_PRIV_PROBE]
 
@@ -1028,7 +1027,7 @@ class BackupQualityTests(unittest.TestCase):
         self.assertIn("no native encryption", IMPACT["S27"])
         self.assertIn("verify how they are protected before changing anything", IMPACT["S27"])
         self.assertNotIn("is not encrypted", IMPACT["S27"])
-        self.assertIn("current TDE setting says\nnothing about an older backup", README)
+        self.assertIn("current TDE setting says nothing about an older backup", README)
 
     def test_lab_shaped_output_parses_and_renders(self):
         out = ("DemoShop\x1f2026-11-25 01:50:00\x1fno CHECKSUM; \n"

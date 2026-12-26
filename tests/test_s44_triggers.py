@@ -16,6 +16,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard, render_markdown  # noqa: E402
@@ -239,8 +240,7 @@ class S44TextTests(unittest.TestCase):
         self.assertIn("S45 Enabled server-level DDL triggers (context)</h3><p>Not available:", page)
 
     def test_readme(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = self.norm(f.read())
+        readme = self.norm(kit_docs())
         self.assertIn("| S44 |", readme)
         self.assertIn("| S01, S12, S14, S45, D06 |", readme)
         for phrase in ("S44 and S45 read", "error 17892", "Neither reads the trigger body",

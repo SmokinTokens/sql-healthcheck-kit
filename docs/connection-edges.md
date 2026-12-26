@@ -79,6 +79,15 @@ could not connect or run the privilege probe: Sqlcmd: Error: Microsoft ODBC Driv
 That line alone does not say whether the port, the instance name or a firewall is
 wrong. Use the sqlcmd test above.
 
+## 4. Which sqlcmd to use
+
+Use the ODBC `sqlcmd` from `mssql-tools18`. That is the version the tool is tested with.
+
+The newer Go `sqlcmd` is not supported with a SQL login: its `-X1` mode ignores `SQLCMDPASSWORD`, so
+the tool stops at start-up with a clear message. A `sqlcmd` that cannot be identified (its
+`--version` check fails or times out) is refused for a SQL login in the same way. Windows
+authentication with Go `sqlcmd` parses cleanly in offline tests but has no live run yet.
+
 ## How this was tested
 
 Throwaway SQL Server 2022 container (16.0.4325.4 CU28) with `tcpport = 14333`,

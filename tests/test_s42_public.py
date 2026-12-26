@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, PRIV_PROBE, SERVER_CHECKS, TOO_POWERFUL  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard  # noqa: E402
@@ -199,8 +200,7 @@ class S42TextTests(unittest.TestCase):
         self.assertEqual(run_check(FakeConn([g]), S42, "master"), {"rows": [g]})
 
     def test_readme(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = self.norm(f.read())
+        readme = self.norm(kit_docs())
         self.assertIn("| S42 |", readme)
         for phrase in ("S42 reads", "endpoint_id` 2 to 5", "`DENY` rows restrict access and are not listed",
                        "Lab proof 19", "the reader's privilege guard still passes",

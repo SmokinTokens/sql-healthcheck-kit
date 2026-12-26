@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -256,8 +257,7 @@ class S66CheckTests(unittest.TestCase):
         self.assertIn("configure-windows/configure-the-cursor-threshold-server-configuration-option", block)
 
     def test_readme_row_and_prose(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S66 |", readme)
         self.assertIn("Lab proof 40 (`lab/seed-minmem.sql`, `lab/assert-minmem.py`)", readme)
         self.assertIn("server-memory-server-configuration-options", readme)
