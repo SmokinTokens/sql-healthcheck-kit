@@ -245,19 +245,24 @@ class S54CheckTests(unittest.TestCase):
         self.assertEqual(s54["rows"], [])
 
     def test_compare(self):
-        def res(s54):
+        def res(s54, day="05", uptime="1000"):
+            # S01 holds the uptime: compare needs it to rule out a restart between the runs.
             server = {c["id"]: {"rows": []} for c in SERVER_CHECKS}
+            server["S01"] = {"rows": [["16", "RTM", "Dev", "4", "16384", uptime]]}
             server["S54"] = s54
-            return {"tool": "sqlhc", "version": "x", "server": "lab", "started": "2026-12-05 09:00:00",
+            return {"tool": "sqlhc", "version": "x", "server": "lab", "started": f"2026-12-{day} 09:00:00",
                     "secs": 1, "dbs": [], "skipped_dbs": [],
                     "results": {"server": server, "db": {}}, "full_query_text": False}
 
         def st(before, after):
             return sorted(x["status"] for x in compare(before, after)["items"] if x["check"] == "S54")
         a, b = run(big()), run(big(adhoc_mb=800))
-        self.assertEqual(st(res({"rows": a}), res({"rows": b})), ["changed"])
-        self.assertEqual(st(res({"rows": a}), res({"rows": []})), ["fixed"])
-        self.assertEqual(st(res({"rows": []}), res({"rows": a})), ["new"])
+        later = {"day": "06", "uptime": "1024"}
+        self.assertEqual(st(res({"rows": a}), res({"rows": b}, **later)), ["changed"])
+        self.assertEqual(st(res({"rows": a}), res({"rows": []}, **later)), ["fixed"])
+        self.assertEqual(st(res({"rows": []}), res({"rows": a}, **later)), ["new"])
+        # A restart empties the plan cache: no longer listed is then no proof of a fix.
+        self.assertEqual(st(res({"rows": a}), res({"rows": []}, day="06", uptime="5")), ["unknown"])
         err = {"error": S54["unjudged"]["error"]}
         self.assertNotIn("fixed", st(res({"rows": a}), res(err)))
 

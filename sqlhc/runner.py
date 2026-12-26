@@ -6,6 +6,7 @@ authentication use --windows-auth.
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 
+from . import __version__
 from .checks import DB_CHECKS, DB_PRIV_PROBE, PRIV_PROBE, PROBE_SYSTEM_DBS, SERVER_CHECKS, TOO_POWERFUL
 from .redact import redact
 from .summary import IMPACT, top_findings
@@ -274,6 +276,18 @@ def db_probe(conn, db):
     return [k for k, v in zip(DB_PRIV_PROBE["cols"], rows[0]) if v == "1"]
 
 
+def kit_stamp():
+    """Which kit made a result: its version and a hash of what each check reads.
+
+    The hash covers the id, the SQL, the columns and the 'not judged' rule of every check.
+    Titles, severities and fix texts are left out: they cannot make a row appear or vanish.
+    """
+    what = sorted([scope, c["id"], c["sql"], c["cols"], c.get("unjudged")]
+                  for scope, checks in (("server", SERVER_CHECKS), ("db", DB_CHECKS)) for c in checks)
+    text = json.dumps(what, sort_keys=True, separators=(",", ":"))
+    return {"version": __version__, "checks_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+
 def collect(conn, full_text=False, allow_powerful=False):
     rc, out, err = conn.query(PRIV_PROBE["sql"])
     if rc:
@@ -331,7 +345,8 @@ def collect(conn, full_text=False, allow_powerful=False):
     for db in dbs:
         results["db"][db] = {chk["id"]: run_check(conn, chk, db, full_text) for chk in DB_CHECKS}
     secs = (datetime.datetime.now() - started).total_seconds()
-    return {"started": started.isoformat(timespec="seconds"), "secs": round(secs, 1), "probe": probe,
+    return {"kit": kit_stamp(),
+            "started": started.isoformat(timespec="seconds"), "secs": round(secs, 1), "probe": probe,
             "powerful": powerful, "dbs": dbs, "skipped_dbs": skipped, "restricted_dbs": restricted,
             "results": results,
             "full_query_text": full_text}

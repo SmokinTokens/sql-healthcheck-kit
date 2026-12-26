@@ -81,7 +81,8 @@ python3 -m sqlhc.compare first/results.json recheck/results.json --out compare-o
 ```
 
 Each finding is listed as fixed, new, changed, unchanged or unknown. An error is never shown as a
-fix. [Compare two runs](docs/compare.md) explains the limits, for example after a server restart.
+fix. Use the same kit version for both runs. [Compare two runs](docs/compare.md) explains the
+limits, for example after a server restart.
 
 ## What it checks
 

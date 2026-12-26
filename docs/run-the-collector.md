@@ -133,7 +133,7 @@ text, so read both before you send anything:
 - The "Check errors" section. A raw server message can contain a name or a path.
 
 `results.json` holds everything in the report, plus the result of the login's
-permission check. The report tables show at most 15 rows each; `results.json` keeps
+permission check and the version of this kit. The report tables show at most 15 rows each; `results.json` keeps
 all rows each check returned, not only the first 15. (Each check still has its own
 filters and limits: for example, the sysadmin check leaves out built-in system
 logins.) Open it in a text

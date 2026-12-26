@@ -194,8 +194,8 @@ class S50CheckTests(unittest.TestCase):
             server = {c["id"]: {"rows": []} for c in SERVER_CHECKS}
             server["S50"] = s50
             return {"tool": "sqlhc", "version": "x", "server": "lab", "started": "2026-12-05 09:00:00",
-                    "secs": 1, "dbs": [], "skipped_dbs": [],
-                    "results": {"server": server, "db": {}}, "full_query_text": False}
+                    "secs": 1, "dbs": ["Sales"], "skipped_dbs": [],
+                    "results": {"server": server, "db": {"Sales": {}}}, "full_query_text": False}
 
         def st(before, after):
             return sorted((x["status"], (x["after"] or x["before"])[0])
@@ -209,10 +209,11 @@ class S50CheckTests(unittest.TestCase):
         # Option turned off and database no longer contained: fixed.
         self.assertEqual(st(res({"rows": [SERVER_ON, db_on]}), res({"rows": []})),
                          [("fixed", "(server option)"), ("fixed", "Sales")])
-        # A database that happens to be named '(server option)' never matches the server row.
+        # A database that happens to be named '(server option)' never matches the server row. The
+        # collector skips such a name, so its row is unknown, not new.
         odd = ["(server option)", "PARTIAL", "1", "1", NOTE_DB_ON]
         self.assertEqual(st(res({"rows": [SERVER_ON]}), res({"rows": [SERVER_ON, odd]})),
-                         [("new", "(server option)"), ("unchanged", "(server option)")])
+                         [("unchanged", "(server option)"), ("unknown", "(server option)")])
         # A not-judged run (stored as an error) is unknown, never fixed.
         err = {"error": S50["unjudged"]["error"]}
         self.assertEqual([s for s, _ in st(res({"rows": [SERVER_ON]}), res(err))], ["unknown"])
