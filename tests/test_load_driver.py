@@ -339,6 +339,18 @@ class RunLoadDriverTests(unittest.TestCase):
         self.assertGreater(int(wl.group(1)) / 10, inner)
         self.assertGreater(int(kj.group(1)) / 10, int(wl.group(1)) / 10)
 
+    def test_no_wait_without_pids(self):
+        # bash 5.3.9 can loop forever in a trap on a bare "wait" ("pid N is not a child of
+        # this shell"), which hung the driver at random under load. Every wait names a pid.
+        import re
+        with open(SCRIPT) as f:
+            lines = [re.sub(r"(^|\s)#.*", "", ln) for ln in f.read().splitlines()]
+        # What follows each "wait" command, so 'wait "$p"; wait' is caught too.
+        args = [(a, ln) for ln in lines for a in re.findall(r"(?:^|[\s;&|({])wait(?![\w-])([^;&|)}]*)", ln)]
+        self.assertGreaterEqual(len(args), 6, args)
+        for a, ln in args:
+            self.assertRegex(a, r"^ \"?\$\w+", ln)
+
     def test_workload_sessions_left_open_make_result_incomplete(self):
         r = self.run_script(FAKE_SESSIONS_LEFT="2", WL_WAIT="2")
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
