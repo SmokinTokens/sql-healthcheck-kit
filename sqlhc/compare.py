@@ -241,11 +241,12 @@ WINDOWED["S22"] = ("after: no longer listed; the page may have been restored or 
 # indexes with 0 reads, and the restart set that counter back to 0.
 RESTART_CHECKS = {"S13", "S21", "S54", "D05"}
 RESTART_NEW = {"D05"}
-# uptime_h counts hour boundaries in the server's local time: up to 1 h off, and 1 h more when
-# the server's clock changed for daylight saving. The third hour is room for small clock errors.
-RESTART_MARGIN_H = 3
+# uptime_h counts hour boundaries in the server's local time. That is up to 1 h off, and it moves
+# with the server's UTC offset: 1 h for daylight saving, more when the zone itself changes. No
+# change can be larger than 26 h (UTC-12 to UTC+14). One more hour is room for small clock errors.
+RESTART_MARGIN_H = 28
 # Older files hold only the local time of the machine that ran the kit. Two machines can be
-# 26 h apart (UTC-12 to UTC+14), and a daylight-saving change stays inside that range.
+# 26 h apart too, and a daylight-saving change stays inside that range.
 ZONE_MARGIN_H = 26
 RESTART_NOTE = "the server restarted between the runs: the after values count from the last restart"
 NOT_KNOWN = "Check not known to this compare tool"

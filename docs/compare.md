@@ -41,7 +41,9 @@ also sets the read counter to 0.
 
 To find a restart, the tool reads the uptime in S01 and the start time of both files (in UTC; a file
 from an older kit has only the local time, so there the tool allows for a time-zone difference). It
-needs the clocks to be right.
+needs the clocks to be right. The margins are wide on purpose: when the server had been up for only
+about a day before the first run (about two days with a file from an older kit), the tool says that
+it cannot rule a restart out.
 
 Counters can be cleared without a restart (for example when a database goes offline); the tool
 cannot see that.

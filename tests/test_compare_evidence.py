@@ -172,21 +172,22 @@ class RestartTests(unittest.TestCase):
     def test_restart_state(self):
         state = self._state
         self.assertIs(state("5000", "5480"), False)
-        self.assertIs(state("4", "484"), False)       # up 4 h longer than the 480 h between the runs
+        self.assertIs(state("29", "509"), False)      # up 29 h longer than the 480 h between the runs
         self.assertIs(state("5000", "40"), True)
         self.assertIs(state("?", "40"), True)         # the after run alone shows it
-        self.assertIs(state("0", "476"), True)
-        for b_up, a_up in (("0", "477"), ("0", "480"), ("3", "483")):  # inside the margin: too close to call
+        self.assertIs(state("0", "451"), True)
+        for b_up, a_up in (("0", "452"), ("0", "480"), ("28", "508")):  # inside the margin: too close to call
             self.assertIsNone(state(b_up, a_up), a_up)
         # The two uptimes do not point to one startup time (a clock is wrong, another server).
-        self.assertIsNone(state("0", "490"))
+        self.assertIsNone(state("0", "600"))
         self.assertIsNone(state("5000", "9000"))
         self.assertIsNone(state("?", "5480"))
         # A second run in the same hour: only the uptime itself shows the restart.
         soon = "2026-12-01T09:40:00"
         self.assertIs(state("5000", "0", after=soon), True)
         self.assertIs(state("5000", "5000", after=soon), False)
-        self.assertIsNone(state("3", "0", after=soon))
+        self.assertIs(state("29", "0", after=soon), True)
+        self.assertIsNone(state("28", "0", after=soon))
         # The two files given in the wrong order: the uptimes then say nothing about a restart.
         self.assertIsNone(state("5480", "5000", before=AFTER, after="2026-12-01T09:00:00"))
 
@@ -194,10 +195,10 @@ class RestartTests(unittest.TestCase):
         def state(*a, **k):
             return self._state(*a, utc=False, **k)
         self.assertIs(state("5000", "5480"), False)
-        self.assertIs(state("30", "510"), False)
-        self.assertIsNone(state("29", "509"))
-        self.assertIs(state("0", "450"), True)
-        self.assertIsNone(state("0", "451"))
+        self.assertIs(state("55", "535"), False)
+        self.assertIsNone(state("54", "534"))
+        self.assertIs(state("0", "425"), True)
+        self.assertIsNone(state("0", "426"))
         # Less than 26 h apart on two local clocks: the order of the runs is not certain.
         self.assertIsNone(state("5000", "0", after="2026-12-02T10:00:00"))
         self.assertIs(state("5000", "0", after="2026-12-02T12:00:00"), True)
@@ -214,7 +215,14 @@ class RestartTests(unittest.TestCase):
             ("restarted; first kit in UTC, second in Los Angeles", "2026-12-01T09:00:00", "2026-12-02T09:00:00",
              "2026-12-01T09:00:00", "2026-12-02T17:00:00", "8", "32"),
             ("not restarted; New York kit, Sydney server, both clocks changed", "2026-03-01T04:01:00",
-             "2026-05-01T05:59:00", "2026-03-01T09:01:00", "2026-05-01T09:59:00", "0", "1463"))
+             "2026-05-01T05:59:00", "2026-03-01T09:01:00", "2026-05-01T09:59:00", "0", "1463"),
+            # uptime_h is counted in the server's local time, and a zone can move by more than 1 h.
+            ("restarted; the server's zone moved from UTC+8 to UTC+11", "2022-10-02T05:59:00", "2022-10-04T04:00:00",
+             "2022-10-01T15:59:00", "2022-10-04T16:00:00", "4", "76"),
+            ("not restarted; the server's zone moved from UTC+11 to UTC+8", "2023-03-08T03:00:02",
+             "2023-03-10T04:59:00", "2023-03-08T15:00:02", "2023-03-09T14:59:00", "0", "20"),
+            ("restarted; the server was set from UTC to UTC+4", "2026-12-01T09:59:00", "2026-12-04T10:00:00",
+             "2026-12-01T09:59:00", "2026-12-04T10:00:00", "4", "77"))
         for name, b_local, a_local, b_utc, a_utc, b_up, a_up in cases:
             with self.subTest(name=name, utc=False):
                 self.assertIsNone(self._state(b_up, a_up, before=b_local, after=a_local, utc=False))
@@ -222,6 +230,10 @@ class RestartTests(unittest.TestCase):
                 before, after = result(uptime=b_up, started=b_local), result(uptime=a_up, started=a_local)
                 before["started_utc"], after["started_utc"] = b_utc + "+00:00", a_utc + "+00:00"
                 self.assertIsNone(cmp._restarted(before, after))
+                for old in (before, after):  # one file from an older kit
+                    utc = old.pop("started_utc")
+                    self.assertIsNone(cmp._restarted(before, after))
+                    old["started_utc"] = utc
 
     def test_no_usable_evidence_is_never_no_restart(self):
         for up in ("", "?", "-5", "1.5", "NULL"):
