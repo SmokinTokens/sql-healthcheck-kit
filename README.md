@@ -2,7 +2,7 @@
 
 Read-only health checks for Microsoft SQL Server. One command writes a report of backup gaps, risky
 settings, security issues and schema problems, each with a plain-language fix. You get it as
-Markdown, as one self-contained HTML file, and as JSON.
+Markdown, as one self-contained HTML file with severity colours, and as JSON.
 
 **See a sample:** [Markdown](docs/sample.md) or [HTML](docs/sample.html) (demo data only).
 
