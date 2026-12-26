@@ -30,13 +30,18 @@ happened, and its line in the report says why. The main cases:
 - An item that drops out of a full list. S13 and S21, for example, return only a top 10 / top 15, so
   the item may only have been ranked out.
 - A check that is in a file but not in this tool. It is not compared.
+- Results of a database that the file's own list does not name. They are not compared.
 
 ## After a server restart
 
-S13, S21, S54 and D05 read counters or caches that a server restart empties. The tool reads the
-uptime in S01 of both files. If the server restarted between the runs, or if the uptimes cannot rule
-it out, an item that drops out there is **unknown**, not fixed, and its line says why. A D05 item
-that appears is then unknown too, because the restart also sets the read counter to 0.
+S13, S21, S54 and D05 read counters or caches that a server restart empties. If the server restarted
+between the runs, or if the files cannot rule it out, an item that drops out there is **unknown**,
+not fixed, and its line says why. A D05 item that appears is then unknown too, because the restart
+also sets the read counter to 0.
+
+To find a restart, the tool reads the uptime in S01 and the start time of both files (in UTC; a file
+from an older kit has only the local time, so there the tool allows for a time-zone difference). It
+needs the clocks to be right.
 
 Counters can be cleared without a restart (for example when a database goes offline); the tool
 cannot see that.

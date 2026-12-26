@@ -303,7 +303,7 @@ def collect(conn, full_text=False, allow_powerful=False):
         raise SystemExit("refusing to run: login holds " + ", ".join(powerful) +
                          ". Use a least-privilege login (sql/grant-reader.sql) or pass --allow-powerful-login.")
 
-    started = datetime.datetime.now()
+    started, started_utc = datetime.datetime.now(), datetime.datetime.now(datetime.timezone.utc)
     results = {"server": {}, "db": {}}
     for chk in SERVER_CHECKS:
         results["server"][chk["id"]] = run_check(conn, chk, "master", full_text)
@@ -345,7 +345,7 @@ def collect(conn, full_text=False, allow_powerful=False):
     for db in dbs:
         results["db"][db] = {chk["id"]: run_check(conn, chk, db, full_text) for chk in DB_CHECKS}
     secs = (datetime.datetime.now() - started).total_seconds()
-    return {"kit": kit_stamp(),
+    return {"kit": kit_stamp(), "started_utc": started_utc.isoformat(timespec="seconds"),
             "started": started.isoformat(timespec="seconds"), "secs": round(secs, 1), "probe": probe,
             "powerful": powerful, "dbs": dbs, "skipped_dbs": skipped, "restricted_dbs": restricted,
             "results": results,

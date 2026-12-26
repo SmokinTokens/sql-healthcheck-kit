@@ -27,7 +27,8 @@ def result(dbs=("Shop",), started="2026-12-01T09:00:00", uptime="5000", kit=KIT,
     for cid, rows in (db or {}).items():
         for d in dbs:
             res["db"][d][cid] = {"rows": rows}
-    out = {"started": started, "dbs": list(dbs), "skipped_dbs": [], "results": res}
+    out = {"started": started, "started_utc": f"{started}+00:00", "dbs": list(dbs), "skipped_dbs": [],
+           "results": res}
     if kit is not None:
         out["kit"] = dict(kit)
     return out
@@ -127,6 +128,20 @@ class UnknownCheckTests(unittest.TestCase):
         diff = compare(result(), after)
         self.assertEqual({(x["check"], x["scope"]) for x in diff["items"]}, {("S08", "Shop"), ("D01", "(instance)")})
 
+    def test_results_of_a_database_that_the_file_does_not_list_are_shown(self):
+        # Edited by hand: the results are there, but 'dbs' does not name the database.
+        for odd in ({"D999": {"rows": [["x"]]}, "D01": {"rows": [["dbo.T", "5"]]}}, {}, None):
+            with self.subTest(odd=odd):
+                after = result(started=AFTER)
+                after["results"]["db"]["Archived"] = odd
+                diff = compare(result(), after)
+                got = {(x["check"], x["scope"], x["status"]) for x in diff["items"]}
+                want = {("DBLIST", "Archived", "unknown")} | ({("D999", "Archived", "unknown")} if odd else set())
+                self.assertEqual(got, want)
+                self.assertIn("after: the file holds results for this database but does not list it",
+                              items(diff, "DBLIST")[0]["reason"])
+                self.assertIn("Archived", render_markdown(diff))
+
     def test_check_id_from_the_file_is_escaped_and_odd_results_do_not_crash(self):
         after = result(started=AFTER)
         for i, odd in enumerate((None, 5, [], {"rows": 3}, {"rows": []})):
@@ -146,32 +161,80 @@ COUNTERS = (("S13", "server", S13), ("S21", "server", S21), ("S54", "server", S5
 
 
 class RestartTests(unittest.TestCase):
+    @staticmethod
+    def _state(b_up, a_up, before="2026-12-01T09:00:00", after=AFTER, utc=True):
+        runs = result(uptime=b_up, started=before), result(uptime=a_up, started=after)
+        if not utc:  # files from a kit that recorded only the local time
+            for r in runs:
+                del r["started_utc"]
+        return cmp._restarted(*runs)
+
     def test_restart_state(self):
-        def state(b_up, a_up, after=AFTER, before="2026-12-01T09:00:00"):
-            return cmp._restarted(result(uptime=b_up, started=before), result(uptime=a_up, started=after))
+        state = self._state
         self.assertIs(state("5000", "5480"), False)
-        self.assertIs(state("3", "483"), False)       # up 3 h longer than the 480 h between the runs
+        self.assertIs(state("4", "484"), False)       # up 4 h longer than the 480 h between the runs
         self.assertIs(state("5000", "40"), True)
         self.assertIs(state("?", "40"), True)         # the after run alone shows it
-        self.assertIs(state("0", "477"), True)
-        for close in ("478", "480", "482"):           # uptime_h is a whole-hour count: too close to call
-            self.assertIsNone(state("0", close), close)
+        self.assertIs(state("0", "476"), True)
+        for b_up, a_up in (("0", "477"), ("0", "480"), ("3", "483")):  # inside the margin: too close to call
+            self.assertIsNone(state(b_up, a_up), a_up)
         # The two uptimes do not point to one startup time (a clock is wrong, another server).
         self.assertIsNone(state("0", "490"))
         self.assertIsNone(state("5000", "9000"))
         self.assertIsNone(state("?", "5480"))
         # A second run in the same hour: only the uptime itself shows the restart.
         soon = "2026-12-01T09:40:00"
-        self.assertIs(state("5000", "0", soon), True)
-        self.assertIs(state("5000", "5000", soon), False)
-        self.assertIsNone(state("1", "0", soon))
-        # No usable evidence: never 'no restart'.
-        for up in ("", "?", "-5", "1.5", "NULL"):
-            self.assertIsNone(state("5000", up), up)
+        self.assertIs(state("5000", "0", after=soon), True)
+        self.assertIs(state("5000", "5000", after=soon), False)
+        self.assertIsNone(state("3", "0", after=soon))
         # The two files given in the wrong order: the uptimes then say nothing about a restart.
         self.assertIsNone(state("5480", "5000", before=AFTER, after="2026-12-01T09:00:00"))
-        for started in (None, 5, "yesterday", "2026-12-21T09:00:00+00:00"):
-            self.assertIsNone(state("5000", "5480", after=started), started)
+
+    def test_older_files_need_a_margin_for_the_time_zone(self):
+        def state(*a, **k):
+            return self._state(*a, utc=False, **k)
+        self.assertIs(state("5000", "5480"), False)
+        self.assertIs(state("30", "510"), False)
+        self.assertIsNone(state("29", "509"))
+        self.assertIs(state("0", "450"), True)
+        self.assertIsNone(state("0", "451"))
+        # Less than 26 h apart on two local clocks: the order of the runs is not certain.
+        self.assertIsNone(state("5000", "0", after="2026-12-02T10:00:00"))
+        self.assertIs(state("5000", "0", after="2026-12-02T12:00:00"), True)
+        # One file from each kit: the local times of both count.
+        before, after = result(uptime="29"), result(uptime="509", started=AFTER)
+        self.assertIs(cmp._restarted(before, after), False)
+        del before["started_utc"]
+        self.assertIsNone(cmp._restarted(before, after))
+
+    def test_time_zones_and_clock_changes_never_decide(self):
+        cases = (  # local before, local after, UTC before, UTC after, uptimes
+            ("restarted; New York kit, Sydney server, both clocks changed", "2026-10-03T05:01:00",
+             "2026-11-01T05:00:00", "2026-10-03T09:01:00", "2026-11-01T10:00:00", "3", "698"),
+            ("restarted; first kit in UTC, second in Los Angeles", "2026-12-01T09:00:00", "2026-12-02T09:00:00",
+             "2026-12-01T09:00:00", "2026-12-02T17:00:00", "8", "32"),
+            ("not restarted; New York kit, Sydney server, both clocks changed", "2026-03-01T04:01:00",
+             "2026-05-01T05:59:00", "2026-03-01T09:01:00", "2026-05-01T09:59:00", "0", "1463"))
+        for name, b_local, a_local, b_utc, a_utc, b_up, a_up in cases:
+            with self.subTest(name=name, utc=False):
+                self.assertIsNone(self._state(b_up, a_up, before=b_local, after=a_local, utc=False))
+            with self.subTest(name=name, utc=True):
+                before, after = result(uptime=b_up, started=b_local), result(uptime=a_up, started=a_local)
+                before["started_utc"], after["started_utc"] = b_utc + "+00:00", a_utc + "+00:00"
+                self.assertIsNone(cmp._restarted(before, after))
+
+    def test_no_usable_evidence_is_never_no_restart(self):
+        for up in ("", "?", "-5", "1.5", "NULL"):
+            self.assertIsNone(self._state("5000", up), up)
+        for key, bad in (("started_utc", None), ("started_utc", 5), ("started_utc", AFTER),
+                         ("started_utc", AFTER + "+05:00"), ("started", None), ("started", 5),
+                         ("started", "yesterday"), ("started", AFTER + "+00:00")):
+            with self.subTest(key=key, bad=bad):
+                before, after = result(), result(started=AFTER, uptime="5480")
+                if key == "started":
+                    del before["started_utc"]
+                after[key] = bad
+                self.assertIsNone(cmp._restarted(before, after))
         for bad in ({"error": "denied"}, {"rows": []}, None):
             after = result(started=AFTER)
             after["results"]["server"]["S01"] = bad

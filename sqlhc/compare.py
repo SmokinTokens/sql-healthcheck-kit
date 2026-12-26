@@ -241,8 +241,12 @@ WINDOWED["S22"] = ("after: no longer listed; the page may have been restored or 
 # indexes with 0 reads, and the restart set that counter back to 0.
 RESTART_CHECKS = {"S13", "S21", "S54", "D05"}
 RESTART_NEW = {"D05"}
-# uptime_h is a whole-hour count (up to 1 h off either way); 1 h more for a clock change.
-RESTART_MARGIN_H = 2
+# uptime_h counts hour boundaries in the server's local time: up to 1 h off, and 1 h more when
+# the server's clock changed for daylight saving. The third hour is room for small clock errors.
+RESTART_MARGIN_H = 3
+# Older files hold only the local time of the machine that ran the kit. Two machines can be
+# 26 h apart (UTC-12 to UTC+14), and a daylight-saving change stays inside that range.
+ZONE_MARGIN_H = 26
 RESTART_NOTE = "the server restarted between the runs: the after values count from the last restart"
 NOT_KNOWN = "Check not known to this compare tool"
 STATUSES = ("new", "fixed", "changed", "unchanged", "unknown")
@@ -398,30 +402,40 @@ def _uptime_h(data):
     return int(up) if re.fullmatch(r"[0-9]{1,9}", up) else None
 
 
+def _hours_between(before, after):
+    """(hours between the two starts, how far off that can be), or None when it cannot be read."""
+    for key, utc, margin in (("started_utc", True, 0), ("started", False, ZONE_MARGIN_H)):
+        if utc and not (key in before and key in after):
+            continue  # an older kit made one of the files: use the local times of both
+        try:
+            times = [datetime.datetime.fromisoformat(d.get(key)) for d in (before, after)]
+        except (TypeError, ValueError):
+            return None
+        if any(t.utcoffset() != (datetime.timedelta(0) if utc else None) for t in times):
+            return None
+        return (times[1] - times[0]).total_seconds() / 3600, margin
+    return None
+
+
 def _restarted(before, after):
     """True: the server restarted between the runs. False: it did not. None: cannot say.
 
-    'started' is the clock of the machine that ran the kit, the uptime is the server's own.
-    False needs both: the server was up longer than the time between the runs, and both
-    uptimes point to the same startup time. Different clocks or time zones on the machines that
-    ran the kit normally give None (or True), so a row is unknown rather than wrongly fixed.
+    True: the after run saw a shorter uptime than the time since the before run, or than the
+    before run saw. False: the server was up longer than the time between the runs, and both
+    uptimes point to the same startup time. All of it needs the clocks to be right, so every
+    case inside the margins is None.
     """
-    times = []
-    for data in (before, after):
-        try:
-            t = datetime.datetime.fromisoformat(data.get("started"))
-        except (TypeError, ValueError):
-            return None
-        if t.tzinfo is not None:  # the collector writes local time without an offset
-            return None
-        times.append(t)
-    between = (times[1] - times[0]).total_seconds() / 3600
+    span = _hours_between(before, after)
     b_up, a_up = _uptime_h(before), _uptime_h(after)
-    if between < 0 or a_up is None:
+    if span is None or a_up is None:
         return None
-    if a_up < between - RESTART_MARGIN_H or (b_up is not None and a_up < b_up - 1):
+    hours, zone = span
+    if hours < zone:  # the files may be in the wrong order
+        return None
+    margin = zone + RESTART_MARGIN_H
+    if a_up < hours - margin or (b_up is not None and a_up < b_up - RESTART_MARGIN_H):
         return True
-    if b_up is not None and a_up > between + RESTART_MARGIN_H and abs(a_up - b_up - between) <= RESTART_MARGIN_H:
+    if b_up is not None and a_up > hours + margin and abs(a_up - b_up - hours) <= margin:
         return False
     return None
 
@@ -460,14 +474,17 @@ def _kit_warnings(before, after):
 
 
 def _unknown_checks(before, after):
-    """Items for checks that are in a file but not in this tool: never leave them out silently."""
+    """Items for results in a file that this tool does not compare: never leave them out silently.
+
+    That is a check this tool does not know, or a database that the file's own list does not name.
+    """
     known = {True: {c["id"] for c in SERVER_CHECKS} | {"DBLIST"}, False: {c["id"] for c in DB_CHECKS}}
     found = {}
     for side, data in (("before", before), ("after", after)):
         res = data["results"]
         for is_server, scope, checks in ([(True, INSTANCE, res["server"])]
-                                         + [(False, d, res["db"][d]) for d in dict.fromkeys(data["dbs"])]):
-            for cid, r in checks.items():
+                                         + [(False, d, checks) for d, checks in res["db"].items()]):
+            for cid, r in checks.items() if isinstance(checks, dict) else ():
                 if cid in known[is_server]:
                     continue
                 if isinstance(r, dict) and "error" in r:
@@ -477,10 +494,15 @@ def _unknown_checks(before, after):
                 else:
                     what = "result malformed"
                 found.setdefault((cid, scope), []).append(f"{side}: {what}")
-    return [{"check": cid[:100], "title": NOT_KNOWN, "severity": "high",
-             "area": "Coverage", "scope": scope, "cols": [], "status": "unknown", "before": None, "after": None,
-             "reason": "; ".join(sides) + "; not compared: use the compare tool of the kit that made the file"}
-            for (cid, scope), sides in found.items()]
+    items = [(cid[:100], NOT_KNOWN, scope, "; ".join(sides) + "; not compared: use the compare tool of the kit "
+              "that made the file") for (cid, scope), sides in found.items()]
+    for side, data in (("before", before), ("after", after)):
+        items += [("DBLIST", "Database result that is not in the file's database list", d,
+                   f"{side}: the file holds results for this database but does not list it; they are not compared")
+                  for d in data["results"]["db"] if d not in data["dbs"]]
+    return [{"check": cid, "title": title, "severity": "high", "area": "Coverage", "scope": scope, "cols": [],
+             "status": "unknown", "before": None, "after": None, "reason": reason}
+            for cid, title, scope, reason in items]
 
 
 def _why_not_fixed(chk, row, before, after, a_rows):

@@ -37,9 +37,9 @@ def lab_after():
 
 def no_restart(before, after):
     """Give both runs uptimes that show one startup, long before the first run."""
-    before["started"], after["started"] = "2026-11-26T09:00:00", "2026-11-27T09:00:00"
+    before["started"], after["started"] = "2026-11-17T09:00:00", "2026-11-27T09:00:00"
     before["results"]["server"]["S01"]["rows"][0][5] = "1000"
-    after["results"]["server"]["S01"]["rows"][0][5] = "1024"
+    after["results"]["server"]["S01"]["rows"][0][5] = "1240"
     return before, after
 
 

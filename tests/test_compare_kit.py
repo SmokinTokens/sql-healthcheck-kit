@@ -1,5 +1,6 @@
 """Offline tests: results.json says which kit made it, and compare warns when the kits differ."""
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -30,7 +31,13 @@ class KitStampTests(unittest.TestCase):
                 ncols = {runner.PRIV_PROBE["sql"]: runner.PRIV_PROBE["cols"],
                          runner.DB_PRIV_PROBE["sql"]: runner.DB_PRIV_PROBE["cols"]}.get(sql)
                 return 0, (runner.SEP.join("0" for _ in ncols) + "\n") if ncols else "", ""
-        self.assertEqual(runner.collect(Conn())["kit"], stamp)
+        data = runner.collect(Conn())
+        self.assertEqual(data["kit"], stamp)
+        # The same moment on two clocks: local for the report, UTC so that compare can subtract two runs.
+        utc = datetime.datetime.fromisoformat(data["started_utc"])
+        self.assertEqual(utc.utcoffset(), datetime.timedelta(0))
+        local = datetime.datetime.fromisoformat(data["started"]).astimezone()
+        self.assertLess(abs((utc - local).total_seconds()), 5)
 
     def test_hash_follows_what_a_check_reads_not_its_prose(self):
         base = runner.kit_stamp()["checks_sha256"]

@@ -257,12 +257,12 @@ class S54CheckTests(unittest.TestCase):
         def st(before, after):
             return sorted(x["status"] for x in compare(before, after)["items"] if x["check"] == "S54")
         a, b = run(big()), run(big(adhoc_mb=800))
-        later = {"day": "06", "uptime": "1024"}
+        later = {"day": "15", "uptime": "1240"}
         self.assertEqual(st(res({"rows": a}), res({"rows": b}, **later)), ["changed"])
         self.assertEqual(st(res({"rows": a}), res({"rows": []}, **later)), ["fixed"])
         self.assertEqual(st(res({"rows": []}), res({"rows": a}, **later)), ["new"])
         # A restart empties the plan cache: no longer listed is then no proof of a fix.
-        self.assertEqual(st(res({"rows": a}), res({"rows": []}, day="06", uptime="5")), ["unknown"])
+        self.assertEqual(st(res({"rows": a}), res({"rows": []}, day="15", uptime="5")), ["unknown"])
         err = {"error": S54["unjudged"]["error"]}
         self.assertNotIn("fixed", st(res({"rows": a}), res(err)))
 
