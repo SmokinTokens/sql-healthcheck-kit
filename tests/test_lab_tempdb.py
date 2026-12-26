@@ -20,6 +20,8 @@ _spec.loader.exec_module(atd)
 
 import test_s38_tempdb_files as s38  # noqa: E402
 
+from kit_docs import kit_docs
+
 SCRIPT = os.path.join(ROOT, "lab", "assert-tempdb.py")
 MB = 128
 # A typical Linux container after the seed: one 8 MB file at 64 MB growth, plus lab_s38_pct.
@@ -170,7 +172,7 @@ class SeedAndWiringTests(unittest.TestCase):
         self.assertIn('echo "FAIL: could not read the tempdb data files as sa"', block)
 
     def test_readme_names_proof_15(self):
-        readme = re.sub(r"\s+", " ", read("README.md"))
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("lab proof 15", readme)
         self.assertIn("`lab/seed-tempdb.sql`", readme)
 

@@ -1,6 +1,7 @@
 """Offline relational tests: shipped SQL on SQLite, not SQL Server execution."""
 import sqlite3
 
+from kit_docs import kit_docs
 from sqlhc.checks import SERVER_CHECKS
 
 C2 = 'c2 audit mode'
@@ -105,7 +106,7 @@ def test_catalog_compare_advice_and_documentation():
                    'login statistics', 'table-level DENY', 'column-level GRANT', 'policy', 'restart',
                    'does not prove compliance or security'):
         assert phrase in fix, phrase
-    readme = re.sub(r'\s+', ' ', (Path(__file__).resolve().parents[1] / 'README.md').read_text())
+    readme = re.sub(r'\s+', ' ', kit_docs())
     for phrase in ('| S76 |', 'Lab proof 49', 'lab/seed-c2criteria.sql', 'lab/assert-c2criteria.py',
                    'enabled and pending branches have offline tests only', 'S76 ran with both options off',
                    f'{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks'):

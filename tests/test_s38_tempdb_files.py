@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard  # noqa: E402
@@ -184,8 +185,7 @@ class S38CheckTests(unittest.TestCase):
         self.assertEqual(fixed, ["fixed", "fixed"])
 
     def test_readme_and_sources_cited(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
-            readme = re.sub(r"\s+", " ", fh.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as fh:
             source = fh.read()
         self.assertIn("| S38 |", readme)

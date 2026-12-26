@@ -17,6 +17,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -192,12 +193,11 @@ class S63CheckTests(unittest.TestCase):
             self.assertIn(page, block)
 
     def test_readme_row_and_prose(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S63 | User databases with `AUTO_CREATE_STATISTICS` OFF (medium concern) or "
                       "`RECURSIVE_TRIGGERS` ON (low concern)", readme)
         self.assertIn("Lab proof 36 (`lab/seed-autostats.sql`, `lab/assert-autostats.py`)", readme)
-        s63 = readme[readme.index("S63 (medium) reads"):readme.index("S22 and S23 look for corruption")]
+        s63 = readme[readme.index("S63 (medium) reads"):readme.index("S64 (medium) reads")]
         self.assertIn("(which the reader already reads; no new grant)", s63)
         self.assertIn("The sample report shows the lab result: S63 lists `NoAutoCreate` and `RecTrig` only.", s63)
         n = len(SERVER_CHECKS) + len(DB_CHECKS)

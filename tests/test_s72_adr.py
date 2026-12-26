@@ -16,6 +16,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -297,16 +298,14 @@ class CatalogTests(unittest.TestCase):
                       "has no effect there. Where it applies, Microsoft suggests raising it", fix)
         self.assertLess(fix.index("SQL Server 2019 the option row exists"), fix.index("small steps"))
         self.assertIn("(used from SQL Server 2022)", IMPACT["S72"])
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL "
                       "Server 2019)", readme)
         self.assertIn("on SQL Server 2019 the option row exists, but the cleaner stays single-threaded "
                       "whatever the value", readme)
 
     def test_readme(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S72 | `ADR Cleaner Thread Count` not 1", readme)
         for phrase in ("S72 (low) reads the server options", "Lab proof 46", "lab/seed-adr.sql",
                        "lab/assert-adr.py", "The sample report shows the lab result: S72 lists",

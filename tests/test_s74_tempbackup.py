@@ -4,6 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
+from kit_docs import kit_docs
 from sqlhc.checks import SERVER_CHECKS, DB_CHECKS
 from sqlhc.runner import SEP, guard, run_check
 from sqlhc.compare import KEY_COLS, CAPPED, compare
@@ -121,7 +122,7 @@ def test_integration_advice_and_sample_are_honest():
     assert 'error' not in sample['results']['server']['S74']
     assert [(r[0], r[1], r[2]) for r in sample['results']['server']['S74']['rows']] == [('tempdb metadata memory-optimized', '0', '1')]
     assert 'S74' in sample['lab_proofs']
-    text = re.sub(r'\s+', ' ', (ROOT / 'README.md').read_text())
+    text = re.sub(r'\s+', ' ', kit_docs())
     for phrase in (f'{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks', '| S74 |', 'S74 (low)', 'Lab proof 48',
                    'lab/seed-tempbackup.sql', 'lab/assert-tempbackup.py', 'The sample report shows the lab result: S74 lists',
                    '1 is default MS_XPRESS', 'no explicit algorithm selection'):

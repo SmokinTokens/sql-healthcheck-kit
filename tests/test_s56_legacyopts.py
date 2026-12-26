@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -199,8 +200,7 @@ class S56CheckTests(unittest.TestCase):
             self.assertIn("learn.microsoft.com/sql/database-engine/configure-windows/" + page, block)
 
     def test_readme_row_and_prose(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S56 |", readme)
         self.assertIn("Lab proof 30 (`lab/seed-workers.sql`, `lab/assert-legacyopts.py`)", readme)
         self.assertIn("(which the reader already reads; no new grant)", readme)
@@ -220,8 +220,7 @@ class S56CheckTests(unittest.TestCase):
             s56 = json.load(f)["results"]["server"]["S56"]
         self.assertNotIn("error", s56)
         self.assertEqual([r[:3] for r in s56["rows"]], [["max worker threads", "512", "512"]])
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = " ".join(f.read().split())
+        readme = " ".join(kit_docs().split())
         self.assertIn("The sample report shows the lab result: S56 lists `max worker threads` only", readme)
 
     def test_compare_keys_on_option(self):

@@ -17,6 +17,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard, run_check  # noqa: E402
@@ -183,8 +184,7 @@ class S52CheckTests(unittest.TestCase):
                       "ALTER ANY DATABASE permission", fix)
 
     def test_readme_row_and_prose(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S52 |", readme)
         self.assertIn("Lab proof 26 (`lab/seed-xdbchain.sql`, `lab/assert-xdbchain.py`)", readme)
         self.assertIn("cross-db-ownership-chaining-server-configuration-option", readme)
