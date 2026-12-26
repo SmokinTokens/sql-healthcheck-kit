@@ -101,7 +101,7 @@ def test_integration_advice_and_sample_are_honest():
     c = check()
     assert KEY_COLS.get('S74') == ['option']
     assert 'S74' not in CAPPED
-    assert len(SERVER_CHECKS + DB_CHECKS) == 79
+    assert len(SERVER_CHECKS + DB_CHECKS) == 80
     assert len(IMPACT['S74']) <= 220
     assert IMPACT['S74'].endswith('.')
     fix = c['fix']

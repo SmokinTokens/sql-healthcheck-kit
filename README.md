@@ -77,6 +77,7 @@ plain-language fix. Samples from the demo lab: [docs/sample.md](docs/sample.md) 
 | S65 | `blocked process threshold (s)` on, or configured on and waiting for `RECONFIGURE`: 1-4 seconds (medium concern; Microsoft recommends 0 or 5 or more) or 5 seconds or more (low concern; usually on purpose for monitoring) | medium |
 | S66 | `min server memory (MB)` set, or configured and waiting for `RECONFIGURE`: equal to or within 10% of `max server memory (MB)` (medium concern; Microsoft does not recommend the same or near the same) or lower (low concern; often deliberate); `cursor threshold` away from the default -1 (low concern) | medium |
 | S67 | `user options` not 0 (medium concern: default `SET` options changed for new connections; each documented bit is named) or `remote query timeout (s)` 0 (low concern: remote queries this server sends never time out unless a linked server sets its own), or a change waiting for `RECONFIGURE` | medium |
+| S76 | `c2 audit mode` configured or in use (medium concern: deprecated auditing can fill storage and stop the instance) or `common criteria compliance enabled` configured or in use (low informational concern: may be required by policy); both are static and a mismatch waits for a service restart | medium / low by option |
 | S73 | `allow polybase export` on (medium concern: PolyBase may write data out of this server; on SQL Server 2022 and later `CREATE EXTERNAL TABLE AS SELECT` needs it) or `hadoop connectivity` not 0 (low concern: a legacy PolyBase Hadoop setting; Hadoop is no longer supported in PolyBase from SQL Server 2022), or a change waiting; S57's `polybase enabled` is not repeated; may be deliberate | medium |
 | D01 | Large heaps | medium |
 | D02 | Duplicate indexes | medium |
@@ -1286,6 +1287,44 @@ SQL Server 2022 Linux container image refuses `sp_configure` for that option (Ms
 a fake `sys.configurations` table in the offline tests; no live SQL Server run is claimed. The sample
 report marks S75 as not run on a lab server.
 
+S76 (medium C2 / low Common Criteria) reads only `sys.configurations` for
+[`c2 audit mode`](https://learn.microsoft.com/sql/database-engine/configure-windows/c2-audit-mode-server-configuration-option)
+and [`common criteria compliance enabled`](https://learn.microsoft.com/sql/database-engine/configure-windows/common-criteria-compliance-enabled-server-configuration-option).
+Both default to 0. A nonzero configured OR in-use value is listed. C2 has medium concern;
+Common Criteria has low informational concern, not `info` (which would hide it from findings).
+Reports split S76 into severity groups by exact option name: C2 is medium and Common Criteria
+is low in Markdown, HTML, counts and comparisons, including either pending direction. Mixed results
+show both groups; the executive summary selects the higher-severity group once. The `concern`
+text does not control classification. Other checks keep their catalog severity. Both options are static: `value != value_in_use`
+means a configured change waits for a service restart, in either direction, not that it is active.
+
+C2 is deprecated and writes audit records to trace files in the instance's default data directory.
+It can consume storage quickly; SQL Server can shut down if it cannot write audit records, including
+when that volume fills. Review performance, storage capacity, monitoring and retention with the
+owner; do not delete audit evidence or automatically disable an option. Plan an owner-approved
+migration to SQL Server Audit, or policy-required Common Criteria, testing event coverage and
+retention rather than assuming a drop-in replacement. Common Criteria may be required by policy:
+it enables residual information protection (memory overwrite before reuse, with a performance cost),
+login statistics and table-level `DENY` taking precedence over column-level `GRANT` (the reverse when
+off). Review application permissions, workload impact, edition/platform and Microsoft's additional
+certification scripts with the policy owner. This setting alone does not prove compliance or security.
+
+Missing or duplicate rows, NULL values or bounds, values outside their own row's `minimum` and
+`maximum`, reversed bounds, or invalid static metadata (`is_dynamic` not 0, including NULL) produce
+an `unknown` sentinel stored as a check error (not judged), never a pass. Missing options on an
+unsupported build are not judged, not silently skipped. The reader already reads this view; no grants
+are added. S76 does not read trace files, audit delivery or retention, login statistics, effective
+permissions or certification requirements, and it does not duplicate S46's Server Audit metadata check.
+
+Lab proof 49 (`lab/seed-c2criteria.sql`, `lab/assert-c2criteria.py`) is baseline-only: the seed changes
+nothing and refuses any baseline other than one valid unchanged off row for each option. It runs
+before `seed-plancache.sql`. The driver independently reads both controls as sa; the assertion predicts
+and compares every reader output column (including concern, pending and note), rejecting malformed
+JSON, duplicate keys, nonfinite numbers and noncanonical numeric input. Neither option is ever enabled
+by the seed; enabled and pending branches have offline tests only, as does the not-judged branch.
+The sample report shows the lab result: S76 ran with both options off and lists nothing. No lab run has
+enabled either option.
+
 S22 and S23 look for corruption without running `DBCC`. S22 reads
 [`msdb.dbo.suspect_pages`](https://learn.microsoft.com/sql/relational-databases/system-tables/suspect-pages-transact-sql):
 one row per page that failed with a minor 823 or an 824 error. S22 shows the 20 most
@@ -1667,7 +1706,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 79 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 80 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

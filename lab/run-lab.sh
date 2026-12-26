@@ -111,6 +111,8 @@ as_sa "$HERE/seed-polyexport.sql"
 # Configure static tempdb metadata 1 pending restart; leave backup algorithm at baseline 0 or 1.
 # No restart and no algorithm change. Run before seed-numaph and seed-plancache.
 as_sa "$HERE/seed-tempbackup.sql"
+# S76 is baseline-only: never enable either audit/compliance option in this lab.
+as_sa "$HERE/seed-c2criteria.sql"
 # seed-numaph runs RECONFIGURE too, so it also runs before seed-plancache. It sets PH timeout 120
 # (dynamic, in use) and then turns automatic soft-NUMA off (static: 1 configured, the default 0 stays
 # in use because the lab never restarts). No later step runs RECONFIGURE.
@@ -791,6 +793,15 @@ echo "ok: S74 options (sa, sys.configurations): $TEMPBACKREAD"
 # 0 or 1. Compare every column. Nonbaseline algorithm and algorithm pending branches stay offline only.
 python3 "$HERE/assert-tempbackup.py" "$OUT/results.json" "$TEMPBACKREAD"
 PASSED_ASSERTIONS+=("lab/assert-tempbackup.py")
+
+# S76 baseline-only independent sa read. nvarchar(128) preserves the long Common Criteria option name.
+C2READ=$(echo "SET NOCOUNT ON; SELECT CONCAT('O|', CAST(name AS nvarchar(128)) COLLATE DATABASE_DEFAULT, '|', CAST(CAST(value_in_use AS bigint) AS varchar(20)), '|', CAST(CAST(value AS bigint) AS varchar(20)), '|', CAST(CAST(is_dynamic AS int) AS varchar(1)), '|', CAST(CAST(minimum AS bigint) AS varchar(20)), '|', CAST(CAST(maximum AS bigint) AS varchar(20)), ';') FROM sys.configurations WHERE name IN ('c2 audit mode', 'common criteria compliance enabled') ORDER BY name; SELECT 'E;';" |
+  SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" $DOCKER exec -i -e SQLCMDPASSWORD "$NAME" \
+  $SQLCMD -S localhost -U sa -C -b -h -1 -W -i /dev/stdin 2>/dev/null | tr -d '\r\n') || C2READ=""
+case "$C2READ" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read C2 and Common Criteria options as sa"; exit 1;; esac
+# Proof 49: exact baseline equality with sa, every column compared; enabled/pending offline only.
+python3 "$HERE/assert-c2criteria.py" "$OUT/results.json" "$C2READ"
+PASSED_ASSERTIONS+=("lab/assert-c2criteria.py")
 
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
