@@ -1908,7 +1908,7 @@ The sample report shows the lab result: S74 lists `tempdb metadata memory-optimi
 restart). Nonbaseline algorithm, algorithm-pending and not-judged branches are offline only until
 separately exercised. Adding these shared sources invalidated all older sample proof bindings; they
 were not backfilled. The Lead lab run for proof 48 rebound only the exact matching scopes using the
-refresh workflow below.
+[refresh workflow](lab.md#lab-proofs-and-keeping-them-fresh).
 
 <a id="s75"></a>
 
