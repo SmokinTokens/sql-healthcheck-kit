@@ -24,7 +24,7 @@ import os
 import sys
 
 from .checks import DB_CHECKS, SERVER_CHECKS
-from .runner import SEV_ORDER, esc
+from .runner import SEV_ORDER, esc, row_severity
 
 INSTANCE = "(instance)"
 NOT_IN_RUN = "check not in this run (older kit version?)"
@@ -189,6 +189,8 @@ KEY_COLS = {
     # S75: one row per listed option (column encryption enclave type, openrowset auto_create_statistics),
     # keyed on the option name; values, details, pending and note are details.
     "S75": ["option"],
+    # S76: exact option name is identity; values, concern, pending and note are details.
+    "S76": ["option"],
 }
 # Checks that return only the top N rows. An item missing from a full top-N list may
 # just have been ranked out, so it is unknown, not fixed.
@@ -433,7 +435,8 @@ def open_after(after):
         for scope in [INSTANCE] if is_server else list(dict.fromkeys(after["dbs"])):
             rows, why = _result(after, chk, is_server, scope)
             if why is None and rows is not None:
-                out[sev] += len(rows)
+                for row in rows:
+                    out[row_severity(chk, row)] += 1
     return out
 
 
@@ -485,7 +488,8 @@ def compare(before, after):
                 seen_before = b_rows is not None
                 rows = (b_rows if seen_before else a_rows) or [None]
                 for row in rows:
-                    items.append(dict(base, status="unknown", before=row if seen_before else None,
+                    items.append(dict(base, severity=row_severity(chk, row),
+                                      status="unknown", before=row if seen_before else None,
                                       after=None if seen_before else row, reason=reason))
                 continue
             bi, ai = _index(chk, b_rows), _index(chk, a_rows)
@@ -510,7 +514,8 @@ def compare(before, after):
                         st = "unchanged"
                     else:
                         st = "changed"
-                    items.append(dict(base, status=st, before=b, after=a, **extra))
+                    items.append(dict(base, severity=row_severity(chk, a if a is not None else b),
+                                      status=st, before=b, after=a, **extra))
     items.sort(key=lambda x: (STATUSES.index(x["status"]), SEV_ORDER[x["severity"]], x["check"], x["scope"]))
     counts = {s: sum(1 for x in items if x["status"] == s) for s in STATUSES}
     open_by_sev = open_after(after)

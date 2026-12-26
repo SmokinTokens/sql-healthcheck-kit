@@ -3546,6 +3546,70 @@ ORDER BY 1""",
                "read the enclave DMV, column encryption keys, attestation settings, OPENROWSET queries or "
                "statistics.",
     },
+    {
+        # Both options are static. No trace files, login statistics or user data are read.
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/c2-audit-mode-server-configuration-option
+        # https://learn.microsoft.com/sql/database-engine/configure-windows/common-criteria-compliance-enabled-server-configuration-option
+        "id": "S76", "title": "C2 audit mode or Common Criteria enabled or pending",
+        "area": "Security",
+        "sql": """SELECT 'c2 audit mode', CAST(c.iu AS varchar(20)), CAST(c.cfg AS varchar(20)), '0', 'medium',
+ CASE WHEN c.cfg = c.iu THEN 'none'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.iu = 0 THEN 'off (0) in use; configured on, not in use yet'
+  ELSE 'on: deprecated C2 auditing writes audit records to trace files in the default data directory; if SQL Server cannot write the audit records it can shut down; review performance, storage and retention with the owner' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg,
+ CAST(is_dynamic AS int) AS dyn, CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'c2 audit mode') c
+WHERE (c.iu <> 0 OR c.cfg <> 0)
+ AND c.iu BETWEEN c.lo AND c.hi AND c.cfg BETWEEN c.lo AND c.hi AND c.dyn = 0
+UNION ALL
+SELECT 'common criteria compliance enabled', CAST(c.iu AS varchar(20)), CAST(c.cfg AS varchar(20)), '0', 'low',
+ CASE WHEN c.cfg = c.iu THEN 'none'
+  ELSE 'configured value waits for a service restart (static option)' END,
+ CASE WHEN c.iu = 0 THEN 'off (0) in use; configured on, not in use yet'
+  ELSE 'on: Common Criteria changes residual information protection, login statistics and permission precedence (table-level DENY overrides column-level GRANT); may be required by policy; this setting alone does not prove compliance or security' END
+FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg,
+ CAST(is_dynamic AS int) AS dyn, CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
+ FROM sys.configurations WHERE name = 'common criteria compliance enabled') c
+WHERE (c.iu <> 0 OR c.cfg <> 0)
+ AND c.iu BETWEEN c.lo AND c.hi AND c.cfg BETWEEN c.lo AND c.hi AND c.dyn = 0
+UNION ALL
+SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'unknown: no single valid row for each C2 and Common Criteria option, values outside their own minimum and maximum, or invalid static metadata'
+WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'c2 audit mode') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations
+     WHERE name IN ('c2 audit mode', 'common criteria compliance enabled')
+      AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+      AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+      AND CAST(is_dynamic AS int) = 0) <> 2
+ORDER BY 1""",
+        "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
+        "unjudged": {"col": "value_in_use", "value": "unknown",
+                     "error": "not judged: this login cannot read one valid static C2 and Common Criteria option row each in sys.configurations"},
+        # Reports and comparisons split S76 by exact option identity: C2 medium,
+        # Common Criteria low. Check-level errors retain the medium fallback.
+        "severity": "medium",
+        "fix": "Ask the server and security policy owners why each option is set; do not automatically disable "
+               "either one because it is listed. The concern column rates C2 medium and Common Criteria low "
+               "informational, not a compliance verdict. C2 is deprecated: it writes audit records to trace "
+               "files in the default data directory, and SQL Server can shut down if it cannot write those "
+               "records, including when the volume fills. Review performance, storage capacity, monitoring "
+               "and retention first; do not delete audit evidence to make room without the policy owner. "
+               "Plan an owner-approved migration to SQL Server Audit, or to a policy-required Common Criteria "
+               "configuration, testing required event coverage and retention rather than assuming either is "
+               "a drop-in replacement. Common Criteria may be required by policy: residual information "
+               "protection overwrites memory before reuse and can slow performance; login statistics become "
+               "available; table-level DENY takes precedence over column-level GRANT (the reverse applies "
+               "when this option is off). Test application permissions and workload impact with their owners "
+               "before changing it. This setting alone does not prove compliance or security; review the "
+               "Microsoft certification guidance, supported edition, platform and additional required scripts "
+               "with the policy owner, not as automatic remediation. Record configured and in-use values "
+               "before any owner-approved change and plan the service restart both static options require. "
+               "A mismatch means pending restart, not proof that a configured value is active. This check "
+               "reads sys.configurations only, not trace files, audit delivery, retention, login statistics, "
+               "effective permissions or certification requirements.",
+    },
 ]
 
 DB_CHECKS = [

@@ -118,7 +118,7 @@ def render_html(data, title="SQL Server Health Check"):
         P.append(f"<p>Top {len(top)} category-prioritized findings (data loss before security, "
                  "then configuration, then speed):</p><ol>")
         for chk, where, rows in top:
-            places = sum(1 for f in findings if f[0]["id"] == chk["id"])
+            places = len({f[1] for f in findings if f[0]["id"] == chk["id"]})
             scope = where if places == 1 else f"{places} places"
             P.append(f"<li><b>{h(chk['title'])}</b> ({h(chk['area'])}, {h(chk['severity'])}, "
                      f"{h(scope)}): {h(IMPACT[chk['id']])}</li>")
