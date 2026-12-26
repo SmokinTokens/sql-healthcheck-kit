@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS  # noqa: E402
 from sqlhc.runner import guard  # noqa: E402
@@ -236,8 +237,7 @@ class S35CheckTests(unittest.TestCase):
 
     def test_esu_wording_does_not_say_paid(self):
         texts = [S35["sql"], S35["fix"], IMPACT["S35"]]
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            texts.append(f.read())
+        texts.append(kit_docs())
         for t in texts:
             self.assertNotRegex(t, r"(?i)paid Extended Security|paid ESU")
         r = run("12.0.6024.0", "2026-12-01")[0]
@@ -257,8 +257,7 @@ class S35CheckTests(unittest.TestCase):
         self.assertNotRegex(fix, r"(?i)\b(drop|delete|detach|shutdown|uninstall)\b")
 
     def test_readme_row_and_cites(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S35 |", readme)
         self.assertIn("Extended Security Updates", readme)
         self.assertIn("learn.microsoft.com/lifecycle/products/sql-server-2016", readme)

@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -164,8 +165,7 @@ class S58CheckTests(unittest.TestCase):
         self.assertIn("indexes/specify-fill-factor-for-an-index", block)
 
     def test_readme_row_and_prose(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S58 |", readme)
         self.assertIn("Lab proof 32 (`lab/seed-fillfactor.sql`, `lab/assert-fillfactor.py`)", readme)
         self.assertIn("configure-the-fill-factor-server-configuration-option", readme)

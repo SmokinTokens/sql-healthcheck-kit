@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import SEP, guard, run_check  # noqa: E402
@@ -222,8 +223,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("it does not stop files being deleted or replaced outside SQL Server", fix)
 
     def test_readme(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("| S70 | `media retention` not 0", readme)
         for phrase in ("S70 (low) reads the server options", "Lab proof 44", "lab/seed-mediarepl.sql",
                        "lab/assert-mediarepl.py", "The sample report shows the lab result: S70 lists",

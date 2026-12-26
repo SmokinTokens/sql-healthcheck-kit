@@ -17,6 +17,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard, render_markdown  # noqa: E402
@@ -167,8 +168,7 @@ class S40CheckTests(unittest.TestCase):
             self.assertEqual(len(rows), 1, rows)
 
     def test_readme_scopes_unknown_scheduler_row(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("no visible online scheduler when either value is 5", readme)
         self.assertEqual(run(50, sched=0), [])
 
@@ -193,8 +193,7 @@ class S40CheckTests(unittest.TestCase):
             self.assertEqual([x["status"] for x in items], ["changed"], (before, after))
 
     def test_readme_and_sources_cited(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
             source = f.read()
         self.assertIn("| S40 |", readme)

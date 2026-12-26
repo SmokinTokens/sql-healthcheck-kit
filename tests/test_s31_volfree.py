@@ -10,6 +10,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, WINDOWED, compare  # noqa: E402
 from sqlhc.runner import findings_of, guard, render_markdown, rows_of  # noqa: E402
@@ -118,8 +119,7 @@ class S31CheckTests(unittest.TestCase):
         self.assertIn("volumes of the same size share one row (lowest free space shown)", fix)
         self.assertIn("check each volume's free space on the host itself", fix)
         self.assertNotIn("match the volume by its size", fix)
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = re.sub(r"\s+", " ", f.read())
+        readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("Volumes of the same size then share one row", readme)
         self.assertIn("S31 has been run in the lab container", readme)
 

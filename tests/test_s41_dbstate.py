@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import guard  # noqa: E402
@@ -210,8 +211,7 @@ class S41AdviceTests(unittest.TestCase):
         self.assertEqual(st(res([hidden]), res([])), ["unknown"])
 
     def test_readme(self):
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = self.norm(f.read())
+        readme = self.norm(kit_docs())
         self.assertIn("| S41 |", readme)
         self.assertIn(f"{len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks", readme)
         for phrase in ("(not visible to this login)", "Lab proof 18", "offline tests only",

@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from kit_docs import kit_docs
 from sqlhc.checks import SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import CAPPED, KEY_COLS, compare  # noqa: E402
 from sqlhc.runner import findings_of, guard, render_markdown, rows_of  # noqa: E402
@@ -147,8 +148,7 @@ class S32ShapeTests(unittest.TestCase):
 
     def test_readme_check_count_matches_registries(self):
         from sqlhc.checks import DB_CHECKS
-        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
-            readme = f.read()
+        readme = kit_docs()
         self.assertIn(f"| Checks | {len(SERVER_CHECKS) + len(DB_CHECKS)} single `SELECT` checks |", readme)
         self.assertIn("| S32 |", readme)
         self.assertIn("Windows application log", readme)
