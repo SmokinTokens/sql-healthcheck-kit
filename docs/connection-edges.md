@@ -1,7 +1,7 @@
-# Connection problems: ports, named instances and encryption (DRAFT addendum)
+# Connection problems: ports, named instances and encryption
 
-Read this if step 2 or step 3 of `run-the-collector.md` cannot connect.
-The checks below were run in a lab, not on a buyer's server. See the end of this page for how.
+Read this if step 2 or step 3 of [run-the-collector.md](run-the-collector.md) cannot connect.
+The checks below were run in a lab, not on a production server. See the end of this page for how.
 
 ## 1. Which `-S` value to use
 
@@ -43,7 +43,7 @@ gave the certificate error.
 
 **Strict encryption (`-Ns`, TDS 8.0):** the collector does not support it. It has no
 `-N` option and always uses sqlcmd's default (Mandatory). If your server forces
-Strict, the collector cannot connect: tell us before you buy. In the lab,
+Strict, the collector cannot connect, so this kit cannot check it. In the lab,
 SQL Server 2022 on Linux refused every Strict connection, also with `-C` and with
 `-J`/`-F`. A public report shows the same on the 2022 Linux container
 (https://github.com/microsoft/mssql-docker/issues/878; a later comment there says
