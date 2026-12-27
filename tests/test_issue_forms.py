@@ -42,10 +42,12 @@ class IssueFormTests(unittest.TestCase):
                     if block.startswith("textarea\n"):
                         self.assertIn("\n      render: text\n", block)
 
-    def test_problem_form_asks_for_the_facts(self):
-        text = forms()["check-problem.yml"]
-        for field in ("kit-version", "sql-server-version", "check-id", "sqlcmd-version", "error-text"):
-            self.assertIn(f"    id: {field}\n", text)
+    def test_each_form_asks_for_the_facts(self):
+        both = ("kit-version", "sql-server-version", "check-id")
+        for name, wanted in (("check-problem.yml", both + ("sqlcmd-version", "error-text")), ("check-idea.yml", both)):
+            for field in wanted:
+                with self.subTest(form=name, field=field):
+                    self.assertIn(f"    id: {field}\n", forms()[name])
 
     def test_links_to_this_repository_exist_and_no_address_is_shown(self):
         texts = dict(forms(), config=(FORMS / "config.yml").read_text(encoding="utf-8"))

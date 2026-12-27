@@ -20,10 +20,13 @@ Changes land by pull request. The check `ci-ok` runs the same tests on Python 3.
 
 ## The one rule for checks
 
-Each check is **one read-only `SELECT`** (it may start with `WITH`). It reads system views, never
-rows of a user table. `guard()` in `sqlhc/runner.py` refuses everything else: writes, `INTO`, `EXEC`,
-`OPENROWSET`, `WAITFOR`, comments, a second statement and `GO`. If your query does not pass, change
-the query and not the guard. This runs only the guard tests:
+Each check is **one read-only `SELECT`** (it may start with `WITH`). It reads catalog views, DMVs or
+the `msdb` tables that the reader login may read, never rows of a user table.
+
+`guard()` in `sqlhc/runner.py` refuses writes, `INTO`, `EXEC`, `OPENROWSET`, `WAITFOR`, comments, a
+second statement and `GO`. It does not look at which tables a query reads: the rights of the reader
+login are the real limit there. If your query does not pass, change the query and not the guard. This
+runs only the guard tests:
 
 ```sh
 python3 -m pytest -q tests/test_sqlhc.py -k guard
