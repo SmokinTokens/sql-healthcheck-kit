@@ -2159,5 +2159,5 @@ other outbound connections.
 
 Tests: the shipped SQL text runs on SQLite with stand-ins for the T-SQL functions. Lab proof 50
 (`lab/assert-pqc.py`) covers SQL Server 2022 on Linux only; Windows banners, strict connections and
-asymmetric keys have offline tests only. No run on SQL Server is claimed until the lab has run, and
-the sample report does not show these checks yet.
+asymmetric keys have offline tests only. The lab ran S77, S78, S79 and D13 as the reader login on
+2026-12-27, and the sample report shows the lab's S77, S78 and S79 results with their proofs.
