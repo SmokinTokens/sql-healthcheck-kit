@@ -6,8 +6,9 @@ The SQL below has not been run on any SQL Server.
 ## Rule
 
 The kit never says a server is quantum-safe, ready or compliant. T-SQL can show
-that hybrid post-quantum TLS is **not possible** on a server. It cannot show that
-a connection used it. Everything else is **UNKNOWN**.
+that hybrid post-quantum TLS is **not possible** in two cases: SQL Server older
+than 2022, and SQL Server 2022 on Linux. It cannot show that a connection used
+it. Everything else is **UNKNOWN**.
 
 ## Facts
 
@@ -31,7 +32,7 @@ a connection used it. Everything else is **UNKNOWN**.
 | Item | Source | Limit |
 |---|---|---|
 | SQL Server major version | `SERVERPROPERTY` | Azure editions: platform decides, UNKNOWN |
-| Windows build | `@@VERSION` banner [10] | No update revision, so KB5099536 is not proven. `host_release` reads 10.0 on several Windows versions |
+| Windows build (context only) | `@@VERSION` banner [10] | May differ from the retail OS (host, VM or container). No update revision, so KB5099536 is not proven |
 | Encryption of current connections | `sys.dm_exec_connections.encrypt_option` [5] | Snapshot only |
 | TDS version value | `protocol_version` [5] | The value for TDS 8.0 is not documented on that page |
 | Certificate key length | `sys.certificates.key_length` [6] | No algorithm column |
@@ -63,11 +64,11 @@ Only two verdicts exist: `NOT POSSIBLE` and `UNKNOWN`.
 ```sql
 SELECT CAST(o.major AS varchar(4)), ISNULL(CAST(b.build AS varchar(10)), 'unknown'),
  CASE
-  WHEN o.edition NOT IN (2, 3, 4) OR o.major IS NULL THEN 'UNKNOWN: edition or version not assessed'
+  WHEN o.edition IS NULL OR o.edition NOT IN (2, 3, 4) OR o.major IS NULL THEN 'UNKNOWN: edition or version not assessed'
   WHEN o.major < 16 THEN 'NOT POSSIBLE: SQL Server older than 2022 has no TLS 1.3'
   WHEN o.banner LIKE N'%on Linux%' AND o.major = 16 THEN 'NOT POSSIBLE: SQL Server 2022 on Linux has no TLS 1.3'
   WHEN o.banner LIKE N'%on Linux%' THEN 'UNKNOWN: Linux TLS library settings are not visible'
-  WHEN o.banner LIKE N'%on Windows%' AND b.build < 26100 THEN 'NOT POSSIBLE: this Windows build has no hybrid groups'
+  WHEN o.banner LIKE N'%on Windows%' AND b.build IN (14393, 17763, 20348) THEN 'UNKNOWN: reported Windows Server build has no hybrid groups, confirm the OS on the host'
   ELSE 'UNKNOWN: update level, enabled groups and negotiated group are not visible'
  END
 FROM (SELECT CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition,
@@ -75,6 +76,11 @@ FROM (SELECT CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition,
 CROSS APPLY (SELECT NULLIF(CHARINDEX(N'(Build ', o.banner), 0) + 7 AS s) p
 CROSS APPLY (SELECT TRY_CAST(SUBSTRING(o.banner, p.s, NULLIF(CHARINDEX(N':', o.banner, p.s), 0) - p.s) AS int) AS build) b
 ```
+
+The Windows build never gives `NOT POSSIBLE`. The banner comes from the host, VM
+or container and may differ from the retail OS. [10] The report shows the build
+it read, so a person can confirm it on the host. 14393, 17763 and 20348 are
+Windows Server 2016, 2019 and 2022. [15]
 
 ### S78: current connections (value shown raw)
 
@@ -89,10 +95,6 @@ No "TDS 8.0" label yet. Microsoft's SqlClient test code uses `0x08000000` as the
 TDS 8.0 wire value [12], but the protocol specification says TDS 8.0 takes its
 version from the TLS handshake and ignores the login field [13]. So first see in
 a throwaway lab what the DMV reports for a strict connection.
-
-The S77 build number comes from the banner, which may not match the retail
-Windows version (containers, compatibility settings). [10] The report must show
-the build it read.
 
 ### S79 (master) and D13 (each user database): public-key inventory
 
@@ -113,7 +115,9 @@ of this list: TDE databases and encrypted backups need it to restore."
 ## Build notes (next step)
 
 1. Tests first: the guard accepts each query; no verdict or report text contains
-   "safe", "ready" or "compliant"; a failed check shows as not run.
+   "safe", "ready" or "compliant"; a failed check shows as not run. A NULL
+   edition or version, any Windows banner, and a build of 0, -1 or unreadable
+   text never give `NOT POSSIBLE` on SQL Server 2022 or later.
 2. Redaction must cover certificate and key names (same treatment as S29).
 3. Add `docs/checks.md` entries with the limits above.
 4. Lab: one assert per check, registered for lab proofs. Changing the shared lab
@@ -134,6 +138,7 @@ of this list: TDE databases and encrypted backups need it to restore."
 9. https://learn.microsoft.com/en-us/azure/well-architected/security/encryption
 10. https://learn.microsoft.com/en-us/sql/t-sql/functions/version-transact-sql-configuration-functions
 11. https://techcommunity.microsoft.com/blog/post-quantum-crypto-tech-blog/windows-tls-1-3-and-post-quantum-crypto-faq/4556389
-12. https://github.com/dotnet/SqlClient (tests/tools/TDS/TDS/TDSVersion.cs)
+12. https://github.com/dotnet/SqlClient/blob/main/src/Microsoft.Data.SqlClient/tests/tools/TDS/TDS/TDSVersion.cs
 13. https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tds/6809de85-1665-44ad-a459-6f6621e02257
 14. https://www.dbi-services.com/blog/sql-server-are-you-really-post-quantum-compliant-if-you-run-sql-server-2025 (third party)
+15. https://learn.microsoft.com/windows/release-health/windows-server-release-info
