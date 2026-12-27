@@ -35,6 +35,14 @@ def lab_after():
     return d
 
 
+def no_restart(before, after):
+    """Give both runs uptimes that show one startup, long before the first run."""
+    before["started"], after["started"] = "2026-11-17T09:00:00", "2026-11-27T09:00:00"
+    before["results"]["server"]["S01"]["rows"][0][5] = "1000"
+    after["results"]["server"]["S01"]["rows"][0][5] = "1240"
+    return before, after
+
+
 def by(diff, status):
     return sorted((x["check"], x["scope"]) for x in diff["items"] if x["status"] == status)
 
@@ -320,7 +328,7 @@ class LabCompareTests(unittest.TestCase):
         # Full S21 list before, a new slow file after: unknown, but proven open after.
         def s21(i):
             return ["DemoShop", f"f{i}", "ROWS", "1000", "25", "1", "1"]
-        before, after = lab_before(), lab_after()
+        before, after = no_restart(lab_before(), lab_after())
         for d in (before, after):
             for c in ("S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S13"):
                 if c in d["results"]["server"]:
@@ -388,7 +396,7 @@ class LabCompareTests(unittest.TestCase):
     def test_capped_list_ranked_out_is_unknown(self):
         def s13(i):
             return ["DemoShop", f"[t{i}]", "[a]", "", "", str(100 + i)]
-        before, after = lab_before(), lab_after()
+        before, after = no_restart(lab_before(), lab_after())
         before["results"]["server"]["S13"]["rows"] = [s13(i) for i in range(10)]
         after["results"]["server"]["S13"]["rows"] = [s13(i) for i in range(1, 11)]
         st = {x["before"][1]: x["status"] for x in compare(before, after)["items"]
@@ -403,7 +411,7 @@ class LabCompareTests(unittest.TestCase):
     def test_duplicate_key_rows_ignore_order(self):
         r1 = ["DemoShop", "[t]", "[a]", "", "", "100"]
         r2 = ["DemoShop", "[t]", "[a]", "", "", "200"]
-        before, after = lab_before(), lab_after()
+        before, after = no_restart(lab_before(), lab_after())
         before["results"]["server"]["S13"]["rows"] = [r1, r2]
         after["results"]["server"]["S13"]["rows"] = [r2, r1]
         self.assertEqual([x["status"] for x in compare(before, after)["items"] if x["check"] == "S13"],

@@ -12,15 +12,18 @@ Status per item:
   new        - absent in BEFORE, present in AFTER, and BEFORE really ran it there
   unchanged  - in both, same values
   changed    - in both (same key), but some non-key value differs (still open)
-  unknown    - the check errored or the database was not checked in one run, so
-               the tool cannot say. An error is never reported as a fix.
+  unknown    - the check errored, the database was not checked in one run, or a
+               server restart emptied the counters the check reads, so the tool
+               cannot say. An error is never reported as a fix.
 
 Read-only: it reads two JSON files and writes two new files. It never connects
 to a server. It refuses to overwrite an existing report.
 """
 import argparse
+import datetime
 import json
 import os
+import re
 import sys
 
 from .checks import DB_CHECKS, SERVER_CHECKS
@@ -228,6 +231,25 @@ WINDOWED["S29"] = ("after: backup history may have been purged or the last encry
 # log is backed up, and can drop again before the next run, so a vanished row is unknown.
 WINDOWED["S31"] = ("after: free space is one reading and can drop again; confirm the cause was "
                    "fixed or capacity was added")
+# S22 lists rows of msdb.dbo.suspect_pages. A row leaves the list when the page was restored or
+# repaired, but also when somebody deleted old rows, and the run cannot tell these apart.
+WINDOWED["S22"] = ("after: no longer listed; the page may have been restored or repaired, but the row may also "
+                   "only have been deleted from msdb or fallen out of the top 20. Confirm with a clean "
+                   "DBCC CHECKDB")
+# Checks that read counters or caches which a server restart empties. After a restart a
+# vanished row is no proof of a fix. D05 can also appear only because of the restart: it lists
+# indexes with 0 reads, and the restart set that counter back to 0.
+RESTART_CHECKS = {"S13", "S21", "S54", "D05"}
+RESTART_NEW = {"D05"}
+# uptime_h counts hour boundaries in the server's local time. That is up to 1 h off, and it moves
+# with the server's UTC offset: 1 h for daylight saving, more when the zone itself changes. No
+# change can be larger than 26 h (UTC-12 to UTC+14). One more hour is room for small clock errors.
+RESTART_MARGIN_H = 28
+# Older files hold only the local time of the machine that ran the kit. Two machines can be
+# 26 h apart too, and a daylight-saving change stays inside that range.
+ZONE_MARGIN_H = 26
+RESTART_NOTE = "the server restarted between the runs: the after values count from the last restart"
+NOT_KNOWN = "Check not known to this compare tool"
 STATUSES = ("new", "fixed", "changed", "unchanged", "unknown")
 # Checks whose row names an unordered pair: (IX_A, IX_B) and (IX_B, IX_A) are the
 # same finding. D02 orders the pair by index_id, which a drop/recreate can flip.
@@ -256,6 +278,13 @@ def _validate(data, label):
     skipped = data.get("skipped_dbs", [])
     if not isinstance(skipped, list) or not all(isinstance(d, str) for d in skipped):
         raise CompareError(f"{label}: malformed skipped_dbs list")
+    if "kit" in data:  # absent in files made before the kit recorded it
+        kit = data["kit"]
+        if not (isinstance(kit, dict) and isinstance(kit.get("version"), str)
+                and re.fullmatch(r"[0-9A-Za-z.+-]{1,40}", kit["version"])
+                and isinstance(kit.get("checks_sha256"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", kit["checks_sha256"])):
+            raise CompareError(f"{label}: malformed kit entry")
     for db in data["dbs"]:
         if not isinstance(db, str) or not isinstance(res["db"].get(db), dict):
             raise CompareError(f"{label}: database entry missing or malformed")
@@ -359,13 +388,122 @@ def _pair(bl, al):
 def _db_of(chk, row):
     if "database" in chk["cols"]:
         return row[chk["cols"].index("database")]
+    # S50 and S52 call it "name"; their rows for the server option and for hidden databases are not databases.
+    kind = {"S50": "containment", "S52": "scope"}.get(chk["id"])
+    if kind and row[chk["cols"].index(kind)] not in ("(instance)", "unknown"):
+        return row[chk["cols"].index("name")]
     return None
+
+
+def _uptime_h(data):
+    """Hours since startup from S01, or None when the run does not hold a usable value."""
+    chk = next(c for c in SERVER_CHECKS if c["id"] == "S01")
+    rows, _ = _result(data, chk, True, INSTANCE)
+    up = rows[0][chk["cols"].index("uptime_h")] if rows else ""
+    return int(up) if re.fullmatch(r"[0-9]{1,9}", up) else None
+
+
+def _hours_between(before, after):
+    """(hours between the two starts, how far off that can be), or None when it cannot be read."""
+    for key, utc, margin in (("started_utc", True, 0), ("started", False, ZONE_MARGIN_H)):
+        if utc and not (key in before and key in after):
+            continue  # an older kit made one of the files: use the local times of both
+        try:
+            times = [datetime.datetime.fromisoformat(d.get(key)) for d in (before, after)]
+        except (TypeError, ValueError):
+            return None
+        if any(t.utcoffset() != (datetime.timedelta(0) if utc else None) for t in times):
+            return None
+        return (times[1] - times[0]).total_seconds() / 3600, margin
+    return None
+
+
+def _restarted(before, after):
+    """True: the server restarted between the runs. False: it did not. None: cannot say.
+
+    True: the after run saw a shorter uptime than the time since the before run, or than the
+    before run saw. False: the server was up longer than the time between the runs, and both
+    uptimes point to the same startup time. All of it needs the clocks to be right, so every
+    case inside the margins is None.
+    """
+    span = _hours_between(before, after)
+    b_up, a_up = _uptime_h(before), _uptime_h(after)
+    if span is None or a_up is None:
+        return None
+    hours, zone = span
+    if hours < zone:  # the files may be in the wrong order
+        return None
+    margin = zone + RESTART_MARGIN_H
+    if a_up < hours - margin or (b_up is not None and a_up < b_up - RESTART_MARGIN_H):
+        return True
+    if b_up is not None and a_up > hours + margin and abs(a_up - b_up - hours) <= margin:
+        return False
+    return None
+
+
+def _restart_why(chk, status, restarted):
+    """Reason a counter-based row cannot count as 'fixed' or 'new', or None."""
+    if restarted is False or chk["id"] not in (RESTART_CHECKS if status == "fixed" else RESTART_NEW):
+        return None
+    said = ("the server restarted between the runs" if restarted
+            else "a restart between the runs cannot be ruled out")
+    if status == "fixed":
+        return (f"after: not seen since startup, but {said}; a restart empties these counters, "
+                "so this is no proof of a fix")
+    return (f"after: no reads since startup, but {said}; a restart sets the read counter to 0, "
+            "so this is no proof of a new item")
 
 
 def _dblist_error(data):
     """The run's database-list error text, or None when the list was read."""
     r = data["results"]["server"].get("DBLIST")
     return r["error"] if r else None
+
+
+def _kit_warnings(before, after):
+    """Say so when the files do not show that one kit made both."""
+    b, a = before.get("kit"), after.get("kit")
+    risk = "A check that differs between kits can add or drop rows although nobody changed the server."
+    if b is None or a is None:
+        who = ("before file and the after file do" if b is a else
+               "before file does" if b is None else "after file does")
+        return [f"the {who} not say which kit version made it (older kit). {risk}"]
+    if (b["version"], b["checks_sha256"]) != (a["version"], a["checks_sha256"]):
+        said = ["version {}, checks {}".format(k["version"], k["checks_sha256"][:12]) for k in (b, a)]
+        return [f"the two files come from different kits (before: {said[0]}; after: {said[1]}). {risk}"]
+    return []
+
+
+def _unknown_checks(before, after):
+    """Items for results in a file that this tool does not compare: never leave them out silently.
+
+    That is a check this tool does not know, or a database that the file's own list does not name.
+    """
+    known = {True: {c["id"] for c in SERVER_CHECKS} | {"DBLIST"}, False: {c["id"] for c in DB_CHECKS}}
+    found = {}
+    for side, data in (("before", before), ("after", after)):
+        res = data["results"]
+        for is_server, scope, checks in ([(True, INSTANCE, res["server"])]
+                                         + [(False, d, checks) for d, checks in res["db"].items()]):
+            for cid, r in checks.items() if isinstance(checks, dict) else ():
+                if cid in known[is_server]:
+                    continue
+                if isinstance(r, dict) and "error" in r:
+                    what = "check error: " + str(r["error"])[:200]
+                elif isinstance(r, dict) and isinstance(r.get("rows"), list):
+                    what = f"{len(r['rows'])} row(s)"
+                else:
+                    what = "result malformed"
+                found.setdefault((cid, scope), []).append(f"{side}: {what}")
+    items = [(cid[:100], NOT_KNOWN, scope, "; ".join(sides) + "; not compared: use the compare tool of the kit "
+              "that made the file") for (cid, scope), sides in found.items()]
+    for side, data in (("before", before), ("after", after)):
+        items += [("DBLIST", "Database result that is not in the file's database list", d,
+                   f"{side}: the file holds results for this database but does not list it; they are not compared")
+                  for d in data["results"]["db"] if d not in data["dbs"]]
+    return [{"check": cid, "title": title, "severity": "high", "area": "Coverage", "scope": scope, "cols": [],
+             "status": "unknown", "before": None, "after": None, "reason": reason}
+            for cid, title, scope, reason in items]
 
 
 def _why_not_fixed(chk, row, before, after, a_rows):
@@ -441,7 +579,8 @@ def open_after(after):
 
 
 def compare(before, after):
-    items = []
+    items = _unknown_checks(before, after)
+    restarted = _restarted(before, after)
     b_dberr, a_dberr = _dblist_error(before), _dblist_error(after)
     if b_dberr is not None or a_dberr is not None:
         # The database inventory itself is a gap: show it, so that the per-database
@@ -498,14 +637,14 @@ def compare(before, after):
                     extra = {}
                     if b is None:
                         why = (_why_not_new(chk, a, before, after, b_rows) if is_server
-                               else _capped_why(chk, b_rows, "before", a))
+                               else _capped_why(chk, b_rows, "before", a)) or _restart_why(chk, "new", restarted)
                         if why:
                             st, extra = "unknown", {"reason": why}
                         else:
                             st = "new"
                     elif a is None:
                         why = (_why_not_fixed(chk, b, before, after, a_rows) if is_server
-                               else _capped_why(chk, a_rows, "after", b))
+                               else _capped_why(chk, a_rows, "after", b)) or _restart_why(chk, "fixed", restarted)
                         if why:
                             st, extra = "unknown", {"reason": why}
                         else:
@@ -514,13 +653,18 @@ def compare(before, after):
                         st = "unchanged"
                     else:
                         st = "changed"
+                    if restarted and st != "unknown" and chk["id"] in RESTART_CHECKS:
+                        extra = {"note": RESTART_NOTE}
                     items.append(dict(base, severity=row_severity(chk, a if a is not None else b),
                                       status=st, before=b, after=a, **extra))
     items.sort(key=lambda x: (STATUSES.index(x["status"]), SEV_ORDER[x["severity"]], x["check"], x["scope"]))
     counts = {s: sum(1 for x in items if x["status"] == s) for s in STATUSES}
     open_by_sev = open_after(after)
-    return {"before": {"started": before.get("started"), "dbs": before["dbs"]},
-            "after": {"started": after.get("started"), "dbs": after["dbs"]},
+    return {"before": {"started": before.get("started"), "dbs": before["dbs"], "kit": before.get("kit")},
+            "after": {"started": after.get("started"), "dbs": after["dbs"], "kit": after.get("kit")},
+            "warnings": _kit_warnings(before, after),
+            "restart": {True: "yes", False: "no", None: "unknown"}[restarted],
+            "uptime_after_h": _uptime_h(after),
             "counts": counts, "open_by_severity": open_by_sev, "items": items}
 
 
@@ -537,6 +681,13 @@ def render_markdown(diff, title="SQL Server Health Check - Re-check comparison")
     L = [f"# {title}", ""]
     L.append(f"- Before run: {esc(diff['before']['started'])}, {len(diff['before']['dbs'])} user database(s).")
     L.append(f"- After run: {esc(diff['after']['started'])}, {len(diff['after']['dbs'])} user database(s).")
+    L += [f"- WARNING: {esc(w)}" for w in diff["warnings"]]
+    if diff["restart"] == "yes":
+        L.append(f"- Restart: the server restarted between the runs (up {diff['uptime_after_h']} h at the after run). "
+                 "That empties the counters of S13, S21, S54 and D05.")
+    elif diff["restart"] == "unknown":
+        L.append("- Restart: the uptimes in the files do not settle it, so a restart between the runs cannot be "
+                 "ruled out. It would empty the counters of S13, S21, S54 and D05.")
     gone = [d for d in diff["before"]["dbs"] if d not in diff["after"]["dbs"]]
     added = [d for d in diff["after"]["dbs"] if d not in diff["before"]["dbs"]]
     if gone:
@@ -550,8 +701,10 @@ def render_markdown(diff, title="SQL Server Health Check - Re-check comparison")
           f"{c['unknown']} unknown.**", "",
           f"Still open after (finding rows seen in the after run): {o['high']} high, {o['medium']} medium, "
           f"{o['low']} low.", ""]
+    if any(x["title"] == NOT_KNOWN for x in diff["items"]):
+        L += ["Checks that this tool does not know are listed as unknown and are not in these open counts.", ""]
     heads = {"fixed": "Fixed", "new": "New since the first run", "changed": "Still open, details changed",
-             "unchanged": "Still open, unchanged", "unknown": "Could not compare (check error or not checked)"}
+             "unchanged": "Still open, unchanged", "unknown": "Could not compare (each line says why)"}
     for st in STATUSES:
         group = [x for x in diff["items"] if x["status"] == st]
         if not group:
@@ -559,7 +712,7 @@ def render_markdown(diff, title="SQL Server Health Check - Re-check comparison")
         L += ["", f"## {heads[st]} ({len(group)})", ""]
         for x in group:
             where = esc(x["scope"])
-            line = f"- **{x['severity'].upper()}** {x['check']} {x['title']} - {where}"
+            line = f"- **{x['severity'].upper()}** {esc(x['check'])} {x['title']} - {where}"
             if st == "changed":
                 line += f": before {_row_text(x['cols'], x['before'])}; after {_row_text(x['cols'], x['after'])}"
             else:
@@ -567,9 +720,13 @@ def render_markdown(diff, title="SQL Server Health Check - Re-check comparison")
                 line += f": {_row_text(x['cols'], row)}"
             if st == "unknown":
                 line += f" ({esc(x['reason'])})"
+            elif x.get("note"):
+                line += f" ({esc(x['note'])})"
             L.append(line)
-    L += ["", "---", "Generated by sql-healthcheck-kit compare. Uptime-based checks (S13, S21, D05) reset at "
-          "restart: a 'fixed' there may only mean the counters were cleared. S24 (failed Agent jobs) "
+    L += ["", "---", "Generated by sql-healthcheck-kit compare. S13, S21, S54 and D05 read counters or "
+          "caches that a restart empties; they can also be cleared without one (for example when a database "
+          "goes offline or the plan cache is cleared), which this report cannot see. S22 (suspect pages) never "
+          "shows 'fixed': the msdb list can be cleaned by hand. S24 (failed Agent jobs) "
           "never shows 'fixed': a failure that drops out may only have aged out of the 7-day window."]
     return "\n".join(L) + "\n"
 
@@ -586,6 +743,8 @@ def main(argv=None):
     except (CompareError, OSError) as e:
         print(f"compare failed: {e}", file=sys.stderr)
         return 2
+    for w in diff["warnings"]:
+        print(f"warning: {w}", file=sys.stderr)
     os.makedirs(a.out, exist_ok=True)
     rp, jp = os.path.join(a.out, "compare.md"), os.path.join(a.out, "compare.json")
     for path in (rp, jp):
