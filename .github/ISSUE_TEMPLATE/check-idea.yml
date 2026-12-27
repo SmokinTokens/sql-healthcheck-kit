@@ -1,0 +1,45 @@
+name: Idea for a check
+description: Suggest something that the kit should look for.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. **Never attach `results.json` or a report** (`report.md`, `report.html`), and do not paste parts of them. They can hold names and query text from your server.
+
+        Each check is one read-only `SELECT`. The [list of checks](https://github.com/SmokinTokens/sql-healthcheck-kit/blob/main/docs/checks.md) shows what exists today.
+  - type: textarea
+    id: finds
+    attributes:
+      label: What should the check find?
+      description: Say what can go wrong on a server when nobody notices it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Where does SQL Server show it?
+      description: Names of system views or columns, or a link to a Microsoft page. Leave this empty if you do not know.
+      render: text
+  - type: input
+    id: sql-server-version
+    attributes:
+      label: SQL Server version
+      description: The version or versions that you use.
+      placeholder: "SQL Server 2022"
+    validations:
+      required: true
+  - type: input
+    id: check-id
+    attributes:
+      label: Closest check ID
+      description: The ID of a check that does something close to this, if there is one.
+      placeholder: "S22"
+  - type: checkboxes
+    id: private-data
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed server names, logins, query text and passwords
+          required: true
