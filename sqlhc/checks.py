@@ -15,6 +15,29 @@ PRIV_PROBE (server) and DB_PRIV_PROBE (each database) run first; see runner.coll
 severity 'info' checks are context only and never become findings.
 """
 
+# S79 (master) and D13 (each user database): the same public-key inventory. Without VIEW DEFINITION
+# the catalog views hide objects without an error, so the last branch marks the list as not judged.
+# S79 names master in that test and D13 uses DB_NAME(), so the two SQL texts stay distinct.
+# https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-certificates-transact-sql
+# https://learn.microsoft.com/sql/relational-databases/system-catalog-views/sys-asymmetric-keys-transact-sql
+PUBLIC_KEYS = {
+    "area": "Security",
+    "sql": """SELECT 'certificate', name, 'not shown by the catalog', key_length
+FROM sys.certificates WHERE name NOT LIKE N'##%'
+UNION ALL
+SELECT 'asymmetric key', name, ISNULL(algorithm_desc, 'unknown'), key_length
+FROM sys.asymmetric_keys WHERE name NOT LIKE N'##%'
+UNION ALL
+SELECT 'unknown', 'unknown', 'unknown', 0
+WHERE ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION'), 0) <> 1""",
+    "cols": ["object", "name", "algorithm", "key_length"], "severity": "info",
+    "unjudged": {"col": "object", "value": "unknown",
+                 "error": "not judged: this login has no VIEW DEFINITION here, so keys and certificates may be hidden"},
+    "note": "Public-key objects for your cryptography inventory. RSA of any length is not post-quantum. Do "
+            "not drop or replace a certificate or key because of this list: TDE databases and encrypted "
+            "backups need it to restore.",
+}
+
 SERVER_CHECKS = [
     {
         "id": "S01", "title": "Server version and uptime", "area": "Inventory",
@@ -3610,6 +3633,52 @@ ORDER BY 1""",
                "reads sys.configurations only, not trace files, audit delivery, retention, login statistics, "
                "effective permissions or certification requirements.",
     },
+    {
+        # Post-quantum context (docs/checks.md). Only two verdicts exist. NOT POSSIBLE comes from
+        # the SQL Server version or from 2022 on Linux, never from the Windows build in @@VERSION,
+        # which can differ from the operating system. Every input is tested with IS NULL first, so
+        # a missing value can never fall through to a negative verdict.
+        # https://learn.microsoft.com/sql/relational-databases/security/networking/tls-1-3
+        # https://learn.microsoft.com/sql/relational-databases/security/networking/tds-8
+        # https://learn.microsoft.com/security/saf/foundations/tls-1-3
+        # https://learn.microsoft.com/windows/release-health/windows-server-release-info
+        "id": "S77", "title": "Hybrid post-quantum TLS: not possible on this version or platform, or unknown",
+        "area": "Security",
+        "sql": """SELECT CAST(o.major AS varchar(4)), ISNULL(CAST(b.build AS varchar(10)), 'unknown'),
+ CASE
+  WHEN o.edition IS NULL OR o.edition NOT IN (2, 3, 4) OR o.major IS NULL THEN 'UNKNOWN: edition or version not assessed'
+  WHEN o.major < 16 THEN 'NOT POSSIBLE: SQL Server older than 2022 has no TLS 1.3'
+  WHEN o.banner LIKE N'%on Linux%' AND o.major = 16 THEN 'NOT POSSIBLE: SQL Server 2022 on Linux has no TLS 1.3'
+  WHEN o.banner LIKE N'%on Linux%' THEN 'UNKNOWN: Linux TLS library settings are not visible'
+  WHEN o.banner LIKE N'%on Windows%' AND b.build IN (14393, 17763, 20348) THEN 'UNKNOWN: reported Windows Server build has no hybrid groups, confirm the OS on the host'
+  ELSE 'UNKNOWN: update level, enabled groups and negotiated group are not visible'
+ END
+FROM (SELECT CAST(SERVERPROPERTY('EngineEdition') AS int) AS edition,
+  CAST(SERVERPROPERTY('ProductMajorVersion') AS int) AS major, @@VERSION AS banner) o
+CROSS APPLY (SELECT NULLIF(CHARINDEX(N'(Build ', o.banner), 0) + 7 AS s) p
+CROSS APPLY (SELECT TRY_CAST(SUBSTRING(o.banner, p.s, NULLIF(CHARINDEX(N':', o.banner, p.s), 0) - p.s) AS int) AS build) b""",
+        "cols": ["major_version", "reported_windows_build", "verdict"], "severity": "info",
+        "note": "NOT POSSIBLE: this SQL Server version or platform has no TLS 1.3, so it cannot use hybrid "
+                "post-quantum TLS. UNKNOWN: this check cannot tell. T-SQL does not show the TLS version, the "
+                "enabled groups or the negotiated group of a connection. The Windows build comes from "
+                "@@VERSION and may differ from the operating system.",
+    },
+    {
+        # protocol_version is shown as stored: Microsoft does not document which value means TDS 8.0.
+        # https://learn.microsoft.com/sql/relational-databases/system-dynamic-management-objects/sys-dm-exec-connections-transact-sql
+        "id": "S78", "title": "Current T-SQL connections: protocol value, encryption and transport",
+        "area": "Security",
+        "sql": """SELECT CONVERT(varchar(10), CONVERT(binary(4), protocol_version), 1), encrypt_option, net_transport, COUNT(*)
+FROM sys.dm_exec_connections
+WHERE protocol_type = 'TSQL'
+GROUP BY protocol_version, encrypt_option, net_transport""",
+        "cols": ["protocol_version", "encrypt_option", "transport", "connections"], "severity": "info",
+        "note": "A snapshot of current connections, this collector's own included. protocol_version is shown "
+                "as stored and is not translated to a TDS version. encrypt_option says whether a connection "
+                "is encrypted, not which TLS version or key exchange group it used.",
+    },
+    {**PUBLIC_KEYS, "id": "S79", "title": "Certificates and asymmetric keys in master",
+     "sql": PUBLIC_KEYS["sql"].replace("DB_NAME()", "N'master'")},
 ]
 
 DB_CHECKS = [
@@ -3884,6 +3953,7 @@ ORDER BY x.ord, x.sort_mods DESC, x.table_name, x.stats_name""",
                 "result is unknown, not clean; do not add the reader to db_owner or db_ddladmin just for this "
                 "check. A top-50 list is not a full inventory."),
     },
+    {"id": "D13", "title": "Certificates and asymmetric keys", **PUBLIC_KEYS},
 ]
 
 # Privilege probe: read-only functions only. The runner refuses to run when the

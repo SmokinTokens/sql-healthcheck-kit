@@ -9,7 +9,7 @@ import html
 import re
 
 from .checks import DB_CHECKS, SERVER_CHECKS
-from .runner import errors_of, findings_of, partial_reads
+from .runner import DB_CONTEXT, NOT_PRESENT, SERVER_CONTEXT, errors_of, findings_of, partial_reads
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -164,17 +164,26 @@ def render_html(data, title="SQL Server Health Check"):
                  f'<p class="fix"><b>Fix:</b> {h(chk.get("fix", ""))}</p></section>')
 
     P.append("<h2>Context (no action implied)</h2>")
-    for cid in ("S12", "S14", "S45"):
+    for cid in SERVER_CONTEXT:
         chk = next(c for c in SERVER_CHECKS if c["id"] == cid)
-        r = res["server"][cid]
+        r = res["server"].get(cid, NOT_PRESENT)
         # An errored context check is not an empty list: say so instead of an empty table.
         body = (f"<p>Not available: {h(r['error'])} (see Check errors).</p>" if "error" in r
                 else _table(chk["cols"], r.get("rows", [])))
-        P.append(f'<section class="card info"><h3>{cid} {h(chk["title"])}</h3>' + body + "</section>")
+        note = f'<p>{h(chk["note"])}</p>' if "note" in chk else ""
+        P.append(f'<section class="card info"><h3>{cid} {h(chk["title"])}</h3>' + body + note + "</section>")
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
         P.append(f'<section class="card info"><h3>D06 File sizes - {h(db)}</h3>'
                  + _table(d06["cols"], res["db"][db]["D06"].get("rows", [])) + "</section>")
+    d13 = next(c for c in DB_CHECKS if c["id"] == DB_CONTEXT)
+    for db in data["dbs"]:
+        r = res["db"][db].get(DB_CONTEXT, NOT_PRESENT)
+        if "error" in r or r.get("rows"):
+            body = (f"<p>Not available: {h(r['error'])} (see Check errors).</p>" if "error" in r
+                    else _table(d13["cols"], r["rows"]))
+            P.append(f'<section class="card info"><h3>{DB_CONTEXT} {h(d13["title"])} - {h(db)}</h3>'
+                     + body + f'<p>{h(d13["note"])}</p></section>')
     if errors:
         P.append("<h2>Check errors</h2><ul>" +
                  "".join(f"<li>{h(cid)}: {h(e)}</li>" for cid, e in errors) + "</ul>")

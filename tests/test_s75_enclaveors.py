@@ -165,7 +165,7 @@ class CatalogTests(unittest.TestCase):
         ids = [c["id"] for c in SERVER_CHECKS]
         self.assertEqual(ids[ids.index("S74") + 1], "S75")
         self.assertEqual(len({c["id"] for c in SERVER_CHECKS + DB_CHECKS}), len(SERVER_CHECKS + DB_CHECKS))
-        self.assertEqual(len(SERVER_CHECKS + DB_CHECKS), 80)
+        self.assertEqual(len(SERVER_CHECKS + DB_CHECKS), 84)
 
     def test_reads_sys_configurations_only(self):
         self.assertEqual(set(re.findall(r"FROM\s+(sys\.[a-z_]+)", S75["sql"])), {"sys.configurations"})

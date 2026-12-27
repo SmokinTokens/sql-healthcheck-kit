@@ -803,6 +803,11 @@ case "$C2READ" in ''|*[!A-Za-z0-9\(\)\ \|\;-]*) echo "FAIL: could not read C2 an
 python3 "$HERE/assert-c2criteria.py" "$OUT/results.json" "$C2READ"
 PASSED_ASSERTIONS+=("lab/assert-c2criteria.py")
 
+# Proof 50: post-quantum context (S77, S78) and the public-key inventory (S79, D13). No seed of its
+# own: it uses the certificates of seed-certs.sql. Windows and TDS 8.0 are not covered by this lab.
+python3 "$HERE/assert-pqc.py" "$OUT/results.json"
+PASSED_ASSERTIONS+=("lab/assert-pqc.py")
+
 # seed-cdc.sql planted CdcOn (sys.sp_cdc_enable_db) and the CdcControl control (defaults).
 CDCFLAGS=$(cdc_read) || exit 1
 echo "ok: change data capture and replication flags (sa, sys.databases, before and after the reader's run): $(printf '%s' "$CDCFLAGS" | tr -cd ';' | wc -c) database(s)"
