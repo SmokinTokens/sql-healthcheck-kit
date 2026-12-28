@@ -93,6 +93,9 @@ IMPACT = {
     "S74": "Tempdb metadata and backup algorithm selections merit owner review of memory, feature limits, workload and restore compatibility; a listing can include default MS_XPRESS or a pending change, not an observed fault.",
     "S75": "These Always Encrypted enclave and OPENROWSET statistics settings merit owner review; a change may be pending, enclave startup is not verified, and the OPENROWSET option's exact scope is undocumented.",
     "S76": "C2 auditing and Common Criteria settings affect audit storage, memory reuse and permission precedence; a change may be pending or required by policy, so review each with its owner rather than disabling it.",
+    "S77": "This shows only whether the SQL Server version or platform rules out hybrid post-quantum TLS, and anything else is unknown.",
+    "S78": "This lists the current connections by protocol value, encryption and transport, for context only.",
+    "S79": "This lists the certificates and asymmetric keys in master for a cryptography inventory, for context only.",
     "D01": "Large tables without a clustered index may get slower to read and may waste disk space as rows change, unless they are staging tables by design.",
     "D02": "These indexes share the same key columns and may be duplicates, which may add avoidable work to every write and extra disk space until their full definitions are reviewed.",
     "D03": "These indexes may overlap, which may add write work and disk use that one index could cover; review their full definitions and usage before changing any.",
@@ -105,6 +108,7 @@ IMPACT = {
     "D10": "At its last checkpoint SQL Server recorded a reason it could not reuse space in this database's transaction log; if that reason persists, the log can keep growing until the disk or file limit is hit and writes stop.",
     "D11": "Query Store is off, read-only, in error or not in the mode that was requested here, so new query and plan history may not be saved for later performance troubleshooting.",
     "D12": "Automatic statistics updates are off, some statistics are over a week old and past SQL Server's refresh point (plans may get slower), or this login could not read some statistics.",
+    "D13": "This lists the certificates and asymmetric keys of each user database for a cryptography inventory, for context only.",
 }
 
 

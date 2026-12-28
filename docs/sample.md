@@ -1,6 +1,6 @@
 # SQL Server Health Check (sample, demo data)
 
-- Run: 2026-01-15T09:00:00, 2.3 s, 68 instance checks + 12 per-database checks over 1 user database(s).
+- Run: 2026-01-15T09:00:00, 2.3 s, 71 instance checks + 13 per-database checks over 1 user database(s).
 - Server: SQL Server 16.0.4305.5 RTM, Developer Edition \(64\-bit\), 4 CPUs, 16384 MB RAM, up 0 h.
 - Access: catalog views and DMVs only, sent as SELECT statements. No user table rows read; no data or settings changed.
 - Query text: literals redacted (strings, numbers, hex replaced with ?).
@@ -632,6 +632,33 @@ Note: 2 check(s) could not run, so this summary may miss risks. See Check errors
 |---|---|---|---|---|---|
 | lab\_ddl\_createdb | 583673127 | SQL\_TRIGGER | 1 | 2026\-12\-06 22:34:34 | 2026\-12\-06 22:34:34 |
 | tr\_MScdc\_db\_ddl\_event | 599673184 | SQL\_TRIGGER | 2 | 2026\-12\-06 22:34:35 | 2026\-12\-06 22:34:35 |
+
+### S77 Hybrid post-quantum TLS: not possible on this version or platform, or unknown
+
+| major_version | reported_windows_build | verdict |
+|---|---|---|
+| 16 | unknown | NOT POSSIBLE: SQL Server 2022 on Linux has no TLS 1.3 |
+
+NOT POSSIBLE: this SQL Server version or platform has no TLS 1.3, so it cannot use hybrid post-quantum TLS. UNKNOWN: this check cannot tell. T-SQL does not show the TLS version, the enabled groups or the negotiated group of a connection. The Windows build comes from @@VERSION and may differ from the operating system.
+
+### S78 Current T-SQL connections: protocol value, encryption and transport
+
+| protocol_version | encrypt_option | transport | connections |
+|---|---|---|---|
+| 0x74000004 | TRUE | TCP | 1 |
+
+A snapshot of current connections, this collector's own included. protocol_version is shown as stored and is not translated to a TDS version. encrypt_option says whether a connection is encrypted, not which TLS version or key exchange group it used.
+
+### S79 Certificates and asymmetric keys in master
+
+| object | name | algorithm | key_length |
+|---|---|---|---|
+| certificate | LabBackupCert | not shown by the catalog | 3072 |
+| certificate | LabSafeCert | not shown by the catalog | 3072 |
+| certificate | LabTdeCert | not shown by the catalog | 3072 |
+| certificate | LabUnusedCert | not shown by the catalog | 3072 |
+
+Public-key objects for your cryptography inventory. RSA of any length is not post-quantum. Do not drop or replace a certificate or key because of this list: TDE databases and encrypted backups need it to restore.
 
 ### D06 File sizes - DemoShop
 

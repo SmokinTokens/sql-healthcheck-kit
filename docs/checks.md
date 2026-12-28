@@ -100,6 +100,10 @@ Back to the [README](../README.md). See also a [sample report](sample.md).
 | ID | Check | Severity | Details |
 |---|---|---|---|
 | S01, S12, S14, S45, D06 | Inventory, top waits, top queries by CPU (redacted), enabled server-level DDL triggers, file sizes | context | [S45](#s44-s45) |
+| S77 | Whether this SQL Server version or platform rules out hybrid post-quantum TLS: `NOT POSSIBLE` or `UNKNOWN` | context | [S77](#post-quantum) |
+| S78 | Current T-SQL connections by stored `protocol_version` value, encryption and transport | context | [S78](#post-quantum) |
+| S79 | Certificates and asymmetric keys in `master`, for a cryptography inventory | context | [S79](#post-quantum) |
+| D13 | Certificates and asymmetric keys in each user database | context | [D13](#post-quantum) |
 
 ## Good to know
 
@@ -578,7 +582,7 @@ files in `sys.master_files` (visible through the granted `VIEW ANY DEFINITION`) 
 `sys.databases` row are counted in one `(not visible to this login)` row with state `unknown`, never
 reported clean.
 
-The per-database checks (D01-D12) skip every database that is not `ONLINE` or that the reader cannot
+The per-database checks (D01-D13) skip every database that is not `ONLINE` or that the reader cannot
 open; S41 shows the ones that are not `ONLINE` or not `MULTI_USER` (an `ONLINE` `MULTI_USER`
 database the reader is denied gets no S41 row). A `RESTRICTED_USER` database admits only `db_owner`,
 `dbcreator` and `sysadmin`, so the server refuses to open it for the reader (error 4060, `Cannot
@@ -2116,3 +2120,44 @@ more rights for this check.
 
 The executive summary then names each such database and how many statistics were skipped, and the
 run is never reported as clean.
+
+<a id="post-quantum"></a>
+
+### S77, S78, S79 and D13: post-quantum context
+
+These four are context, never findings. The kit never says a server is quantum-safe, ready or
+compliant, because T-SQL cannot show that. No new grants are needed.
+
+Hybrid ML-KEM key exchange needs TLS 1.3. SQL Server uses TLS 1.3 only with TDS 8.0
+(`Encrypt=Strict`), from SQL Server 2022 on Windows and from SQL Server 2025 on Linux
+([TLS 1.3](https://learn.microsoft.com/sql/relational-databases/security/networking/tls-1-3),
+[TDS 8.0](https://learn.microsoft.com/sql/relational-databases/security/networking/tds-8)). TDS 8.0
+can also run on TLS 1.2. Windows Server 2025 has the hybrid groups only after an update, and they are
+off by default ([TLS 1.3 foundations](https://learn.microsoft.com/security/saf/foundations/tls-1-3)).
+The client must support and enable a matching group too.
+
+S77 has two verdicts. `NOT POSSIBLE`: SQL Server older than 2022, or SQL Server 2022 on Linux.
+`UNKNOWN`: everything else, including Azure SQL platforms and a missing edition or version. It shows
+the Windows build from the `@@VERSION` banner so a person can confirm it on the host. The build never
+gives `NOT POSSIBLE`, because the banner may differ from the operating system.
+
+S78 groups `sys.dm_exec_connections` rows for T-SQL. It is a snapshot and includes the collector's
+own connections. `protocol_version` is shown as stored: Microsoft does not document which value means
+TDS 8.0. `encrypt_option` does not say which TLS version or key exchange group a connection used.
+
+S79 (`master`) and D13 (each user database) list certificates and asymmetric keys with their key
+length. System objects (`##...`) are left out, and `msdb` and `model` are not covered.
+`sys.certificates` has no algorithm column. RSA of any length is not post-quantum. Do not drop or
+replace a certificate or key because of this list: TDE databases and encrypted backups need it to
+restore. When the login has no `VIEW DEFINITION` in a database, the catalog views can hide objects
+without an error, so the check is stored as not judged instead of an empty list. A `DENY` on one
+certificate or key hides that object, and the check cannot see that.
+
+Not covered: the TLS version and group of any connection, which groups Windows or OpenSSL have
+enabled, the TLS server certificate, availability group and mirroring endpoints, linked servers and
+other outbound connections.
+
+Tests: the shipped SQL text runs on SQLite with stand-ins for the T-SQL functions. Lab proof 50
+(`lab/assert-pqc.py`) covers SQL Server 2022 on Linux only; Windows banners, strict connections and
+asymmetric keys have offline tests only. The lab ran S77, S78, S79 and D13 as the reader login on
+2026-12-27, and the sample report shows the lab's S77, S78 and S79 results with their proofs.

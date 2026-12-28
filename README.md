@@ -6,7 +6,7 @@ Markdown, as one self-contained HTML file with severity colours, and as JSON.
 
 **See a sample:** [Markdown](docs/sample.md) or [HTML](docs/sample.html) (demo data only).
 
-- **Read-only.** 80 checks, each a single `SELECT`. It never writes and never reads user table rows.
+- **Read-only.** 84 checks, each a single `SELECT`. It never writes and never reads user table rows.
 - **Nothing to install on the server.** You need Python 3.8+ and Microsoft's `sqlcmd` on Linux or
   macOS. On Windows, use WSL.
 - **Least privilege.** It runs as a small reader login and refuses a login with powerful rights.
@@ -95,10 +95,12 @@ limits, for example after a server restart.
 | Performance | Slow file I/O, missing indexes, top waits, stale statistics |
 | Schema | Heaps, duplicate and unused indexes, untrusted constraints |
 
-**[See all 80 checks](docs/checks.md)**, with severity, what each one reads, its limits and its fix.
+**[See all 84 checks](docs/checks.md)**, with severity, what each one reads, its limits and its fix.
 
 ## What it does not check (yet)
 
+- **Whether a connection used post-quantum TLS.** T-SQL cannot show it. S77, S78, S79 and D13 give
+  [context only](docs/checks.md#post-quantum), and the kit never says a server is quantum-safe.
 - **VLF counts before SQL Server 2016 SP2.** D09 then errors: `sys.dm_db_log_info` does not exist
   there, and the old way needs `DBCC LOGINFO`.
 - **Last good CHECKDB before SQL Server 2016 SP2.** S23 shows `UNKNOWN` there; the old way needs
@@ -126,7 +128,7 @@ What is different here:
 | | This kit | First Responder Kit |
 |---|---|---|
 | Install on the server | Nothing. Queries are sent from the client | Stored procedures, usually in `master` |
-| Checks | 80 single `SELECT` checks | Hundreds of checks across several procedures |
+| Checks | 84 single `SELECT` checks | Hundreds of checks across several procedures |
 | Login | Least-privilege reader; refuses to run as sysadmin or any write-capable login | Not restricted; some checks need high rights (e.g. trace-flag checks via `DBCC TRACESTATUS`) |
 | Output | One Markdown report, one self-contained HTML report, and JSON | Result sets in SSMS, optional output tables |
 | Query text | Literals redacted by default | Full query text and plans |

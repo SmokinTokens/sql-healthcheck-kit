@@ -1261,7 +1261,7 @@ class TransactionLogCheckTests(unittest.TestCase):
 
     def test_new_checks_sit_after_d06(self):
         ids = [c["id"] for c in DB_CHECKS]
-        self.assertEqual(ids[ids.index("D06") + 1:], ["D07", "D08", "D09", "D10", "D11", "D12"])
+        self.assertEqual(ids[ids.index("D06") + 1:], ["D07", "D08", "D09", "D10", "D11", "D12", "D13"])
 
     def test_findings_and_summary_include_log_checks(self):
         data = ReportTests().fake()
