@@ -1,0 +1,63 @@
+name: A check is wrong or fails
+description: A check shows a wrong result, stops with an error, or the tool does not start.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. **Never attach `results.json` or a report** (`report.md`, `report.html`), and do not paste parts of them. They can hold names and query text from your server.
+
+        Found a security problem? Do not use this form. Read the [security policy](https://github.com/SmokinTokens/sql-healthcheck-kit/security/policy).
+  - type: input
+    id: kit-version
+    attributes:
+      label: Kit version
+      description: 'Run this in the kit folder: `python3 -c "import sqlhc; print(sqlhc.__version__)"`'
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: sql-server-version
+    attributes:
+      label: SQL Server version
+      description: The version number and the edition only. The report shows them in its "Server" line.
+      placeholder: "16.0.4185.3, Developer Edition"
+    validations:
+      required: true
+  - type: input
+    id: check-id
+    attributes:
+      label: Check ID
+      description: The ID from the [list of checks](https://github.com/SmokinTokens/sql-healthcheck-kit/blob/main/docs/checks.md). If the tool did not start, write "did not start".
+      placeholder: "S22"
+    validations:
+      required: true
+  - type: input
+    id: sqlcmd-version
+    attributes:
+      label: sqlcmd version
+      description: 'Run `sqlcmd "-?"` and copy the version from the first lines.'
+      placeholder: "18.7.0001.1"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What is wrong?
+      description: What did you expect, and what did you get? Use made-up names, such as DB1 or LOGIN1.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: error-text
+    attributes:
+      label: Error text
+      description: Leave this empty if there is no error. A message from the server can hold a name or a path, so read it and replace those first.
+      render: text
+  - type: checkboxes
+    id: private-data
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed server names, logins, query text and passwords
+          required: true
