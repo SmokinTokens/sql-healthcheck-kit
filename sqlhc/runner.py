@@ -375,7 +375,7 @@ def findings_of(data):
                 out.append((dict(chk, severity=severity), "(instance)", rows))
     for db in data["dbs"]:
         for chk in DB_CHECKS:
-            r = res["db"][db][chk["id"]]
+            r = res["db"][db].get(chk["id"], {})
             if chk.get("severity", "info") != "info" and r.get("rows"):
                 out.append((chk, db, r["rows"]))
     out.sort(key=lambda f: (SEV_ORDER[f[0]["severity"]], f[0]["id"]))
@@ -393,7 +393,7 @@ def partial_reads(data):
             marker = chk.get("partial_marker")
             if not marker:
                 continue
-            for r in data["results"]["db"][db][chk["id"]].get("rows", []):
+            for r in data["results"]["db"][db].get(chk["id"], NOT_PRESENT).get("rows", []):
                 if r and r[0] == marker:
                     i = chk["partial_count_col"]
                     n = r[i] if len(r) > i and re.fullmatch(r"[0-9]{1,9}", str(r[i])) else "?"
@@ -407,7 +407,15 @@ def errors_of(data):
     errs += [(chk["id"], "not run: check not present in this result")
              for chk in SERVER_CHECKS if chk["id"] not in res["server"]]
     errs += [(f"{db}/{cid}", r["error"]) for db in data["dbs"] for cid, r in res["db"][db].items() if "error" in r]
+    errs += [(f"{db}/{chk['id']}", "not run: check not present in this result")
+             for db in data["dbs"] for chk in DB_CHECKS if chk["id"] not in res["db"][db]]
     return errs
+
+
+# Context checks shown in both reports, in this order; DB_CONTEXT follows the file sizes.
+SERVER_CONTEXT = ("S12", "S14", "S45", "S77", "S78", "S79")
+DB_CONTEXT = "D13"
+NOT_PRESENT = {"error": "not run: check not present in this result"}
 
 
 def render_markdown(data, title="SQL Server Health Check"):
@@ -480,16 +488,28 @@ def render_markdown(data, title="SQL Server Health Check"):
         L += ["", f"### {chk['id']} [{chk['severity'].upper()}] {chk['title']} ({chk['area']}, {esc(where)})", "",
               md_table(chk["cols"], rows), "", f"**Fix:** {chk.get('fix', '')}"]
     L += ["", "## Context (no action implied)"]
-    for cid in ("S12", "S14", "S45"):
+    for cid in SERVER_CONTEXT:
         chk = next(c for c in SERVER_CHECKS if c["id"] == cid)
-        r = res["server"][cid]
+        r = res["server"].get(cid, NOT_PRESENT)
         # An errored context check is not an empty list: say so instead of an empty table.
         body = (f"Not available: {esc(r['error'])} (see Check errors)." if "error" in r
                 else md_table(chk["cols"], r.get("rows", [])))
         L += ["", f"### {cid} {chk['title']}", "", body]
+        if "note" in chk:
+            L += ["", chk["note"]]
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
-        L += ["", f"### D06 File sizes - {esc(db)}", "", md_table(d06["cols"], res["db"][db]["D06"].get("rows", []))]
+        r = res["db"][db].get("D06", NOT_PRESENT)
+        body = (f"Not available: {esc(r['error'])} (see Check errors)." if "error" in r
+                else md_table(d06["cols"], r.get("rows", [])))
+        L += ["", f"### D06 File sizes - {esc(db)}", "", body]
+    d13 = next(c for c in DB_CHECKS if c["id"] == DB_CONTEXT)
+    for db in data["dbs"]:
+        r = res["db"][db].get(DB_CONTEXT, NOT_PRESENT)
+        if "error" in r or r.get("rows"):
+            body = (f"Not available: {esc(r['error'])} (see Check errors)." if "error" in r
+                    else md_table(d13["cols"], r["rows"]))
+            L += ["", f"### {DB_CONTEXT} {d13['title']} - {esc(db)}", "", body, "", d13["note"]]
     if errors:
         L += ["", "## Check errors"]
         L += [f"- {esc(cid)}: {esc(e)}" for cid, e in errors]

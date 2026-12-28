@@ -49,10 +49,12 @@ REGISTRY = {
     'S74': 'lab/assert-tempbackup.py',
     'S75': None,
     'S76': 'lab/assert-c2criteria.py',
+    'S77': 'lab/assert-pqc.py', 'S78': 'lab/assert-pqc.py', 'S79': 'lab/assert-pqc.py',
     'D01': None, 'D02': None, 'D03': None, 'D04': None, 'D05': None, 'D06': None,
     'D07': 'lab/assert-security.py', 'D08': 'lab/assert-security.py',
     'D09': 'lab/assert-tlog.py', 'D10': 'lab/assert-tlog.py',
     'D11': 'lab/assert-qs.py', 'D12': 'lab/assert-stats.py',
+    'D13': 'lab/assert-pqc.py',
 }
 
 # Every seed is shared: a sibling seed can change another check's output.
