@@ -174,8 +174,10 @@ def render_html(data, title="SQL Server Health Check"):
         P.append(f'<section class="card info"><h3>{cid} {h(chk["title"])}</h3>' + body + note + "</section>")
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
-        P.append(f'<section class="card info"><h3>D06 File sizes - {h(db)}</h3>'
-                 + _table(d06["cols"], res["db"][db]["D06"].get("rows", [])) + "</section>")
+        r = res["db"][db].get("D06", NOT_PRESENT)
+        body = (f"<p>Not available: {h(r['error'])} (see Check errors).</p>" if "error" in r
+                else _table(d06["cols"], r.get("rows", [])))
+        P.append(f'<section class="card info"><h3>D06 File sizes - {h(db)}</h3>' + body + "</section>")
     d13 = next(c for c in DB_CHECKS if c["id"] == DB_CONTEXT)
     for db in data["dbs"]:
         r = res["db"][db].get(DB_CONTEXT, NOT_PRESENT)

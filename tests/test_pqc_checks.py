@@ -229,6 +229,27 @@ class ReportTests(unittest.TestCase):
             self.assertIn('INCOMPLETE', text)
         self.assertEqual(d, before)
 
+    def test_missing_or_failed_file_sizes_still_render(self):
+        for stored in (None, {'error': 'Msg 229, denied <x>'}):
+            d = data()
+            del d['results']['db']['Shop']['D06']
+            if stored:
+                d['results']['db']['Shop']['D06'] = stored
+            for render in (render_markdown, render_html):
+                with self.subTest(stored=stored, render=render.__name__):
+                    text, _, errors = render(d)
+                    self.assertEqual([e[0] for e in errors], ['Shop/D06'])
+                    self.assertEqual(text.count('Not available: '), 1)
+                    self.assertIn('INCOMPLETE', text)
+
+    def test_any_single_missing_database_check_still_renders(self):
+        for c in DB_CHECKS:
+            d = data()
+            del d['results']['db']['Shop'][c['id']]
+            for render in (render_markdown, render_html):
+                with self.subTest(check=c['id'], render=render.__name__):
+                    self.assertEqual([e[0] for e in render(d)[2]], [f"Shop/{c['id']}"])
+
 
 class DocsTests(unittest.TestCase):
     def test_docs_state_the_limits(self):

@@ -393,7 +393,7 @@ def partial_reads(data):
             marker = chk.get("partial_marker")
             if not marker:
                 continue
-            for r in data["results"]["db"][db][chk["id"]].get("rows", []):
+            for r in data["results"]["db"][db].get(chk["id"], NOT_PRESENT).get("rows", []):
                 if r and r[0] == marker:
                     i = chk["partial_count_col"]
                     n = r[i] if len(r) > i and re.fullmatch(r"[0-9]{1,9}", str(r[i])) else "?"
@@ -499,7 +499,10 @@ def render_markdown(data, title="SQL Server Health Check"):
             L += ["", chk["note"]]
     d06 = next(c for c in DB_CHECKS if c["id"] == "D06")
     for db in data["dbs"]:
-        L += ["", f"### D06 File sizes - {esc(db)}", "", md_table(d06["cols"], res["db"][db]["D06"].get("rows", []))]
+        r = res["db"][db].get("D06", NOT_PRESENT)
+        body = (f"Not available: {esc(r['error'])} (see Check errors)." if "error" in r
+                else md_table(d06["cols"], r.get("rows", [])))
+        L += ["", f"### D06 File sizes - {esc(db)}", "", body]
     d13 = next(c for c in DB_CHECKS if c["id"] == DB_CONTEXT)
     for db in data["dbs"]:
         r = res["db"][db].get(DB_CONTEXT, NOT_PRESENT)
