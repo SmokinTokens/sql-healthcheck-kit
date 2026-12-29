@@ -21,7 +21,9 @@ DECLARE @pw sysname = CONCAT(N'Lab-', CONVERT(nvarchar(36), NEWID()), N'a9!');
 DECLARE @create nvarchar(400) = N'CREATE LOGIN lab_link_remote WITH PASSWORD = ' + QUOTENAME(@pw, '''')
   + N', CHECK_POLICY = ON; ALTER LOGIN lab_link_remote DISABLE;';
 EXEC (@create);
-EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkFixed', @srvproduct = N'', @provider = N'MSOLEDBSQL',
+-- SQL Server 2017 on Linux refuses a linked server with MSOLEDBSQL (Msg 7222): SQLNCLI there only.
+DECLARE @provider sysname = CASE WHEN CAST(SERVERPROPERTY('ProductMajorVersion') AS int) = 14 THEN N'SQLNCLI' ELSE N'MSOLEDBSQL' END;
+EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkFixed', @srvproduct = N'', @provider = @provider,
   @datasrc = N'localhost';
 EXEC master.dbo.sp_droplinkedsrvlogin @rmtsrvname = N'LabLinkFixed', @locallogin = NULL;
 EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = N'LabLinkFixed', @useself = N'FALSE', @locallogin = NULL,
@@ -29,14 +31,16 @@ EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = N'LabLinkFixed', @useself = N
 EXEC master.dbo.sp_serveroption @server = N'LabLinkFixed', @optname = N'rpc out', @optvalue = N'true';
 EXEC master.dbo.sp_serveroption @server = N'LabLinkFixed', @optname = N'data access', @optvalue = N'true';
 GO
-EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkSelf', @srvproduct = N'', @provider = N'MSOLEDBSQL',
+DECLARE @provider sysname = CASE WHEN CAST(SERVERPROPERTY('ProductMajorVersion') AS int) = 14 THEN N'SQLNCLI' ELSE N'MSOLEDBSQL' END;
+EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkSelf', @srvproduct = N'', @provider = @provider,
   @datasrc = N'localhost';
 GO
 DECLARE @pw sysname = CONCAT(N'Lab-', CONVERT(nvarchar(36), NEWID()), N'a9!');
 DECLARE @create nvarchar(400) = N'CREATE LOGIN lab_link_local WITH PASSWORD = ' + QUOTENAME(@pw, '''')
   + N', CHECK_POLICY = ON; ALTER LOGIN lab_link_local DISABLE;';
 EXEC (@create);
-EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkPerLogin', @srvproduct = N'', @provider = N'MSOLEDBSQL',
+DECLARE @provider sysname = CASE WHEN CAST(SERVERPROPERTY('ProductMajorVersion') AS int) = 14 THEN N'SQLNCLI' ELSE N'MSOLEDBSQL' END;
+EXEC master.dbo.sp_addlinkedserver @server = N'LabLinkPerLogin', @srvproduct = N'', @provider = @provider,
   @datasrc = N'localhost';
 EXEC master.dbo.sp_droplinkedsrvlogin @rmtsrvname = N'LabLinkPerLogin', @locallogin = NULL;
 EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = N'LabLinkPerLogin', @useself = N'FALSE',

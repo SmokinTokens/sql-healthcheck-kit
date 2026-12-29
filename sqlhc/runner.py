@@ -187,7 +187,19 @@ def rows_of(out, ncols, dropped=None):
     return rows
 
 
-def run_check(conn, chk, db, full_text=False):
+def major_of(s01):
+    """Major version from the S01 (inventory) result, or None when it cannot be read."""
+    rows = (s01 or {}).get("rows")
+    m = re.fullmatch(r"([0-9]{1,3})(?:\.[0-9]+){1,3}", rows[0][0]) if rows else None
+    return int(m.group(1)) if m else None
+
+
+def run_check(conn, chk, db, full_text=False, major=None):
+    absent = chk.get("absent_on")
+    if absent is not None and major in absent["majors"]:
+        # The settings do not exist there, and the SQL may not even compile. Still a check
+        # error, so the report is never clean. An unknown version sends the SQL as always.
+        return {"error": absent["error"]}
     rc, out, err = conn.query(chk["sql"], db)
     if rc:
         # Error text can echo server details; keep only the first line, capped.
@@ -199,9 +211,18 @@ def run_check(conn, chk, db, full_text=False):
     if col is not None and not full_text:
         for r in rows:
             r[col] = redact(r[col])
+    part, skipped = chk.get("part"), None
+    if part is not None:
+        # A marker row says one setting is not on this version: the other rows are real
+        # results, and the gap is kept as a check error next to them.
+        i = chk["cols"].index(part["col"])
+        if any(r[i] == part["value"] for r in rows):
+            skipped = part["error"]
+            rows = [r for r in rows if r[i] != part["value"]]
     if dropped[0]:
         # Rows were seen but could not be parsed: report it, never hide it.
-        return {"rows": rows, "error": f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"}
+        bad = f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"
+        return {"rows": rows, "error": bad + "; " + skipped if skipped else bad}
     unj = chk.get("unjudged")
     if unj is not None:
         i = chk["cols"].index(unj["col"])
@@ -210,7 +231,7 @@ def run_check(conn, chk, db, full_text=False):
             # That is a coverage gap, not a finding: store it as a check error, so the report
             # is never clean, no impact line asserts a problem, and compare reads it as unknown.
             return {"error": unj["error"]}
-    return {"rows": rows}
+    return {"rows": rows, "error": skipped} if skipped else {"rows": rows}
 
 
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|~>-])")
@@ -279,10 +300,12 @@ def db_probe(conn, db):
 def kit_stamp():
     """Which kit made a result: its version and a hash of what each check reads.
 
-    The hash covers the id, the SQL, the columns and the 'not judged' rule of every check.
-    Titles, severities and fix texts are left out: they cannot make a row appear or vanish.
+    The hash covers the id, the SQL, the columns, the 'not judged' rule and any version rule
+    of every check. Titles, severities and fix texts are left out: they cannot make a row
+    appear or vanish.
     """
     what = sorted([scope, c["id"], c["sql"], c["cols"], c.get("unjudged")]
+                  + [{k: c[k] for k in ("part", "absent_on") if k in c}]
                   for scope, checks in (("server", SERVER_CHECKS), ("db", DB_CHECKS)) for c in checks)
     text = json.dumps(what, sort_keys=True, separators=(",", ":"))
     return {"version": __version__, "checks_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
@@ -306,7 +329,9 @@ def collect(conn, full_text=False, allow_powerful=False):
     started, started_utc = datetime.datetime.now(), datetime.datetime.now(datetime.timezone.utc)
     results = {"server": {}, "db": {}}
     for chk in SERVER_CHECKS:
-        results["server"][chk["id"]] = run_check(conn, chk, "master", full_text)
+        # S01 runs first, so its version is there for the checks that need it.
+        major = major_of(results["server"].get("S01"))
+        results["server"][chk["id"]] = run_check(conn, chk, "master", full_text, major)
     rc, out, err = conn.query(
         "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 AND HAS_DBACCESS(name) = 1")
     if rc:

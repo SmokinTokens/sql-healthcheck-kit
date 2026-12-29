@@ -71,6 +71,7 @@ def run(cleaner=(1, 1), prealloc=(4, 4), cleaner_dyn=1, prealloc_dyn=1, cleaner_
     extra databases; skip leaves an option out; extra adds raw rows
     (name, value, value_in_use, is_dynamic, minimum, maximum)."""
     con = sqlite3.connect(":memory:")
+    con.create_function("SERVERPROPERTY", 1, lambda name: "16" if name == "ProductMajorVersion" else None)
     con.execute("ATTACH DATABASE ':memory:' AS sys")
     con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
                 "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")

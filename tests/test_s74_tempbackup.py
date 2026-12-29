@@ -22,6 +22,7 @@ def check():
 def run(temp=(0, 0), backup=(0, 0), temp_dyn=0, backup_dyn=1,
         temp_range=(0, 1), backup_range=(0, 3), skip=(), extra=()):
     con = sqlite3.connect(':memory:')
+    con.create_function('SERVERPROPERTY', 1, lambda name: '16' if name == 'ProductMajorVersion' else None)
     con.execute("ATTACH DATABASE ':memory:' AS sys")
     con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
                 'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
