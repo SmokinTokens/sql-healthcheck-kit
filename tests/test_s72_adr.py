@@ -294,16 +294,19 @@ class CatalogTests(unittest.TestCase):
         flat = S72["sql"]
         self.assertIn("on SQL Server 2019 cleanup stays single-threaded whatever the value", flat)
         fix = re.sub(r"\s+", " ", S72["fix"])
-        self.assertIn("documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on "
-                      "SQL Server 2019 the option row exists but the cleaner stays single-threaded, so the value "
-                      "has no effect there. Where it applies, Microsoft suggests raising it", fix)
-        self.assertLess(fix.index("SQL Server 2019 the option row exists"), fix.index("small steps"))
+        self.assertIn("documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on a "
+                      "SQL Server 2019 build that has the option row, the cleaner stays single-threaded, so the "
+                      "value has no effect there. Where it applies, Microsoft suggests raising it", fix)
+        self.assertLess(fix.index("SQL Server 2019 build that has the option row"), fix.index("small steps"))
         self.assertIn("(used from SQL Server 2022)", IMPACT["S72"])
         readme = re.sub(r"\s+", " ", kit_docs())
         self.assertIn("used from SQL Server 2022 and in Azure SQL Managed Instance, so it has no effect on SQL "
                       "Server 2019)", readme)
-        self.assertIn("on SQL Server 2019 the option row exists, but the cleaner stays single-threaded "
+        self.assertIn("on a SQL Server 2019 build that has the option row, the cleaner stays single-threaded "
                       "whatever the value", readme)
+        # A 2019 build can lack the row (CU32): no text may say that it is always there.
+        for text in (fix, readme):
+            self.assertNotIn("2019 the option row exists", text)
 
     def test_readme(self):
         readme = re.sub(r"\s+", " ", kit_docs())

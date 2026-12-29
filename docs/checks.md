@@ -1794,8 +1794,8 @@ faster but use more CPU, and Microsoft advises raising it only in small steps af
 cleanup is not slowed or blocked by the workload.
 
 Microsoft documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance: on
-SQL Server 2019 the option row exists, but the cleaner stays single-threaded whatever the value, and
-the note and Fix say so. ADR Preallocation Factor is listed when it is not `4` in use or configured:
+a SQL Server 2019 build that has the option row, the cleaner stays single-threaded whatever the value,
+and the note and Fix say so. ADR Preallocation Factor is listed when it is not `4` in use or configured:
 it sets how many chunks of version store pages (commonly 512 pages each) a background thread
 allocates ahead of user DML; Microsoft documents `0` as a known issue on SQL Server 2019 CU12 and
 earlier and warns that a value set too high can contend with other allocations. All rows are low

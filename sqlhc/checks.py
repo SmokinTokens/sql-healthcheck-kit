@@ -3200,9 +3200,10 @@ ORDER BY 1""",
                "full-text catalogs or crawl logs.",
     },
     {
-        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; the row exists from
-        # SQL Server 2019, but Learn says the setting is used from SQL Server 2022 and in Azure SQL Managed
-        # Instance; 2019 cleanup stays single-threaded, and the note and Fix say so) and 'ADR Preallocation
+        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; a SQL Server 2019
+        # build may or may not have the row, and CU32 has none; Learn says the setting is used from SQL
+        # Server 2022 and in Azure SQL Managed Instance; 2019 cleanup stays single-threaded, and the note
+        # and Fix say so) and 'ADR Preallocation
         # Factor' (advanced; default 4; minimum 0). Both serve accelerated database recovery (ADR): the
         # cleaner removes page versions that are no longer needed from the persistent version store (PVS),
         # and the preallocation factor sets how many chunks of PVS pages (commonly 512 pages each) a
@@ -3301,9 +3302,9 @@ ORDER BY 1""",
                "matter only for databases with accelerated database recovery on; the adr_databases column counts "
                "them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). "
                "Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft "
-               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL "
-               "Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no "
-               "effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
+               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on a SQL "
+               "Server 2019 build that has the option row, the cleaner stays single-threaded, so the value has "
+               "no effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
                "(for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long "
                "transactions or other workload causes (see Monitor and troubleshoot accelerated database "
                "recovery); more threads use more CPU, so a raised value can be deliberate on servers with many "
