@@ -1808,14 +1808,15 @@ the `minimum` and `maximum` columns of each option's own `sys.configurations` ro
 
 If either option has no single row, or a value outside that range (or a NULL minimum or maximum), or
 an `is_dynamic` other than 0 or 1, S72 returns an `unknown` row, stored as a check error (not
-judged), never a pass. There is one exception. On major version 15 (SQL Server 2019) a build can have
-no `ADR Cleaner Thread Count` row. S72 then judges `ADR Preallocation Factor` alone and also stores a
-check error that says the cleaner setting is not on this version, so the result is never clean and a
-re-check reads it as unknown. Before SQL Server 2019 the options and the `sys.databases` column do
-not exist. On SQL Server 2016 and 2017 the tool does not send the query and reports `not on this
-version`; on a still older version the server's own error is reported. These version rules have
-offline tests only. S72 does not read persistent version store size, cleaner activity, Extended
-Events or CPU use.
+judged), never a pass. There is one exception. On major version 15 (SQL Server 2019) a build can
+have no `ADR Cleaner Thread Count` row. S72 then judges `ADR Preallocation Factor` alone and also
+stores a check error that says the cleaner setting is not on this version, so the result is never
+clean and a re-check reads it as unknown. Before SQL Server 2019 the options and the `sys.databases`
+column do not exist. On SQL Server 2016 and 2017 the tool does not send the query and reports `not
+on this version`; on a still older version the server's own error is reported. On 2026-12-28 these
+rules gave the expected answers in one lab run each on SQL Server 2017 and 2019 (Linux containers).
+That run has no recorded lab proof, and the rules for SQL Server 2016 and older have offline tests
+only. S72 does not read persistent version store size, cleaner activity, Extended Events or CPU use.
 
 Lab proof 46 (`lab/seed-adr.sql`, `lab/assert-adr.py`) configures ADR Cleaner Thread Count 2 and ADR
 Preallocation Factor 8 on the throwaway container, reads the two options and the ADR database count
@@ -1897,9 +1898,11 @@ and backup CPU/duration, and test restore compatibility on the intended restore 
 change requires an owner-planned service restart, not an immediate restart. Each option name
 requires exactly one row, with one exception. On major version 15 (SQL Server 2019) a build with no
 `backup compression algorithm` row has the tempdb setting judged alone, and S74 also stores a check
-error that says the other setting is not on this version, so the result is never clean and a re-check
-reads it as unknown. On SQL Server 2016 and 2017 the tool does not send the query and reports `not on
-this version`. These version rules have offline tests only.
+error that says the other setting is not on this version, so the result is never clean and a
+re-check reads it as unknown. On SQL Server 2016 and 2017 the tool does not send the query and
+reports `not on this version`. On 2026-12-28 these rules gave the expected answers in one lab run
+each on SQL Server 2017 and 2019 (Linux containers). That run has no recorded lab proof, and the
+rules for SQL Server 2016 have offline tests only.
 
 Missing, duplicate, NULL, out-of-own-row-range values (including NULL `minimum`/`maximum`) or
 `is_dynamic` not 0 or 1 produce an `unknown` sentinel, stored as a check error (not judged), never a
