@@ -30,8 +30,8 @@ _NOT_PLAIN = re.compile(r"[^\t\n\x20-\x7e]")
 # code page does not have. That is valid UTF-8, so only a known text can show the loss.
 ENCODING_SQL = "SELECT NCHAR(252) + NCHAR(1078) + NCHAR(24215)"
 ENCODING_TEXT = "\u00fc\u0436\u5e97"
-# rows_of() uses str.splitlines() and str.strip(). Both also act on characters that can be part
-# of a name, and would change that name without an error. Tab, line feed and SEP stay allowed.
+# rows_of() keeps these characters, but no real Windows run has shown what sqlcmd does with them
+# there, so the output is refused. Tab, line feed and SEP stay allowed.
 _ODD = re.compile(r"[\x00-\x08\x0b-\x1e\x7f-\x9f\u2028\u2029]")
 
 
@@ -81,14 +81,14 @@ def layout_error(out):
         return "sqlcmd output holds a control character or an unusual line separator, so names cannot be trusted"
     lines = out.rstrip("\n").split("\n")
     if any(ln.startswith("Warning: ") and runner.SEP not in ln for ln in lines):
-        # rows_of() skips such a line as a server message. Those go to stderr here (-r1), so
-        # this one can be a part of a name.
+        # Server messages go to stderr here (-r1), so this line can be a part of a name. It stays
+        # refused until a real Windows run shows that.
         return "sqlcmd output holds a line that starts with 'Warning: ', which can be a part of a name"
     if not runner._ROWCOUNT.match(lines[-1]):
         return ("sqlcmd output does not end with '(N rows affected)': sqlcmd is not in English, "
                 "or NOCOUNT is on for this login")
     if [i for i, ln in enumerate(lines) if not ln.strip()] != [len(lines) - 2]:
-        # A name that ends with a line break adds an empty line, which rows_of() would skip.
+        # A name that ends with a line break adds an empty line.
         return "sqlcmd output does not have its one empty line before the row count (a line break in a name?)"
     if any(cell.strip() != cell.strip(" \t") for ln in lines for cell in ln.split(runner.SEP)):
         return "a value starts or ends with an unusual space character, so names cannot be trusted"

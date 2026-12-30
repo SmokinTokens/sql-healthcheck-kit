@@ -328,7 +328,7 @@ class LayoutTests(WindowsCase):
         rows = ["K\u00fcche\u00a0\u5e97" + SEP + "", "a b" + SEP + "\tselect 1", "NULL" + SEP + " x"]
         self.answer(self.output(*rows))
         rc, out, _ = self.conn().query("SELECT 1")
-        self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche\u00a0\u5e97", ""], ["a b", "select 1"], ["NULL", "x"]]))
+        self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche\u00a0\u5e97", ""], ["a b", "\tselect 1"], ["NULL", " x"]]))
 
     def test_warning_with_a_separator_is_a_row(self):
         self.answer(self.output("Warning: x" + SEP + "y"))
@@ -439,15 +439,15 @@ class MainTests(WindowsCase):
 
 class OtherPlatformTests(unittest.TestCase):
     def test_linux_call_is_unchanged(self):
-        done = subprocess.CompletedProcess([], 0, stdout="x", stderr="y")
+        done = subprocess.CompletedProcess([], 0, stdout=b"x", stderr=b"y")
         with mock.patch.object(win_sqlcmd, "run") as win, \
                 mock.patch("sqlhc.runner.shutil.which", return_value="/usr/bin/sqlcmd"), \
                 mock.patch("sqlhc.runner.subprocess.run", return_value=done) as run:
             self.assertEqual(Sqlcmd("srv", windows_auth=True).query("SELECT 1", "Shop"), (0, "x", "y"))
         win.assert_not_called()
         run.assert_called_once_with(
-            ["sqlcmd", "-S", "srv", "-E", "-d", "Shop", "-b", "-X1", "-x", "-W", "-h", "-1", "-s", SEP,
-             "-i", "/dev/stdin"], input="SELECT 1\nGO\n", capture_output=True, text=True, timeout=120)
+            ["sqlcmd", "-S", "srv", "-E", "-d", "Shop", "-b", "-r1", "-X1", "-x", "-W", "-h", "-1", "-s", SEP,
+             "-i", "/dev/stdin"], input=b"SELECT 1\nGO\n", capture_output=True, timeout=120)
 
     def test_platform_switch(self):
         self.assertEqual(win_sqlcmd.on_windows(), os.name == "nt")
