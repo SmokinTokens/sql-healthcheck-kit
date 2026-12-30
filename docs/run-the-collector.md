@@ -185,7 +185,14 @@ The second run writes a new, longer list. Keep that one for the next time.
 
 It prints where a labelled name is still in the files, for example in query text. It cannot find a
 short form or another spelling of a name. So read the new files, and remove what you do not want to
-share. Then send the files from the **new** folder in step 5.
+share.
+
+**Send the new folder, not the first one.** The commands in step 5 zip the first folder, which still
+has the real names. Use this command in their place, and leave out a file that you do not share:
+
+```sh
+python3 -m zipfile -c healthcheck-myserver.zip report-myserver-labelled/results.json report-myserver-labelled/report.md report-myserver-labelled/report.html
+```
 
 ## Step 5. Send the file
 

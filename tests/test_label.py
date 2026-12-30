@@ -165,6 +165,16 @@ class HardNamesTests(LabelCase):
         self.assertEqual([r[0] for r in data["results"]["server"]["S52"]["rows"]], ["(server option)", "DB1", "DB2"])
         self.assertEqual([r[0] for r in data["results"]["server"]["S02"]["rows"]], ["DB1", "DB2", "master"])
 
+    def test_a_database_named_like_the_row_for_hidden_databases(self):
+        name = "(not visible to this login)"
+        for listed in (True, False):  # False: the collector could not open it, so only S41 names it
+            with self.subTest(listed):
+                self.setUp()
+                rows = [[name, "OFFLINE", "MULTI_USER", "note"], [name, "unknown", "unknown", "2 database(s) ..."]]
+                data, names, _ = self.made(run(["A"], [name] if listed else [], S41=rows), "--all-databases")
+                self.assertEqual([r[0] for r in data["results"]["server"]["S41"]["rows"]], ["DB2", name])
+                self.assertEqual(names["databases"][name], "DB2")
+
     def test_file_names_get_a_label_of_their_database(self):
         data, names, _ = self.made(run(["Zebrafink"], []), "--all-databases")
         files = names["files"]["DB1"]
@@ -244,6 +254,18 @@ class WhatIsAskedTests(LabelCase):
         for option in ("--out", "--all-databases", "--database", "--list", "--old-list"):
             self.assertIn(option, part)
             self.assertIn(option, out.getvalue())
+
+    def test_guide_zips_the_new_folder_and_not_the_list(self):
+        with open(os.path.join(os.path.dirname(HERE), "docs", "run-the-collector.md"), encoding="utf-8") as f:
+            part = f.read().split("## Put labels on names")[1].split("\n## ")[0]
+        sources = [x.split()[5:] for x in part.splitlines() if x.startswith("python3 -m zipfile -c ")]
+        self.assertEqual(sources, [["report-myserver-labelled/" + n for n in ("results.json", "report.md", "report.html")]])
+
+    def test_file_name_that_is_still_in_a_text(self):
+        d = run(["Zebrafink"], [], S25=[["copy Wombat_1 to tape"], ["update database"]],
+                S48=[["Zebrafink", "Wombat_1", "ROWS", "1024", "2000"], ["Zebrafink", "data", "ROWS", "1024", "2000"]])
+        _, _, out = self.made(d, "--all-databases")
+        self.assertIn("S25 job (1x)", out)
 
 
 class ListTests(LabelCase):
@@ -373,7 +395,7 @@ class RefuseTests(LabelCase):
         changes = {
             "no kit": pop("kit"), "other checks": at("kit", "checks_sha256", "a" * 64), "extra field": at("_note", "x"),
             "extra in kit": at("kit", "host", "box"), "missing field": pop("probe"), "probe text": at("probe", "x", "y"),
-            "powerful": at("powerful", ["Zebrafink"]), "secs": at("secs", "Zebrafink"), "started": at("started", "Zebrafink"),
+            "powerful": at("powerful", ["Zebrafink"]), "secs": at("secs", "Zebrafink"), "endless": at("secs", 1e12), "started": at("started", "Zebrafink"),
             "started_utc": at("started_utc", "Zebrafink"), "full text": at("full_query_text", "no"),
             "restricted": at("restricted_dbs", [["Zebrafink"]]), "twice": at("dbs", ["Zebrafink", "Zebrafink"]),
             "extra part": at("results", "more", {}), "unlisted database": at("dbs", []),
@@ -392,7 +414,8 @@ class RefuseTests(LabelCase):
                 self.assertNotIn("Zebrafink", err)
 
     def test_a_file_that_is_no_results_file(self):
-        for i, text in enumerate(("", "[]", "{}", "null", '{"a":1,"a":2}', "[" * 100000, '{"secs": NaN}', "\ufeff{}")):
+        for i, text in enumerate(("", "[]", "{}", "null", '{"a":1,"a":2}', "[" * 100000, '{"secs": NaN}', "\ufeff{}",
+                                  '{"secs": ' + "9" * 5000 + "}")):
             with self.subTest(i):
                 self.setUp()
                 self.refused("results.json", self.save("run", text), "--out", self.path("new"))
@@ -421,16 +444,66 @@ class RefuseTests(LabelCase):
 
     def test_nothing_is_left_when_a_write_fails(self):
         first = self.save("run", run())
-        for name in ("rename", "fsync"):
-            with self.subTest(name), mock.patch("sqlhc.label.os." + name, side_effect=OSError(28, "disk full")):
+        full = OSError(28, "disk full")
+        for name, effect in (("mkdir", full), ("fsync", full), ("fsync", [None, full]), ("fsync", [None, None, None, full])):
+            with self.subTest(name), mock.patch("sqlhc.label.os." + name, side_effect=effect):
                 self.refused("disk full", first, "--out", self.path("new"))
 
     def test_nothing_is_left_after_ctrl_c(self):
         first = self.save("run", run())
         before = self.tree()
-        with mock.patch("sqlhc.label.os.rename", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with mock.patch("sqlhc.label.os.fsync", side_effect=[None, None, KeyboardInterrupt]), \
+                self.assertRaises(KeyboardInterrupt):
             self.call(first, "--out", self.path("new"))
         self.assertEqual(self.tree(), before)
+
+    def after_the_checks(self, act):
+        """Do something between the look at the places and the first write."""
+        real = label.put_labels
+
+        def later(*args):
+            act()
+            return real(*args)
+        return mock.patch("sqlhc.label.put_labels", later)
+
+    def test_a_link_that_changes_after_the_check(self):
+        first = self.save("run", run())
+        os.mkdir(self.path("private"))
+        os.symlink(self.path("private"), self.path("link"))
+
+        def turn():
+            os.unlink(self.path("link"))
+            os.symlink(first, self.path("link"))
+        with self.after_the_checks(turn):
+            code, _, err = self.call(first, "--out", self.path("link", "new"), "--list", self.path("link", "list.json"))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(os.listdir(first), ["results.json"])
+        self.assertEqual(sorted(os.listdir(self.path("private"))), ["list.json", "new"])
+
+    def test_a_folder_that_appears_after_the_check(self):
+        first = self.save("run", run())
+        with self.after_the_checks(lambda: os.mkdir(self.path("new"))):
+            code, out, err = self.call(first, "--out", self.path("new"))
+        self.assertEqual((code, out, err.count("\n")), (2, "", 1))
+        self.assertEqual(sorted(os.listdir(self.dir)), ["new", "run"])
+        self.assertEqual(os.listdir(self.path("new")), [])
+
+    def test_does_not_remove_a_file_of_another_program(self):
+        first, theirs = self.save("run", run()), self.path("new-labels-DO-NOT-SEND.json")
+        real = os.mkdir
+
+        def mkdir(path, mode=0o777):
+            real(path, mode)
+            os.rename(theirs, self.path("moved.json"))
+            for p in (theirs, os.path.join(path, "report.md")):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("theirs")
+        with mock.patch("sqlhc.label.os.mkdir", mkdir):
+            self.assertEqual(self.call(first, "--out", self.path("new"))[0], 2)
+        for p in (theirs, self.path("new", "report.md")):
+            with open(p, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "theirs")
+        self.assertEqual(os.listdir(self.path("new")), ["report.md"])
 
 
 if __name__ == "__main__":

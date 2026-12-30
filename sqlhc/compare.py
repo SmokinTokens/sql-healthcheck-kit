@@ -306,7 +306,7 @@ def read_json(path, label):
         raise CompareError(f"{label}: non-finite number {name}")
     try:
         return json.loads(raw.decode("utf-8"), object_pairs_hook=no_dupes, parse_constant=no_constants)
-    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):  # ValueError: bad UTF-8, bad JSON, or a number with too many digits
         raise CompareError(f"{label}: not valid UTF-8 JSON") from None
 
 

@@ -17,13 +17,12 @@ The new files are NOT anonymous: the tool prints what it does not hide.
 It needs no network and no SQL Server.
 """
 import argparse
+import contextlib
 import copy
 import json
 import os
 import re
-import shutil
 import sys
-import tempfile
 
 from .checks import DB_CHECKS, PRIV_PROBE, SERVER_CHECKS, TOO_POWERFUL
 from .compare import SYSTEM_DBS, CompareError, _db_of, load, read_json
@@ -77,7 +76,7 @@ def _not_ours(data):
     probe, lists = data["probe"], [data["dbs"], data["restricted_dbs"], data["skipped_dbs"]]
     if not (isinstance(data["started"], str) and re.fullmatch(time, data["started"], re.A)
             and isinstance(data["started_utc"], str) and re.fullmatch(time + r"\+00:00", data["started_utc"], re.A)
-            and type(data["secs"]) in (int, float) and type(data["full_query_text"]) is bool
+            and type(data["secs"]) in (int, float) and abs(data["secs"]) < 1e9 and type(data["full_query_text"]) is bool
             and isinstance(probe, dict) and set(probe) == set(PRIV_PROBE["cols"])
             and all(v in ("0", "1") for v in probe.values())
             and _strings(data["powerful"]) and set(data["powerful"]) <= set(TOO_POWERFUL)):
@@ -155,7 +154,11 @@ def _database(chk, row, listed):
     name = _db_of(chk, row)
     if name is None or name in SYSTEM_DBS:
         return None
-    if name not in listed and (name in NO_NAME or f"'{name}'" in chk["sql"] and name.startswith("(")):
+    if name in NO_NAME and name not in listed:
+        return None
+    # A row like '(not visible to this login)', 'unknown', ... is about databases that the login cannot see.
+    # Look at the whole row: a real database can have the same name.
+    if name.startswith("(") and f"'{name}'" in chk["sql"] and "unknown" in row[1:]:
         return None
     return name
 
@@ -231,9 +234,11 @@ def put_labels(data, names, chosen=()):
 
 def still_there(data, names):
     """{"S14 statement_110ch": 2}: cells that still hold a name or SID that has a label."""
-    words = [w for w in list(names["databases"]) + list(names["sids"]) if w.strip()]
-    # A very short name is in almost every text, so it counts only as a whole word.
-    parts = [re.escape(w) if len(w) > 3 else r"(?<!\w)" + re.escape(w) + r"(?!\w)" for w in words]
+    words = list(names["databases"]) + list(names["sids"])
+    files = [f for x in names["files"].values() for f in x]
+    # A very short name is in almost every text, and so is a file name like "data": they count only as a whole word.
+    parts = [re.escape(w) for w in words if len(w) > 3 and w.strip()]
+    parts += [r"(?<![^\W_])" + re.escape(w) + r"(?![^\W_])" for w in words + files if w.strip()]
     if not parts:
         return {}
     find, out = re.compile("|".join(parts), re.I), {}
@@ -257,11 +262,17 @@ def _inside(path, folder):
     return os.path.commonpath([path, folder]) == folder
 
 
+def _fixed(path):
+    """The same place without links in the folders above it, so that a link that changes later has no effect."""
+    folder, name = os.path.split(os.path.abspath(path))
+    return os.path.join(os.path.realpath(folder), name)
+
+
 def _places(first, new, names_path):
     """Refuse a place where a file could be lost, or where the list could be sent by accident."""
-    if not new or os.path.lexists(new):
+    if os.path.lexists(new):
         raise LabelError(f"--out must be a new folder: {show(new)} is already there")
-    if not os.path.isdir(os.path.dirname(os.path.abspath(new))):
+    if not os.path.isdir(os.path.dirname(new)):
         raise LabelError(f"--out: the folder above {show(new)} does not exist")
     if _inside(new, first):
         raise LabelError("--out must not be inside the report folder")
@@ -277,9 +288,23 @@ def _write(f, text):
     os.fsync(f.fileno())
 
 
+def _undo(names_path, listed, folder, made):
+    """Remove what this run made, and nothing else: another program can have put a file there since."""
+    for path in made:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+    if folder:
+        with contextlib.suppress(OSError):
+            os.rmdir(folder)  # does nothing when there is something else in it
+    with contextlib.suppress(OSError):
+        if listed and os.path.samestat(os.lstat(names_path), listed):
+            os.unlink(names_path)
+
+
 def save(new, files, names_path, names):
     """All of it or nothing. The list is first, because it must be private before a name goes into it."""
-    fd, made = os.open(names_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), None
+    fd = os.open(names_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    st, folder, made = None, None, []
     try:
         with open(fd, "w", encoding="utf-8") as f:
             st = os.fstat(f.fileno())
@@ -287,21 +312,22 @@ def save(new, files, names_path, names):
                 raise LabelError("the list cannot be private in this place (for example on a Windows drive in WSL). "
                                  "Use --list with a file in your Linux home folder")
             _write(f, json.dumps(names, indent=1) + "\n")
-        made = tempfile.mkdtemp(prefix=".sqlhc-label-", dir=os.path.dirname(os.path.abspath(new)))
+        os.mkdir(new, 0o700)  # stops when somebody made it in the meantime
+        folder = new
         for name, text in files.items():
-            with open(os.path.join(made, name), "x", encoding="utf-8") as f:
+            with open(os.path.join(new, name), "x", encoding="utf-8") as f:
+                made.append(f.name)
                 _write(f, text)
-        os.rename(made, new)
     except BaseException:  # also Ctrl+C: leave no half folder and no list behind
-        if made:
-            shutil.rmtree(made, ignore_errors=True)
-        os.unlink(names_path)
+        _undo(names_path, st, folder, made)
         raise
 
 
 def run(a):
-    new = a.out.rstrip("/")
-    names_path = a.list or new + "-labels-DO-NOT-SEND.json"
+    if not a.out or a.list == "":
+        raise LabelError("--out and --list need a name")
+    new = _fixed(a.out)
+    names_path = _fixed(a.list) if a.list else new + "-labels-DO-NOT-SEND.json"
     data = read_results(a.folder)
     names = read_list(a.old_list) if a.old_list else new_list()
     names["all_databases"] = names["all_databases"] or a.all_databases
@@ -320,7 +346,7 @@ def run(a):
     if left:
         print("A name or SID that has a label is still in these places: "
               + ", ".join(f"{place} ({n}x)" for place, n in left.items()))
-    print("Read the new files before you send them.")
+    print("Read the new files before you send them. Send only files from the new folder.")
     return 0
 
 
