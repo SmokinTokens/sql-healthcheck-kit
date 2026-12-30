@@ -199,6 +199,18 @@ def unnamed(data, real):
     return out
 
 
+def shared_word(data, real):
+    """{"S06": 2}: rows that show the word for a missing name while a real database has that name too.
+
+    They get the label of that database, so no name stays, but a row can be of another, hidden database."""
+    out = {}
+    for chk, db, row in _rows(data):
+        word = MISSING.get(chk["id"])
+        if db is None and word in real and _db_of(chk, row) == word:
+            out[chk["id"]] = out.get(chk["id"], 0) + 1
+    return out
+
+
 def _table(cell, name, label):
     """S13 writes [database].[schema].[table]: put the label in the first part."""
     first = re.match(r"\[(?:[^\]]|\]\])*\](?=\.)", cell)
@@ -249,7 +261,7 @@ def put_labels(data, names, chosen=()):
             i = cols.index("file")
             row[i] = _give(names["files"].setdefault(label, {}), row[i], label + "_FILE")
     for x in ("dbs", "restricted_dbs", "skipped_dbs"):
-        data[x] = [dbs.get(n, n) for n in data[x]]
+        data[x] = [n if x == "skipped_dbs" and n == UNPARSABLE else dbs.get(n, n) for n in data[x]]
     data["results"]["db"] = {dbs.get(n, n): checks for n, checks in data["results"]["db"].items()}
     return data
 
@@ -353,6 +365,7 @@ def run(a):
     names = read_list(a.old_list) if a.old_list else new_list()
     names["all_databases"] = names["all_databases"] or a.all_databases
     _places(a.folder, new, names_path)
+    shared = shared_word(data, names_in(data))
     data = put_labels(data, names, a.database)
     save(new, {"results.json": json.dumps(data, indent=1), "report.md": render_markdown(data)[0],
                "report.html": render_html(data)[0]}, names_path, names)
@@ -366,6 +379,10 @@ def run(a):
     if lost:
         print("Rows without a database name; their file or table names have no label: "
               + ", ".join(f"{c} ({n}x)" for c, n in lost.items()))
+    if shared:
+        print("A database here is really called NULL or ?, the word for a missing name. These rows count as rows of it, "
+              "but some can be of a database that this login cannot see: "
+              + ", ".join(f"{c} ({n}x)" for c, n in shared.items()))
     print(NOT_HIDDEN)
     if left:
         print("A name or SID that has a label is still in these places: "

@@ -227,6 +227,29 @@ class HardNamesTests(LabelCase):
         self.assertEqual(names["databases"], {"A": "DB1"})
         self.assertEqual(data["skipped_dbs"], [label.UNPARSABLE] * 2)
 
+    def test_the_word_stays_in_skipped_dbs_when_a_real_database_has_that_name(self):
+        word = label.UNPARSABLE
+        d = run(["A"], [], S41=[[word, "OFFLINE", "MULTI_USER", "OFFLINE: taken offline"], HIDDEN[:]])
+        d["skipped_dbs"] = [word, word]
+        data, names, _ = self.made(d, "--all-databases")
+        self.assertEqual(names["databases"], {"A": "DB1", word: "DB2"})
+        self.assertEqual(data["results"]["server"]["S41"]["rows"][0][0], "DB2")
+        self.assertEqual(data["skipped_dbs"], [word, word])
+
+    def test_says_when_rows_can_be_of_a_hidden_database(self):
+        # One database is really called NULL, and S06 also shows NULL for a database that the login cannot see.
+        closed = [["NULL", "OFFLINE", "MULTI_USER", "OFFLINE: taken offline"], HIDDEN[:]]
+        files = [["NULL", "Wombat_Data", "ROWS", "10%", "8"], ["NULL", "Quokka_Data", "ROWS", "10%", "8"]]
+        data, _, out = self.made(run(["A"], [], S41=closed, S06=files), "--all-databases")
+        self.assertEqual([r[:2] for r in data["results"]["server"]["S06"]["rows"]],
+                         [["DB2", "DB2_FILE1"], ["DB2", "DB2_FILE2"]])
+        self.assertIn("a database that this login cannot see: S06 (2x)", out)
+        for f in ("results.json", "report.md", "report.html"):
+            with open(self.path("run-new", f), encoding="utf-8") as fh:
+                self.assertNotRegex(fh.read(), "Wombat|Quokka", f)
+        _, _, out = self.made(run(["A"], []), "--all-databases", name="more")
+        self.assertNotIn("cannot see:", out)
+
     def test_a_real_name_twice_is_refused(self):
         d = run([label.UNPARSABLE], [])
         d["restricted_dbs"] = [label.UNPARSABLE]
