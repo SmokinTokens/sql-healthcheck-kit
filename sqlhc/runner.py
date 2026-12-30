@@ -181,8 +181,9 @@ def rows_of(out, ncols, dropped=None):
     number of columns is left out and counted too.
 
     Without the count line (NOCOUNT is on for the login) one line that does not fit refuses
-    all rows, because its neighbours can be parts of the same name. Two cases cannot be seen
-    then: a line break in a one-column result, and one line feed at the very end of the rows."""
+    all rows, because its neighbours can be parts of the same name. Some line feeds cannot be
+    seen then: in a one-column result, at the very end of the rows, and in a name that also
+    holds SEP and so forms complete rows."""
     # Windows line ends count only behind the count line: elsewhere the "\r" can end a name.
     eol = "\r\n" if out.endswith(" affected)\r\n") else "\n"
     lines = out.split(eol)
@@ -228,7 +229,7 @@ def run_check(conn, chk, db, full_text=False, major=None):
         return {"error": first[:200]}
     dropped = [0]
     rows = rows_of(out, len(chk["cols"]), dropped)
-    if chk["id"] in KIT_TEXT:
+    if chk.get("id") in KIT_TEXT:
         i = chk["cols"].index(KIT_TEXT[chk["id"]])
         for r in rows:
             r[i] = r[i].strip()

@@ -1593,9 +1593,10 @@ S67 does not read sessions, client drivers, linked server settings or remote que
 server whose `user options` include `NOCOUNT` (512) also turns off sqlcmd's `(N rows affected)` line
 for this tool's own connection, so the row-count cross-check described under the report-escaping
 safeguard is not available (see [safety.md](safety.md)) there. Rows are still parsed, and one
-line with the wrong column count refuses the whole result as a check error. Without that line a line
-break in a name cannot be seen in a result with one column (S10, S25 and the database list), or when
-it is the last character of the last row. SQL Server refuses to set `user options` other than `0` while the instance has
+line with the wrong column count refuses the whole result as a check error. Without the count a line
+break in a name cannot be seen in a result with one column (S10, S25 and the database list), when it is
+the last character of the last row, or when the name also holds the column separator (U+001F) and so
+forms a complete fake row. SQL Server refuses to set `user options` other than `0` while the instance has
 contained databases (Msg 12830), so this row is not expected on such a server.
 
 Lab proof 41 (`lab/seed-useropts.sql`, `lab/assert-useropts.py`) sets remote query timeout to 0 on

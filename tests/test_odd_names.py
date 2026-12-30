@@ -143,6 +143,9 @@ class RunCheckTests(unittest.TestCase):
         row = ["db", "1", "1", "1", "  SELECT a "]
         self.assertEqual(check(CHECKS["S14"], [row], full_text=True)["rows"][0][4], "SELECT a")
 
+    def test_check_without_an_id(self):
+        self.assertEqual(check({"sql": "SELECT 1", "cols": ["name"]}, [[" ab"]]), {"rows": [[" ab"]]})
+
     def test_every_check_that_builds_such_a_text_is_listed(self):
         from sqlhc.runner import KIT_TEXT
         ends_item = re.compile(r"; '\)?\s+ELSE ''")
