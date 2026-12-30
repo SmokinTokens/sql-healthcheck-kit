@@ -190,11 +190,25 @@ class RunTests(WindowsCase):
         self.assertIn("Msg 208", out)
         self.assertEqual(err, "Fehler \ufffd")
 
-    def test_utf8_names_and_byte_order_mark(self):
-        for bom in (b"", b"\xef\xbb\xbf"):
-            self.answer(bom + ("K\u00fcche" + SEP + "\u5e97\r\n\r\n(1 rows affected)\r\n").encode())
-            rc, out, _ = self.conn().query("SELECT 1")
-            self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche", "\u5e97"]]))
+    def test_utf8_names(self):
+        self.answer(("K\u00fcche" + SEP + "\u5e97\r\n\r\n(1 rows affected)\r\n").encode())
+        rc, out, _ = self.conn().query("SELECT 1")
+        self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche", "\u5e97"]]))
+
+    def test_byte_order_mark_is_refused(self):
+        # The same bytes can be the first character of the first name, so they are never dropped.
+        for text in ("K\u00fcche\r\n\r\n(1 rows affected)\r\n", "\r\n(0 rows affected)\r\n"):
+            self.answer(b"\xef\xbb\xbf" + text.encode())
+            rc, out, err = self.conn().query("SELECT 1")
+            self.assertEqual((rc, out), (1, ""), text)
+            self.assertIn("starts with U+FEFF", err)
+
+    def test_sqlcmd_that_always_writes_a_byte_order_mark_stops_the_run(self):
+        self.put("probe.bin", b"\xef\xbb\xbf" + (ENCODING_TEXT + "\r\n\r\n(1 rows affected)\r\n").encode())
+        with self.assertRaises(SystemExit) as cm:
+            runner.collect(self.conn())
+        self.assertIn("starts with U+FEFF", str(cm.exception))
+        self.assertEqual(self.calls(), [])  # only the encoding test ran
 
     def test_console_code_page_output_is_refused(self):
         self.answer("K\u00fcche\r\n\r\n(1 rows affected)\r\n".encode("cp850"))
@@ -246,6 +260,20 @@ class LayoutTests(WindowsCase):
                 self.assertIn("error", got, ascii(names))
                 self.assertNotIn("rows", got, ascii(names))
 
+    def test_first_name_that_starts_with_feff(self):
+        for cols, rows in ((1, ("\ufeffShop",)), (1, ("\ufeffShop", "Other")), (2, ("\ufeffShop" + SEP + "x",)),
+                           (1, ("\ufeff",)), (2, ("\ufeff" + SEP + "x",)), (1, ("\ufeff\ufeffShop",))):
+            self.answer(self.output(*rows))
+            got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["c"] * cols}, "master")
+            self.assertNotIn("rows", got, ascii(rows))
+            self.assertIn("starts with U+FEFF", got["error"], ascii(rows))
+
+    def test_feff_in_another_place_is_kept(self):
+        names = ["Shop\ufeff", "\ufeffShop", "Sh\ufeffop"]
+        self.answer(self.output(*names))
+        got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["name"]}, "master")
+        self.assertEqual(got, {"rows": [[n] for n in names]})
+
     def test_warning_line_can_be_a_part_of_a_name(self):
         text = "Warning: Null value is eliminated by an aggregate."
         for cols, rows in ((1, ("Shop\r\n" + text,)), (1, ("Other", "Shop\r\n" + text)), (1, (text,)),
@@ -289,7 +317,8 @@ class LayoutTests(WindowsCase):
         with mock.patch.object(win_sqlcmd, "run", side_effect=answer):
             self.answer(self.output("Shop"))
             self.assertEqual(runner.collect(self.conn())["dbs"], ["Shop"])
-            for name, why in (("Shop\u2028", "unusual line separator"), ("Shop\r\nWarning: x", "part of a name")):
+            for name, why in (("Shop\u2028", "unusual line separator"), ("Shop\r\nWarning: x", "part of a name"),
+                              ("\ufeffShop", "starts with U+FEFF")):
                 self.answer(self.output(name))
                 data = runner.collect(self.conn())
                 self.assertEqual(data["dbs"], [])

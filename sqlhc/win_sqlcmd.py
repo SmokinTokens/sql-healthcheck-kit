@@ -73,6 +73,9 @@ def layout_error(out):
     Expected: the rows, one empty line, then sqlcmd's English row count as last line. No line
     is left out here, so rows_of() sees a line break in a value as a wrong number of lines.
     """
+    if out.startswith("\ufeff"):
+        # The first bytes can be a mark that sqlcmd wrote or the start of the first name.
+        return "sqlcmd output starts with U+FEFF: a byte order mark or a part of a name, so names cannot be trusted"
     out = out.replace("\r\n", "\n")
     if _ODD.search(out):
         return "sqlcmd output holds a control character or an unusual line separator, so names cannot be trusted"
@@ -117,7 +120,8 @@ def run(cmd, sql, timeout):
     try:
         # Bytes, decoded here: in text mode Python decodes in a helper thread on Windows,
         # and an error there does not reach the caller.
-        out = r.stdout.decode("utf-8-sig")
+        # Not utf-8-sig: that drops a U+FEFF that starts the first name (see layout_error).
+        out = r.stdout.decode("utf-8")
     except UnicodeDecodeError:
         return 1, "", "sqlcmd output is not valid UTF-8, so names in it cannot be trusted"
     problem = layout_error(out)
