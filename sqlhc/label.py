@@ -282,9 +282,14 @@ def still_there(data, names):
             out[place] = out.get(place, 0) + 1
     labels = set(names["databases"].values())
     for chk, db, row in _rows(data):
+        name = db if db is not None else _db_of(chk, row)
         for col, cell in zip(chk["cols"], row):
-            if cell not in labels:  # a label can also be the real name of another database
-                look(f"{chk['id']} {col}", cell)
+            if name in labels:  # skip only what put_labels() wrote: a label can also be the real name of something else
+                if col == "file" or db is None and col == ("database" if "database" in chk["cols"] else "name"):
+                    continue
+                if chk["id"] == "S13" and col == "table":
+                    cell = cell[len(f"[{name}]"):]
+            look(f"{chk['id']} {col}", cell)
     for part in [data["results"]["server"]] + list(data["results"]["db"].values()):
         for cid, r in part.items():
             look(f"{cid} error", r.get("error", ""))

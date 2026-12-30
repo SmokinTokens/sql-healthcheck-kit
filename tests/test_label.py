@@ -406,6 +406,15 @@ class WhatIsAskedTests(LabelCase):
         _, _, out = self.made(d, "--all-databases")
         self.assertIn("S25 job (1x)", out)
 
+    def test_a_file_named_like_a_label_is_still_reported(self):
+        # The file DB1 of the database with the label DB1: a job with that name is told, the new labels are not.
+        d = run(["Zebrafink"], [], S25=[["DB1"]], S48=[["Zebrafink", "DB1", "ROWS", "1024", "2000"]])
+        data, names, out = self.made(d, "--all-databases")
+        self.assertEqual((names["databases"], names["files"]["DB1"]["DB1"][:8]), ({"Zebrafink": "DB1"}, "DB1_FILE"))
+        self.assertEqual(data["results"]["server"]["S25"]["rows"], [["DB1"]])
+        told = next(line for line in out.splitlines() if line.startswith("A name or SID that has a label is still"))
+        self.assertTrue(told.endswith(": S25 job (1x)"), told)
+
 
 class ListTests(LabelCase):
     def test_list_is_private_and_outside_the_new_folder(self):
