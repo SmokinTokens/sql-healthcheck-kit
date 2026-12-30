@@ -8,6 +8,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import locale
 import os
 import re
 import shutil
@@ -35,7 +36,12 @@ FORBIDDEN = re.compile(
 # Quoted runs, blanked before the deny-list: 'string' / N'string', [bracketed name], "quoted name".
 # One left-to-right pass, so a quote inside [..] or ".." cannot start a fake string literal.
 _QUOTED = re.compile(r"N?'(?:[^'\n]|'')*'|\[(?:[^\]\n]|\]\])*\]|\"(?:[^\"\n]|\"\")*\"")
-DB_NAME_OK = re.compile(r"^[A-Za-z0-9_\-. $]{1,128}$")
+# No space at either end: a driver can drop it and open another database.
+DB_NAME_OK = re.compile(r"^(?! )[A-Za-z0-9_\-. $]{1,128}(?<! )$")
+# Columns with text that the check itself builds (a list with "; " after each item) or cuts
+# (query text). Outer spaces there are not part of a name and are left out of the report.
+KIT_TEXT = {"S04": "options", "S14": "statement_110ch", "S26": "issues", "S29": "issues", "S38": "issues",
+            "D11": "readonly_detail"}
 
 
 class GuardError(Exception):
@@ -110,6 +116,8 @@ def is_go_sqlcmd(path):
 
 
 class Sqlcmd:
+    encoding = None  # None: sqlcmd runs here and inherits our locale, so both use its encoding
+
     def __init__(self, server, user=None, windows_auth=False, trust_cert=False, docker=None,
                  sqlcmd="sqlcmd", timeout=120, docker_cmd="docker"):
         if not windows_auth and not user:
@@ -123,7 +131,9 @@ class Sqlcmd:
             base.append("-C")
         if docker:
             # 'docker exec -e NAME' copies the value from this process's environment: no value on argv.
-            base = docker_cmd.split() + ["exec", "-i", "-e", "SQLCMDPASSWORD", docker] + base
+            # A container has its own locale, so set one and read its output with that encoding.
+            self.encoding = "utf-8"
+            base = docker_cmd.split() + ["exec", "-i", "-e", "SQLCMDPASSWORD", "-e", "LC_ALL=C.UTF-8", docker] + base
         elif not shutil.which(sqlcmd):
             raise SystemExit(f"{sqlcmd} not found (install mssql-tools18 or pass --sqlcmd PATH)")
         elif not windows_auth:
@@ -145,49 +155,78 @@ class Sqlcmd:
         guard(sql)
         if not DB_NAME_OK.match(db):
             return 1, "", f"database name refused: {db!r}"
-        cmd = self.base + ["-d", db, "-b", "-X1", "-x", "-W", "-h", "-1", "-s", SEP, "-i", "/dev/stdin"]
+        cmd = self.base + ["-d", db, "-b", "-r1", "-X1", "-x", "-W", "-h", "-1", "-s", SEP, "-i", "/dev/stdin"]
         # NOCOUNT stays OFF: sqlcmd's own "(N rows affected)" line lets rows_of() spot
-        # a name with a line break that tries to fake an extra row.
-        r = subprocess.run(cmd, input=sql + "\nGO\n", capture_output=True,
-                           text=True, timeout=self.timeout)
-        return r.returncode, r.stdout, r.stderr
+        # a name with a line break that tries to fake an extra row. -r1 sends server messages
+        # to stderr, so a "Warning: ..." line on stdout is data, not a message.
+        # Bytes, decoded here: text mode would turn a carriage return in a name into a line feed.
+        enc = self.encoding or locale.getpreferredencoding(False)
+        r = subprocess.run(cmd, input=(sql + "\nGO\n").encode(enc), capture_output=True, timeout=self.timeout)
+        err = r.stderr.decode(enc, errors="replace")
+        if r.returncode:
+            return r.returncode, r.stdout.decode(enc, errors="replace"), err
+        try:
+            return 0, r.stdout.decode(enc), err
+        except UnicodeDecodeError:
+            return 1, "", f"sqlcmd output is not valid {enc} text, so names in it cannot be trusted"
 
 
 _ROWCOUNT = re.compile(r"^\((\d+) rows? affected\)$")
 
 
 def rows_of(out, ncols, dropped=None):
-    """Split sqlcmd output into rows.
+    """Split sqlcmd output into rows; every value is kept exactly as sqlcmd printed it.
 
-    Lines with the wrong column count (for example a name that holds a newline) are not
-    silently lost: they are counted in dropped[0]. sqlcmd prints "(N rows affected)" as
-    its LAST line, after all server text, so a name cannot fake it. If the number of
-    output lines differs from N, a value held a line break: then no row is trusted
-    and every line counts as dropped."""
-    # Informational server messages ("Warning: Null value is eliminated ...") are not rows.
-    # A forged "Warning:" line is skipped too, so it can never become a trusted row.
-    lines = [ln for ln in out.splitlines() if ln.strip() and not
-             (ln.startswith("Warning: ") and SEP not in ln)]
-    expected = None
-    last = _ROWCOUNT.match(lines[-1].strip()) if lines else None
+    A name can hold almost any character, so only sqlcmd's own line end splits lines (not
+    str.splitlines(), which also splits at U+2028, U+0085 and others) and nothing is trimmed.
+    sqlcmd prints the rows, one empty line, then "(N rows affected)" as its LAST line, so a
+    name cannot fake that line. If the number of lines differs from N, a value held a line
+    break: then no row is trusted and every line counts in dropped[0]. A row with the wrong
+    number of columns is left out and counted too.
+
+    Without the count line (NOCOUNT is on for the login) one line that does not fit refuses
+    all rows, because its neighbours can be parts of the same name. Some line feeds cannot be
+    seen then: in a one-column result, at the very end of the rows, in a name that also holds
+    SEP and so forms complete rows, and in a last name that ends with a line like the count
+    line when sqlcmd prints no empty line after the rows."""
+    # Windows line ends count only behind the count line: elsewhere the "\r" can end a name.
+    eol = "\r\n" if out.endswith(" affected)\r\n") else "\n"
+    lines = out.split(eol)
+    if not lines[-1]:
+        lines.pop()
+    last = _ROWCOUNT.match(lines[-1]) if lines else None
     if last:
-        expected = int(last.group(1))
-        lines = lines[:-1]
-    if expected is not None and len(lines) != expected:
+        lines.pop()
+    if lines and not lines[-1]:
+        lines.pop()  # the empty line that ends the rows; any other one is part of a value
+    parts = [ln.split(SEP) for ln in lines]
+    if last:
+        certain = len(lines) == int(last.group(1))
+    else:
+        certain = all(ln and len(p) == ncols for ln, p in zip(lines, parts))
+    if not certain or any("\r" in ln or "\n" in ln for ln in lines):
         if dropped is not None:
             dropped[0] += max(len(lines), 1)
         return []
-    rows = []
-    for line in lines:
-        parts = [p.strip() for p in line.split(SEP)]
-        if len(parts) == ncols:
-            rows.append(parts)
-        elif dropped is not None:
-            dropped[0] += 1
+    rows = [p for p in parts if len(p) == ncols]
+    if dropped is not None:
+        dropped[0] += len(parts) - len(rows)
     return rows
 
 
-def run_check(conn, chk, db, full_text=False):
+def major_of(s01):
+    """Major version from the S01 (inventory) result, or None when it cannot be read."""
+    rows = (s01 or {}).get("rows")
+    m = re.fullmatch(r"([0-9]{1,3})(?:\.[0-9]+){1,3}", rows[0][0]) if rows else None
+    return int(m.group(1)) if m else None
+
+
+def run_check(conn, chk, db, full_text=False, major=None):
+    absent = chk.get("absent_on")
+    if absent is not None and major in absent["majors"]:
+        # The settings do not exist there, and the SQL may not even compile. Still a check
+        # error, so the report is never clean. An unknown version sends the SQL as always.
+        return {"error": absent["error"]}
     rc, out, err = conn.query(chk["sql"], db)
     if rc:
         # Error text can echo server details; keep only the first line, capped.
@@ -195,13 +234,26 @@ def run_check(conn, chk, db, full_text=False):
         return {"error": first[:200]}
     dropped = [0]
     rows = rows_of(out, len(chk["cols"]), dropped)
+    if chk.get("id") in KIT_TEXT:
+        i = chk["cols"].index(KIT_TEXT[chk["id"]])
+        for r in rows:
+            r[i] = r[i].strip()
     col = chk.get("redact_col")
     if col is not None and not full_text:
         for r in rows:
             r[col] = redact(r[col])
+    part, skipped = chk.get("part"), None
+    if part is not None:
+        # A marker row says one setting is not on this version: the other rows are real
+        # results, and the gap is kept as a check error next to them.
+        i = chk["cols"].index(part["col"])
+        if any(r[i] == part["value"] for r in rows):
+            skipped = part["error"]
+            rows = [r for r in rows if r[i] != part["value"]]
     if dropped[0]:
         # Rows were seen but could not be parsed: report it, never hide it.
-        return {"rows": rows, "error": f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"}
+        bad = f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"
+        return {"rows": rows, "error": bad + "; " + skipped if skipped else bad}
     unj = chk.get("unjudged")
     if unj is not None:
         i = chk["cols"].index(unj["col"])
@@ -210,7 +262,7 @@ def run_check(conn, chk, db, full_text=False):
             # That is a coverage gap, not a finding: store it as a check error, so the report
             # is never clean, no impact line asserts a problem, and compare reads it as unknown.
             return {"error": unj["error"]}
-    return {"rows": rows}
+    return {"rows": rows, "error": skipped} if skipped else {"rows": rows}
 
 
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|~>-])")
@@ -231,7 +283,7 @@ def esc(v):
     variables like @x stay as they are.
     """
     v = str(v)
-    v = re.sub(r"[\x00-\x1f\x7f]", " ", v)
+    v = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", v)
     v = _BIDI.sub("\ufffd", v)
     v = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     v = _MD_SPECIAL.sub(r"\\\1", v)
@@ -279,10 +331,12 @@ def db_probe(conn, db):
 def kit_stamp():
     """Which kit made a result: its version and a hash of what each check reads.
 
-    The hash covers the id, the SQL, the columns and the 'not judged' rule of every check.
-    Titles, severities and fix texts are left out: they cannot make a row appear or vanish.
+    The hash covers the id, the SQL, the columns, the 'not judged' rule and any version rule
+    of every check. Titles, severities and fix texts are left out: they cannot make a row
+    appear or vanish.
     """
     what = sorted([scope, c["id"], c["sql"], c["cols"], c.get("unjudged")]
+                  + [{k: c[k] for k in ("part", "absent_on") if k in c}]
                   for scope, checks in (("server", SERVER_CHECKS), ("db", DB_CHECKS)) for c in checks)
     text = json.dumps(what, sort_keys=True, separators=(",", ":"))
     return {"version": __version__, "checks_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
@@ -306,7 +360,9 @@ def collect(conn, full_text=False, allow_powerful=False):
     started, started_utc = datetime.datetime.now(), datetime.datetime.now(datetime.timezone.utc)
     results = {"server": {}, "db": {}}
     for chk in SERVER_CHECKS:
-        results["server"][chk["id"]] = run_check(conn, chk, "master", full_text)
+        # S01 runs first, so its version is there for the checks that need it.
+        major = major_of(results["server"].get("S01"))
+        results["server"][chk["id"]] = run_check(conn, chk, "master", full_text, major)
     rc, out, err = conn.query(
         "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 AND HAS_DBACCESS(name) = 1")
     if rc:

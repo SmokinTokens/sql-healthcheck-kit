@@ -11,7 +11,7 @@ import re
 from .checks import DB_CHECKS, SERVER_CHECKS
 from .runner import DB_CONTEXT, NOT_PRESENT, SERVER_CONTEXT, errors_of, findings_of, partial_reads
 
-_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _BIDI = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 CSS = """

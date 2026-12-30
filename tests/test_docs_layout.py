@@ -40,7 +40,7 @@ class DocsLayoutTests(unittest.TestCase):
         self.assertEqual(sorted(listed), sorted(c["id"] for c in SERVER_CHECKS + DB_CHECKS))
 
     def test_relative_links_and_anchors_exist(self):
-        for page in PAGES:
+        for page in (*PAGES, "docs/run-the-collector.md"):
             text = read(page)
             here = os.path.dirname(os.path.join(ROOT, page))
             for target in re.findall(r"\]\(([^)\s]+)\)", prose(text)):
@@ -52,6 +52,13 @@ class DocsLayoutTests(unittest.TestCase):
                 if anchor:
                     with open(full, encoding="utf-8") as f:
                         self.assertIn(anchor, anchors(f.read()), f"{page}: {target}")
+
+    def test_guide_leaves_the_terms_of_an_order_to_its_papers(self):
+        # Many readers never order anything, and a buyer could hold us to this public text.
+        guide = " ".join(read("docs/run-the-collector.md").split())
+        self.assertNotRegex(guide, r"(?i)fix scripts?\b|\bwe (?:will|can|send)\b|\bsend us\b")
+        self.assertIn("the email about your order says which files to send", guide)
+        self.assertIn("statement of work say what you get", guide)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,16 @@
 # How to run the read-only health check (guide for your DBA)
 
 This guide is for the person who runs the check on your SQL Server. It takes about
-15 minutes. You run everything yourself. We never connect to your server. You send us
-one file at the end, and you decide what goes in it.
+15 minutes. You run everything yourself. The check connects only to the SQL Server that
+you name, and it sends the report to nobody. You decide who gets the files.
+
+- **You have an order with us:** the email about your order says which files to send, and
+  how. Where it differs from this guide, follow the email. If a step fails, reply with the
+  error text, without passwords. We never connect to your server.
+- **You use the kit on your own:** you can skip step 5. If a step fails, see
+  [connection problems](connection-edges.md), or ask in the
+  [issue form](https://github.com/SmokinTokens/sql-healthcheck-kit/issues/new/choose). It is
+  public, so take out names, paths and passwords first.
 
 What the check does: it reads settings, metadata and backup history. It does not read
 the rows in your tables. It does not change data or settings. The login you create in
@@ -51,7 +59,7 @@ command in this guide and `--trust-cert` in step 3. Both skip the check of the
 server's identity, so use them only on your own network.
 
 When it works, it prints nothing at all. That silence is the success signal; the confirm step below proves the permissions.
-Any line that starts with `Msg` is an error: stop and send us that line (not the password).
+Any line that starts with `Msg` is an error: stop, and fix the cause before step 3.
 If a login named `hc_reader` already exists from an earlier check, run step 6 first.
 
 To confirm, run:
@@ -89,7 +97,7 @@ It prints one line like this:
 - `errors: 0` and exit code 0: done.
 - That line is printed, but `errors` is more than 0 (exit code 1): some checks failed.
   The report lists them under "Check errors". Read those lines in step 4 (they are raw
-  server messages), then send the report; we will tell you if anything needs a rerun.
+  server messages). If you can fix the cause, run again with a new folder name.
 - No such line, only an error message: the run did not finish. Do not send that
   folder, even if some files are in it. Common causes are a wrong server name, a wrong
   password, a certificate error (see `--trust-cert`) or a full disk. Fix the cause and
@@ -99,7 +107,7 @@ It prints one line like this:
   permission probe failed or gave an answer it could not read). No report was written.
   Read the message: it says which case it is. Use the `hc_reader` login from step 2,
   check that step 2 finished without errors, and run again. Do not use
-  `--allow-powerful-login`. If it still refuses, send us the message (not the folder).
+  `--allow-powerful-login`. If it still refuses, ask for help as the start of this guide says.
 
 The folder `report-myserver/` now holds three files:
 
@@ -143,7 +151,56 @@ editor and read it too before you send it. It has no rows from your own tables.
 If a name is sensitive (for example a database named after a client), you can edit it.
 Replace it with a code, such as `DB1`, in all three files. Use the same code everywhere,
 so that the findings still match up. If you prefer not to share `results.json`,
-send only `report.md` and `report.html`. We can still write the fix scripts from them.
+send only `report.md` and `report.html`. An order with us needs `results.json`.
+
+## Put labels on names (optional tool)
+
+This tool does the replacing for you, so you do not have to edit the files by hand. It works on
+your machine only: no network, no SQL Server. Run it before you change anything else in the files.
+
+```sh
+python3 -m sqlhc.label report-myserver --out report-myserver-labelled --all-databases
+```
+
+It writes a new folder with the same three files and does not change the first folder.
+
+- The SIDs in check S49 (long values that start with `0x`) always become `SID1`, `SID2`, ...
+- `--all-databases` turns each user database into `DB1`, `DB2`, ... and its file names into
+  `DB1_FILE1`, ... For some databases only, use `--database NAME`, once for each name. On a first run
+  without these two options, database names stay as they are.
+- If the tool stops with a message, it wrote nothing. It takes only a `results.json` that this
+  version of the kit wrote and that nobody edited.
+
+**Do not send the list of labels.** The tool writes it next to the new folder, as
+`report-myserver-labelled-labels-DO-NOT-SEND.json` (another place: `--list FILE`). It holds the real
+names, and only you can read it. Keep it. For a second run, give it to the tool, so that each name
+gets the same label again:
+
+```sh
+python3 -m sqlhc.label report-myserver-2 --out report-myserver-2-labelled --old-list report-myserver-labelled-labels-DO-NOT-SEND.json
+```
+
+The second run writes a new, longer list. Keep that one for the next time.
+
+**The new files are not anonymous.** The tool does not hide:
+
+- logins, users, owners, roles, credentials, proxies, audits, endpoints and linked servers;
+- schemas, tables, indexes, columns, constraints, statistics, triggers, procedures, keys and
+  certificates;
+- job names, query text, and drive or mount point names;
+- the instance name, which can be part of the service name in S36 and S47;
+- the text under "Check errors", which can hold any name, also the server name.
+
+It prints where a labelled name is still in the files, for example in query text. It cannot find a
+short form or another spelling of a name. So read the new files, and remove what you do not want to
+share.
+
+**Send the new folder, not the first one.** The commands in step 5 zip the first folder, which still
+has the real names. Use this command in their place, and leave out a file that you do not share:
+
+```sh
+python3 -m zipfile -c healthcheck-myserver.zip report-myserver-labelled/results.json report-myserver-labelled/report.md report-myserver-labelled/report.html
+```
 
 ## Step 5. Send the file
 
@@ -160,8 +217,8 @@ python3 -m zipfile -c healthcheck-myserver.zip report-myserver/report.md report-
 ```
 
 Check what is in the zip before you send it:
-`python3 -m zipfile -l healthcheck-myserver.zip`. Send the zip through the channel
-we agreed in writing, for example your company's file-share link. Do not post it in
+`python3 -m zipfile -l healthcheck-myserver.zip`. Send the zip only through a channel
+that your company allows, for example its file-share link. Do not post it in
 a public place.
 
 ## Step 6. Remove the reader login (sysadmin)
@@ -184,6 +241,9 @@ sqlcmd -S myserver -E -Q "SELECT COUNT(*) FROM sys.server_principals WHERE name 
 
 ## What happens next
 
-We send you the findings in plain language, and a fix script for each one. Your DBA
-reviews them and runs them in your own change window. We do not change anything on
-your server.
+The kit's report has a fix in plain language for each finding. It is advice, not a script.
+Your DBA reviews each fix, tests it on a non-production server, and applies it in your own
+change window. After that you can run the check again and [compare the two runs](compare.md).
+
+If you have an order with us, the signed agreement and statement of work say what you get,
+when, and what we do with your files. We do not change anything on your server.

@@ -1592,8 +1592,11 @@ documented range, S67 returns an `unknown` row, stored as a check error (not jud
 S67 does not read sessions, client drivers, linked server settings or remote query workloads. A
 server whose `user options` include `NOCOUNT` (512) also turns off sqlcmd's `(N rows affected)` line
 for this tool's own connection, so the row-count cross-check described under the report-escaping
-safeguard is not available (see [safety.md](safety.md)) there (rows are still parsed, and lines with the wrong column count are
-still reported). SQL Server refuses to set `user options` other than `0` while the instance has
+safeguard is not available (see [safety.md](safety.md)) there. Rows are still parsed, and one
+line with the wrong column count refuses the whole result as a check error. Without the count a line
+break in a name cannot be seen in a result with one column (S10, S25 and the database list), when it is
+the last character of the last row, when the name also holds the column separator (U+001F) and so
+forms a complete fake row, or when the last name ends with a line that looks like the count line. SQL Server refuses to set `user options` other than `0` while the instance has
 contained databases (Msg 12830), so this row is not expected on such a server.
 
 Lab proof 41 (`lab/seed-useropts.sql`, `lab/assert-useropts.py`) sets remote query timeout to 0 on
@@ -1794,8 +1797,8 @@ faster but use more CPU, and Microsoft advises raising it only in small steps af
 cleanup is not slowed or blocked by the workload.
 
 Microsoft documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance: on
-SQL Server 2019 the option row exists, but the cleaner stays single-threaded whatever the value, and
-the note and Fix say so. ADR Preallocation Factor is listed when it is not `4` in use or configured:
+a SQL Server 2019 build that has the option row, the cleaner stays single-threaded whatever the value,
+and the note and Fix say so. ADR Preallocation Factor is listed when it is not `4` in use or configured:
 it sets how many chunks of version store pages (commonly 512 pages each) a background thread
 allocates ahead of user DML; Microsoft documents `0` as a known issue on SQL Server 2019 CU12 and
 earlier and warns that a value set too high can contend with other allocations. All rows are low
@@ -1808,9 +1811,15 @@ the `minimum` and `maximum` columns of each option's own `sys.configurations` ro
 
 If either option has no single row, or a value outside that range (or a NULL minimum or maximum), or
 an `is_dynamic` other than 0 or 1, S72 returns an `unknown` row, stored as a check error (not
-judged), never a pass. Before SQL Server 2019 the options and the `sys.databases` column do not
-exist, so S72 errors there and the report lists it as not run. S72 does not read persistent version
-store size, cleaner activity, Extended Events or CPU use.
+judged), never a pass. There is one exception. On major version 15 (SQL Server 2019) a build can
+have no `ADR Cleaner Thread Count` row. S72 then judges `ADR Preallocation Factor` alone and also
+stores a check error that says the cleaner setting is not on this version, so the result is never
+clean and a re-check reads it as unknown. Before SQL Server 2019 the options and the `sys.databases`
+column do not exist. On SQL Server 2016 and 2017 the tool does not send the query and reports `not
+on this version`; on a still older version the server's own error is reported. On 2026-12-28 these
+rules gave the expected answers in one lab run each on SQL Server 2017 and 2019 (Linux containers).
+That run has no recorded lab proof, and the rules for SQL Server 2016 and older have offline tests
+only. S72 does not read persistent version store size, cleaner activity, Extended Events or CPU use.
 
 Lab proof 46 (`lab/seed-adr.sql`, `lab/assert-adr.py`) configures ADR Cleaner Thread Count 2 and ADR
 Preallocation Factor 8 on the throwaway container, reads the two options and the ADR database count
@@ -1889,12 +1898,18 @@ metadata](https://learn.microsoft.com/sql/relational-databases/databases/tempdb-
 can reduce metadata latch contention but has memory costs and version-specific feature limits. Ask
 the owner before any change; do not disable solely because it is listed. Monitor workload, memory
 and backup CPU/duration, and test restore compatibility on the intended restore targets. A static
-change requires an owner-planned service restart, not an immediate restart. Both option names
-require exactly one row.
+change requires an owner-planned service restart, not an immediate restart. Each option name
+requires exactly one row, with one exception. On major version 15 (SQL Server 2019) a build with no
+`backup compression algorithm` row has the tempdb setting judged alone, and S74 also stores a check
+error that says the other setting is not on this version, so the result is never clean and a
+re-check reads it as unknown. On SQL Server 2016 and 2017 the tool does not send the query and
+reports `not on this version`. On 2026-12-28 these rules gave the expected answers in one lab run
+each on SQL Server 2017 and 2019 (Linux containers). That run has no recorded lab proof, and the
+rules for SQL Server 2016 have offline tests only.
 
 Missing, duplicate, NULL, out-of-own-row-range values (including NULL `minimum`/`maximum`) or
 `is_dynamic` not 0 or 1 produce an `unknown` sentinel, stored as a check error (not judged), never a
-pass. No maximum is guessed; older builds without both rows are not judged. No feature-use,
+pass. No maximum is guessed; any other build without both rows is not judged. No feature-use,
 memory-pressure, hardware-capability or actual backup compression claim is made.
 
 Lab proof 48 (`lab/seed-tempbackup.sql`, `lab/assert-tempbackup.py`) ran on 2026-12-07 and exercised
