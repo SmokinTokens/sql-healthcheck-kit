@@ -198,6 +198,40 @@ class HardNamesTests(LabelCase):
                     with open(self.path("run-new", f), encoding="utf-8") as fh:
                         self.assertNotIn("Wombat", fh.read(), f)
 
+    def test_a_database_named_like_the_word_for_an_unreadable_name(self):
+        # In dbs and restricted_dbs this is always a real name, also when no server check gave a row that shows it.
+        name = label.UNPARSABLE
+        for where in ("dbs", "restricted_dbs"):
+            with self.subTest(where):
+                self.setUp()
+                d = run([name] if where == "dbs" else ["A"], [])
+                if where == "restricted_dbs":
+                    d["restricted_dbs"] = [name]
+                for r in d["results"]["server"].values():
+                    r.clear()
+                    r["error"] = "permission denied"
+                data, names, out = self.made(d, "--all-databases")
+                self.assertIn(name, names["databases"])
+                self.assertEqual(data[where], [names["databases"][name]])
+                self.assertIn("Databases without a label: none", out)
+                for f in ("results.json", "report.md", "report.html"):
+                    with open(self.path("run-new", f), encoding="utf-8") as fh:
+                        self.assertNotIn("unparsable", fh.read(), f)
+
+    def test_the_word_for_an_unreadable_name_gets_no_label(self):
+        d = run(["A"], [label.UNPARSABLE, label.UNPARSABLE])
+        for r in d["results"]["server"].values():
+            r.clear()
+            r["error"] = "permission denied"
+        data, names, _ = self.made(d, "--all-databases")
+        self.assertEqual(names["databases"], {"A": "DB1"})
+        self.assertEqual(data["skipped_dbs"], [label.UNPARSABLE] * 2)
+
+    def test_a_real_name_twice_is_refused(self):
+        d = run([label.UNPARSABLE], [])
+        d["restricted_dbs"] = [label.UNPARSABLE]
+        self.refused("database lists", self.save("run", d), "--out", self.path("new"))
+
     def test_each_check_that_always_has_a_name_shows_a_real_database(self):
         tried = set()
         for chk in SERVER_CHECKS:

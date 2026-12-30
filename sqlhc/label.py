@@ -31,7 +31,7 @@ from .runner import kit_stamp, render_markdown
 
 FORMAT = "sqlhc-labels-1"
 NOTE = "Do not send this file. It holds the real names behind the labels. Keep it for the next run."
-UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs, not a name
+UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs; in another list it is a real name
 # What these checks show when DB_NAME() cannot name the database. All others read sys.databases.name, which is
 # always a real name, also when it is spelled NULL or ?, or show the number of the database (S21, S22).
 MISSING = {"S06": "NULL", "S13": "NULL", "S14": "?", "S48": "NULL"}
@@ -68,6 +68,11 @@ def _check_ok(chk, r):
     return isinstance(rows, list) and all(_strings(x) and len(x) == len(chk["cols"]) for x in rows)
 
 
+def _listed(data):
+    """The names in the three database lists. Only skipped_dbs can hold the collector's own word."""
+    return data["dbs"] + data["restricted_dbs"] + [n for n in data["skipped_dbs"] if n != UNPARSABLE]
+
+
 def _not_ours(data):
     """What does not fit a results.json that this kit writes, or None. Never quotes the file."""
     if set(data) != {"kit", "started_utc", "started", "secs", "probe", "powerful", "dbs", "skipped_dbs",
@@ -84,8 +89,7 @@ def _not_ours(data):
             and all(v in ("0", "1") for v in probe.values())
             and _strings(data["powerful"]) and set(data["powerful"]) <= set(TOO_POWERFUL)):
         return "the facts about the run are not in the form that this kit writes"
-    names = [n for x in lists if _strings(x) for n in x if n != UNPARSABLE]
-    if not all(_strings(x) for x in lists) or len(names) != len(set(names)):
+    if not all(_strings(x) for x in lists) or len(_listed(data)) != len(set(_listed(data))):
         return "its database lists are not in the form that this kit writes"
     res = data["results"]
     server = {k: v for k, v in res["server"].items() if k != "DBLIST"}  # compare.load() looked at DBLIST
@@ -181,9 +185,8 @@ def _rows(data):
 
 def names_in(data):
     """Each user database that the file names, once, in a fixed order."""
-    listed = [n for x in ("dbs", "restricted_dbs", "skipped_dbs") for n in data[x] if n != UNPARSABLE]
     found = [_database(chk, row) for chk, db, row in _rows(data) if db is None]
-    return list(dict.fromkeys(listed + [n for n in found if n is not None]))
+    return list(dict.fromkeys(_listed(data) + [n for n in found if n is not None]))
 
 
 def unnamed(data, real):
