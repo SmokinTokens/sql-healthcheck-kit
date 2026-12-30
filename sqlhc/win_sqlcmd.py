@@ -30,6 +30,9 @@ _NOT_PLAIN = re.compile(r"[^\t\n\x20-\x7e]")
 # code page does not have. That is valid UTF-8, so only a known text can show the loss.
 ENCODING_SQL = "SELECT NCHAR(252) + NCHAR(1078) + NCHAR(24215)"
 ENCODING_TEXT = "\u00fc\u0436\u5e97"
+# rows_of() uses str.splitlines() and str.strip(). Both also act on characters that can be part
+# of a name, and would change that name without an error. Tab, line feed and SEP stay allowed.
+_ODD = re.compile(r"[\x00-\x08\x0b-\x1e\x7f-\x9f\u2028\u2029]")
 
 
 def on_windows():
@@ -64,17 +67,33 @@ def output_options(flavor):
                      "English). On Windows the kit needs an sqlcmd.exe that it knows, with English messages.")
 
 
-def _ends_with_count(out):
-    """True if the last line is sqlcmd's own row count (warnings aside, as in rows_of)."""
-    lines = [ln.strip() for ln in out.splitlines() if ln.strip() and not ln.startswith("Warning: ")]
-    return bool(lines and runner._ROWCOUNT.match(lines[-1]))
+def layout_error(out):
+    """Why rows_of() cannot trust this output, or "" when it can.
+
+    Expected: the rows, at most one empty line, then sqlcmd's English row count as last line.
+    """
+    out = out.replace("\r\n", "\n")
+    if _ODD.search(out):
+        return "sqlcmd output holds a control character or an unusual line separator, so names cannot be trusted"
+    lines = [ln for ln in out.split("\n") if not (ln.startswith("Warning: ") and runner.SEP not in ln)]
+    while lines and not lines[-1]:
+        lines.pop()
+    if not lines or not runner._ROWCOUNT.match(lines[-1]):
+        return ("sqlcmd output does not end with '(N rows affected)': sqlcmd is not in English, "
+                "or NOCOUNT is on for this login")
+    if sum(not ln.strip() for ln in lines) > 1:
+        # A name that ends with a line break adds an empty line, which rows_of() would skip.
+        return "sqlcmd output holds an empty line that is not expected (a line break in a name?)"
+    if any(cell.strip() != cell.strip(" \t") for ln in lines for cell in ln.split(runner.SEP)):
+        return "a value starts or ends with an unusual space character, so names cannot be trusted"
+    return ""
 
 
 def run(cmd, sql, timeout):
     """Run `sql` with `cmd`; return (exit code, output, error text) as Sqlcmd.query does.
 
-    Exit code 0 is returned only when the output is valid UTF-8 and ends with the English
-    row-count line. rows_of() needs that line to spot a name that fakes an extra row.
+    Exit code 0 is returned only when the output is valid UTF-8 and has the layout that
+    rows_of() can read without changing a name or missing a forged row.
     """
     if _NOT_PLAIN.search(sql):
         return 1, "", "query refused: it holds a character that is not plain ASCII"
@@ -98,10 +117,8 @@ def run(cmd, sql, timeout):
         out = r.stdout.decode("utf-8-sig")
     except UnicodeDecodeError:
         return 1, "", "sqlcmd output is not valid UTF-8, so names in it cannot be trusted"
-    if not _ends_with_count(out):
-        return 1, "", ("sqlcmd output does not end with '(N rows affected)': sqlcmd is not in English, "
-                       "or NOCOUNT is on for this login")
-    return 0, out, err
+    problem = layout_error(out)
+    return (1, "", problem) if problem else (0, out, err)
 
 
 class WindowsSqlcmd(runner.Sqlcmd):

@@ -160,11 +160,11 @@ class RunTests(WindowsCase):
             with mock.patch.object(win_sqlcmd.tempfile, "mkdtemp") as made, self.assertRaises(GuardError, msg=sql):
                 conn.query(sql)
             made.assert_not_called()
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.all_calls(), [])
 
     def test_bad_database_name_runs_nothing(self):
         self.assertEqual(self.conn().query("SELECT 1", "a;b")[0], 1)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.all_calls(), [])
 
     def test_text_that_is_not_plain_ascii_is_refused(self):
         conn = self.conn()
@@ -172,7 +172,8 @@ class RunTests(WindowsCase):
             rc, out, err = conn.query(sql)
             self.assertEqual((rc, out), (1, ""), sql)
             self.assertIn("plain ASCII", err)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.calls(), [])  # only the encoding test ran
+        self.assertEqual(len(self.all_calls()), 1)
 
     def test_every_shipped_query_is_accepted(self):
         conn = self.conn()
@@ -228,13 +229,74 @@ class RunTests(WindowsCase):
         self.assertIn("rows affected", str(cm.exception))
 
 
+class LayoutTests(WindowsCase):
+    """Names must arrive unchanged or not at all (rows_of alone would change these)."""
+    BAD = ("Shop\u2028", "Shop\u2029", "Shop\x85", "Shop\x0b", "Shop\x0c", "Shop\x1c", "Sh\u2028op", "Shop\r",
+           "Shop\x00", "Shop\u00a0", "\u3000Shop", "Shop\r\n", "\r\nShop")
+
+    def output(self, *names):
+        return ("\r\n".join(names) + "\r\n\r\n(%d rows affected)\r\n" % len(names)).encode()
+
+    def test_check_reports_an_error(self):
+        chk = {"sql": "SELECT 1", "cols": ["name"]}
+        for name in self.BAD:
+            for names in ((name,), (name, "Other"), ("Other", name)):
+                self.answer(self.output(*names))
+                got = runner.run_check(self.conn(), chk, "master")
+                self.assertIn("error", got, ascii(names))
+                self.assertNotIn("rows", got, ascii(names))
+
+    def test_line_break_in_the_middle_of_a_name(self):
+        self.answer(self.output("Shop\r\nfake"))
+        got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["name"]}, "master")
+        self.assertEqual(got["rows"], [])
+        self.assertIn("could not be parsed", got["error"])
+
+    def test_database_list_keeps_no_changed_name(self):
+        zeros = {len(p["cols"]): SEP.join(["0"] * len(p["cols"])) for p in (checks.PRIV_PROBE, checks.DB_PRIV_PROBE)}
+
+        def answer(cmd, sql, timeout):
+            if "HAS_DBACCESS(name) = 1" in sql:
+                return real_run(cmd, sql, timeout)
+            if sql == ENCODING_SQL:
+                return 0, ENCODING_TEXT + "\n\n(1 rows affected)\n", ""
+            for probe in (checks.PRIV_PROBE, checks.DB_PRIV_PROBE):
+                if sql == probe["sql"]:
+                    return 0, zeros[len(probe["cols"])] + "\n\n(1 rows affected)\n", ""
+            return 0, "\n(0 rows affected)\n", ""
+        real_run = win_sqlcmd.run
+        with mock.patch.object(win_sqlcmd, "run", side_effect=answer):
+            self.answer(self.output("Shop"))
+            self.assertEqual(runner.collect(self.conn())["dbs"], ["Shop"])
+            self.answer(self.output("Shop\u2028"))
+            data = runner.collect(self.conn())
+        self.assertEqual(data["dbs"], [])
+        self.assertIn("unusual line separator", data["results"]["server"]["DBLIST"]["error"])
+
+    def test_ordinary_values_pass(self):
+        rows = ["K\u00fcche\u00a0\u5e97" + SEP + "", "a b" + SEP + "\tselect 1", "NULL" + SEP + " x"]
+        self.answer(self.output(*rows))
+        rc, out, _ = self.conn().query("SELECT 1")
+        self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche\u00a0\u5e97", ""], ["a b", "select 1"], ["NULL", "x"]]))
+
+    def test_warning_with_a_separator_is_a_row(self):
+        self.answer(self.output("Warning: x" + SEP + "y"))
+        rc, out, _ = self.conn().query("SELECT 1")
+        self.assertEqual((rc, rows_of(out, 2)), (0, [["Warning: x", "y"]]))
+        # After the count line it is not a server message, so the count line is not the last line.
+        self.answer(self.output("a" + SEP + "b") + ("Warning: x" + SEP + "y\r\n").encode())
+        rc, out, err = self.conn().query("SELECT 1")
+        self.assertEqual((rc, out), (1, ""))
+        self.assertIn("does not end with", err)
+
+
 class StartTests(WindowsCase):
     def refused(self, text, **kw):
         with self.assertRaises(SystemExit) as cm:
             self.conn(**kw)
         self.assertIn(text, str(cm.exception))
         self.assertNotIn(CANARY, str(cm.exception))
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.all_calls(), [])
 
     def test_go_with_windows_login_gets_no_f_option(self):
         self.version(GO, 0)
