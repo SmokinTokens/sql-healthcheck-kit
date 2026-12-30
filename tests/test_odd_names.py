@@ -163,6 +163,31 @@ class QueryTests(unittest.TestCase):
         self.assertIn("-r1", run.cmds[0])
 
 
+    def test_container_output_is_read_with_the_encoding_that_was_set(self):
+        # The host locale says nothing about the locale in the container.
+        for host in ("ISO-8859-1", "cp1252", "utf-8"):
+            for name in ("caf\xe9", "\u5e97", "a\u2028b"):
+                run = FakeRun(lambda sql: printed([[name]]))
+                with mock.patch.multiple("sqlhc.runner", subprocess=mock.Mock(run=run),
+                                         locale=mock.Mock(getpreferredencoding=lambda *a: host)):
+                    conn = Sqlcmd("srv", windows_auth=True, docker="box")
+                    with self.subTest(host=host, name=ascii(name)):
+                        self.assertEqual(run_check(conn, S10, "master"), {"rows": [[name]]})
+                self.assertLess(run.cmds[0].index("LC_ALL=C.UTF-8"), run.cmds[0].index("box"))
+
+    def test_container_that_ignores_the_encoding_is_refused(self):
+        run = FakeRun(lambda sql: "caf\xe9\n\n(1 rows affected)\n".encode("latin-1"))
+        with mock.patch.multiple("sqlhc.runner", subprocess=mock.Mock(run=run),
+                                 locale=mock.Mock(getpreferredencoding=lambda *a: "ISO-8859-1")):
+            got = run_check(Sqlcmd("srv", windows_auth=True, docker="box"), S10, "master")
+        self.assertEqual(list(got), ["error"])
+
+    def test_local_sqlcmd_uses_the_encoding_of_our_locale(self):
+        conn, _, patched = fake(lambda sql: "caf\xe9\n\n(1 rows affected)\n".encode("latin-1"))
+        with patched, mock.patch("sqlhc.runner.locale", mock.Mock(getpreferredencoding=lambda *a: "ISO-8859-1")):
+            self.assertEqual(run_check(conn, S10, "master"), {"rows": [["caf\xe9"]]})
+
+
 class CollectTests(unittest.TestCase):
     def test_database_names_are_exact_or_refused(self):
         for name in KEPT:

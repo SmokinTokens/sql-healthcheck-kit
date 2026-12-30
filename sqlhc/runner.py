@@ -116,6 +116,8 @@ def is_go_sqlcmd(path):
 
 
 class Sqlcmd:
+    encoding = None  # None: sqlcmd runs here and inherits our locale, so both use its encoding
+
     def __init__(self, server, user=None, windows_auth=False, trust_cert=False, docker=None,
                  sqlcmd="sqlcmd", timeout=120, docker_cmd="docker"):
         if not windows_auth and not user:
@@ -129,7 +131,9 @@ class Sqlcmd:
             base.append("-C")
         if docker:
             # 'docker exec -e NAME' copies the value from this process's environment: no value on argv.
-            base = docker_cmd.split() + ["exec", "-i", "-e", "SQLCMDPASSWORD", docker] + base
+            # A container has its own locale, so set one and read its output with that encoding.
+            self.encoding = "utf-8"
+            base = docker_cmd.split() + ["exec", "-i", "-e", "SQLCMDPASSWORD", "-e", "LC_ALL=C.UTF-8", docker] + base
         elif not shutil.which(sqlcmd):
             raise SystemExit(f"{sqlcmd} not found (install mssql-tools18 or pass --sqlcmd PATH)")
         elif not windows_auth:
@@ -156,7 +160,7 @@ class Sqlcmd:
         # a name with a line break that tries to fake an extra row. -r1 sends server messages
         # to stderr, so a "Warning: ..." line on stdout is data, not a message.
         # Bytes, decoded here: text mode would turn a carriage return in a name into a line feed.
-        enc = locale.getpreferredencoding(False)
+        enc = self.encoding or locale.getpreferredencoding(False)
         r = subprocess.run(cmd, input=(sql + "\nGO\n").encode(enc), capture_output=True, timeout=self.timeout)
         err = r.stderr.decode(enc, errors="replace")
         if r.returncode:
@@ -182,8 +186,9 @@ def rows_of(out, ncols, dropped=None):
 
     Without the count line (NOCOUNT is on for the login) one line that does not fit refuses
     all rows, because its neighbours can be parts of the same name. Some line feeds cannot be
-    seen then: in a one-column result, at the very end of the rows, and in a name that also
-    holds SEP and so forms complete rows."""
+    seen then: in a one-column result, at the very end of the rows, in a name that also holds
+    SEP and so forms complete rows, and in a last name that ends with a line like the count
+    line when sqlcmd prints no empty line after the rows."""
     # Windows line ends count only behind the count line: elsewhere the "\r" can end a name.
     eol = "\r\n" if out.endswith(" affected)\r\n") else "\n"
     lines = out.split(eol)
