@@ -3200,9 +3200,10 @@ ORDER BY 1""",
                "full-text catalogs or crawl logs.",
     },
     {
-        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; the row exists from
-        # SQL Server 2019, but Learn says the setting is used from SQL Server 2022 and in Azure SQL Managed
-        # Instance; 2019 cleanup stays single-threaded, and the note and Fix say so) and 'ADR Preallocation
+        # Server options 'ADR Cleaner Thread Count' (advanced; default 1; minimum 1; a SQL Server 2019
+        # build may or may not have the row, and CU32 has none; Learn says the setting is used from SQL
+        # Server 2022 and in Azure SQL Managed Instance; 2019 cleanup stays single-threaded, and the note
+        # and Fix say so) and 'ADR Preallocation
         # Factor' (advanced; default 4; minimum 0). Both serve accelerated database recovery (ADR): the
         # cleaner removes page versions that are no longer needed from the persistent version store (PVS),
         # and the preallocation factor sets how many chunks of PVS pages (commonly 512 pages each) a
@@ -3218,9 +3219,13 @@ ORDER BY 1""",
         # repeated, and 'ADR cleaner retry timeout (min)' is not read. Fail closed: an option with no row,
         # more than one row, a value outside the minimum and maximum on its own row (or a NULL minimum or
         # maximum), or an is_dynamic other than 0 or 1 gives an 'unknown' row, stored as a check error (not
-        # judged). Before SQL Server 2019 neither the options nor the sys.databases column exist, so the
-        # check errors there (not judged), never a pass. It does not read PVS size, cleaner activity,
-        # Extended Events or CPU use.
+        # judged). One exception: on major version 15 (SQL Server 2019) a build can lack the 'ADR Cleaner
+        # Thread Count' row (seen on CU32). Then an 'absent' marker row is returned, the preallocation
+        # factor is judged alone, and the result keeps its rows plus an error that names the missing
+        # setting, so it is never a clean pass. Before SQL Server 2019 neither the options nor the
+        # sys.databases column exist: 'absent_on' answers 'not on this version' without sending the SQL
+        # (which cannot compile there). It does not read PVS size, cleaner activity, Extended Events or
+        # CPU use.
         # https://learn.microsoft.com/sql/database-engine/configure-windows/adr-cleaner-thread-count-configuration-option
         # https://learn.microsoft.com/sql/database-engine/configure-windows/adr-preallocation-factor-server-configuration-option
         # https://learn.microsoft.com/sql/relational-databases/accelerated-database-recovery-troubleshoot
@@ -3263,18 +3268,30 @@ WHERE (p.iu <> 4 OR p.cfg <> 4)
 UNION ALL
 SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
  'unknown: ADR Cleaner Thread Count or ADR Preallocation Factor has no single sys.configurations row, or a value outside the minimum and maximum on its own row, or no is_dynamic 0 or 1'
-WHERE (SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'ADR Cleaner Thread Count') <> 1
+WHERE (((SELECT COUNT(*) FROM sys.configurations c1 WHERE c1.name = 'ADR Cleaner Thread Count') <> 1
  OR (SELECT COUNT(*) FROM sys.configurations c2 WHERE c2.name = 'ADR Cleaner Thread Count'
   AND CAST(c2.value_in_use AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
   AND CAST(c2.value AS bigint) BETWEEN CAST(c2.minimum AS bigint) AND CAST(c2.maximum AS bigint)
-  AND CAST(c2.is_dynamic AS int) IN (0, 1)) <> 1
+  AND CAST(c2.is_dynamic AS int) IN (0, 1)) <> 1)
+ AND (COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) <> 15
+  OR (SELECT COUNT(*) FROM sys.configurations a1 WHERE a1.name = 'ADR Cleaner Thread Count') <> 0))
  OR (SELECT COUNT(*) FROM sys.configurations c3 WHERE c3.name = 'ADR Preallocation Factor') <> 1
  OR (SELECT COUNT(*) FROM sys.configurations c4 WHERE c4.name = 'ADR Preallocation Factor'
   AND CAST(c4.value_in_use AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
   AND CAST(c4.value AS bigint) BETWEEN CAST(c4.minimum AS bigint) AND CAST(c4.maximum AS bigint)
   AND CAST(c4.is_dynamic AS int) IN (0, 1)) <> 1
+UNION ALL
+SELECT '(sys.configurations)', 'absent', 'absent', 'absent', 'absent', 'absent', 'not on this version'
+WHERE COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) = 15
+ AND (SELECT COUNT(*) FROM sys.configurations a2 WHERE a2.name = 'ADR Cleaner Thread Count') = 0
 ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "pending", "adr_databases", "note"],
+        "part": {"col": "value_in_use", "value": "absent",
+                 "error": "partly judged: ADR Cleaner Thread Count is not on this version of SQL Server; "
+                          "only ADR Preallocation Factor was judged"},
+        "absent_on": {"majors": [13, 14],
+                      "error": "not on this version: ADR Cleaner Thread Count and ADR Preallocation Factor "
+                               "need SQL Server 2019 or later"},
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
                      "error": "not judged: this login cannot read one documented ADR Cleaner Thread Count and "
@@ -3285,9 +3302,9 @@ ORDER BY 1""",
                "matter only for databases with accelerated database recovery on; the adr_databases column counts "
                "them (list them with SELECT name FROM sys.databases WHERE is_accelerated_database_recovery_on = 1). "
                "Do not change an option only because it is listed. ADR Cleaner Thread Count above 1: Microsoft "
-               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on SQL "
-               "Server 2019 the option row exists but the cleaner stays single-threaded, so the value has no "
-               "effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
+               "documents this setting for SQL Server 2022 and later and Azure SQL Managed Instance; on a SQL "
+               "Server 2019 build that has the option row, the cleaner stays single-threaded, so the value has "
+               "no effect there. Where it applies, Microsoft suggests raising it only when the persistent version store shrinks too slowly, in small steps "
                "(for example 2, then 4), and only after checking that cleanup is not slowed or blocked by long "
                "transactions or other workload causes (see Monitor and troubleshoot accelerated database "
                "recovery); more threads use more CPU, so a raised value can be deliberate on servers with many "
@@ -3399,8 +3416,12 @@ ORDER BY 1""",
         "id": "S74", "title": "Tempdb memory-optimized metadata or backup compression algorithm advisory",
         "area": "Configuration",
         # Read only these two options; require exactly one valid row for each, including total row counts.
-        # Ranges come from each row, not a version-specific guessed maximum. Missing on older builds is
-        # not judged. Algorithm 1 is the default MS_XPRESS, not a nondefault/risky setting.
+        # Ranges come from each row, not a version-specific guessed maximum. Algorithm 1 is the default
+        # MS_XPRESS, not a nondefault/risky setting. On major version 15 (SQL Server 2019) the backup
+        # compression algorithm row does not exist: an 'absent' marker row is returned, the tempdb
+        # setting is judged alone, and the result keeps its rows plus an error that names the missing
+        # setting. Before 2019 'absent_on' answers 'not on this version'. Any other missing row is not
+        # judged.
         # https://learn.microsoft.com/sql/relational-databases/databases/tempdb-database
         # https://learn.microsoft.com/sql/database-engine/configure-windows/view-or-configure-the-backup-compression-algorithm-server-configuration-option
         "sql": """SELECT 'tempdb metadata memory-optimized', CAST(t.iu AS varchar(20)), CAST(t.cfg AS varchar(20)),
@@ -3442,12 +3463,24 @@ WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata mem
   AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
   AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
   AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
- OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 1
+ OR (((SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 1
  OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm'
   AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
   AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
-  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1)
+ AND (COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) <> 15
+  OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 0))
+UNION ALL
+SELECT '(sys.configurations)', 'absent', 'absent', 'absent', 'absent', 'absent', 'not on this version'
+WHERE COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) = 15
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') = 0
 ORDER BY 1""",
+        "part": {"col": "value_in_use", "value": "absent",
+                 "error": "partly judged: backup compression algorithm is not on this version of SQL Server; "
+                          "only tempdb metadata memory-optimized was judged"},
+        "absent_on": {"majors": [13, 14],
+                      "error": "not on this version: tempdb metadata memory-optimized needs SQL Server 2019 "
+                               "or later, and backup compression algorithm SQL Server 2022 or later"},
         "unjudged": {"col": "value_in_use", "value": "unknown",
                      "error": "not judged: this login cannot read exactly one valid tempdb metadata memory-optimized "
                               "and backup compression algorithm row in sys.configurations"},
