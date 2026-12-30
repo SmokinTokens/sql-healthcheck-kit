@@ -33,6 +33,7 @@ FORMAT = "sqlhc-labels-1"
 NOTE = "Do not send this file. It holds the real names behind the labels. Keep it for the next run."
 UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs, not a name
 NO_NAME = {"NULL", "?"}  # what the server or a check shows when it cannot name the database
+COUNT_NOTE = re.compile(r"[0-9]+ (?:ONLINE user )?database\(s\) have ")
 NOT_HIDDEN = """\
 The new files are NOT anonymous. The tool does not hide:
   - login, user, owner, role, credential, proxy, audit, endpoint and linked server names
@@ -156,9 +157,9 @@ def _database(chk, row, listed):
         return None
     if name in NO_NAME and name not in listed:
         return None
-    # A row like '(not visible to this login)', 'unknown', ... is about databases that the login cannot see.
-    # Look at the whole row: a real database can have the same name.
-    if name.startswith("(") and f"'{name}'" in chk["sql"] and "unknown" in row[1:]:
+    # A row like '(not visible to this login)' counts databases that the login cannot see. Only its note shows
+    # that for sure: a real database can have the same name, and its state can be 'unknown' too.
+    if name.startswith("(") and f"'{name}'" in chk["sql"] and COUNT_NOTE.match(row[-1]):
         return None
     return name
 
@@ -288,26 +289,25 @@ def _write(f, text):
     os.fsync(f.fileno())
 
 
-def _undo(names_path, listed, folder, made):
+def _undo(made, folder):
     """Remove what this run made, and nothing else: another program can have put a file there since."""
-    for path in made:
+    for path, st in made:
         with contextlib.suppress(OSError):
-            os.unlink(path)
+            if os.path.samestat(os.lstat(path), st):
+                os.unlink(path)
     if folder:
         with contextlib.suppress(OSError):
             os.rmdir(folder)  # does nothing when there is something else in it
-    with contextlib.suppress(OSError):
-        if listed and os.path.samestat(os.lstat(names_path), listed):
-            os.unlink(names_path)
 
 
 def save(new, files, names_path, names):
     """All of it or nothing. The list is first, because it must be private before a name goes into it."""
     fd = os.open(names_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    st, folder, made = None, None, []
+    folder, made = None, []
     try:
         with open(fd, "w", encoding="utf-8") as f:
             st = os.fstat(f.fileno())
+            made.append((names_path, st))
             if st.st_mode & 0o077 or st.st_uid != os.geteuid():
                 raise LabelError("the list cannot be private in this place (for example on a Windows drive in WSL). "
                                  "Use --list with a file in your Linux home folder")
@@ -316,10 +316,10 @@ def save(new, files, names_path, names):
         folder = new
         for name, text in files.items():
             with open(os.path.join(new, name), "x", encoding="utf-8") as f:
-                made.append(f.name)
+                made.append((f.name, os.fstat(f.fileno())))
                 _write(f, text)
     except BaseException:  # also Ctrl+C: leave no half folder and no list behind
-        _undo(names_path, st, folder, made)
+        _undo(made, folder)
         raise
 
 

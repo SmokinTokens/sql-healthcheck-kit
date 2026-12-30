@@ -15,7 +15,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
 from sqlhc import label  # noqa: E402
-from sqlhc.checks import PRIV_PROBE  # noqa: E402
+from sqlhc.checks import PRIV_PROBE, SERVER_CHECKS  # noqa: E402
 from sqlhc.compare import compare, load  # noqa: E402
 from sqlhc.html_report import render_html  # noqa: E402
 from sqlhc.runner import kit_stamp, render_markdown  # noqa: E402
@@ -26,6 +26,8 @@ SID_A, SID_B = "0x" + "A1" * 16, "0x" + "0105" * 14
 PLAIN = ["Zebrafink", "Zebrafink_Old", "Quoll.Archive", "DB1", "Numbat Sales"]
 ODD = ["Ibis|Pipe", "Kiwi~Tilde", "Tapir/Slash", "Größe_Übung", "Okapi]Bracket", "*Civet*_x_"]
 PRIVATE = [n for n in PLAIN + ODD if n != "DB1"]
+HIDDEN = ["(not visible to this login)", "unknown", "unknown",
+          "2 database(s) have files in sys.master_files but no sys.databases row this login can see; state unknown"]
 OPTION = ["(server option)", "(instance)", "1", "1", "note"]
 
 
@@ -44,7 +46,7 @@ def run(dbs=PLAIN, skipped=ODD, started="2026-12-01T09:00:00", **server):
             "S06": [[n, n + "_log", "LOG", "10%", "8"] for n in names] + [["msdb", "MSDBLog", "LOG", "10%", "8"]],
             "S13": [[n, quoted(n) + ".[dbo].[Orders]", "[Id]", "", "", "9.0"] for n in names][:10],
             "S14": [["?", "1", "2", "3", "SELECT ? FROM Orders"]],
-            "S41": [["(not visible to this login)", "unknown", "unknown", "note"]],
+            "S41": [HIDDEN[:]],
             "S48": [[n, n, "ROWS", "1024", "2000"] for n in names],
             "S49": [s49(SID_A), s49(SID_B, "role"), s49("(no sid)", "nobody")],
             "S50": [OPTION] + [[n, "PARTIAL", "1", "1", "note"] for n in names],
@@ -166,11 +168,12 @@ class HardNamesTests(LabelCase):
         self.assertEqual([r[0] for r in data["results"]["server"]["S02"]["rows"]], ["DB1", "DB2", "master"])
 
     def test_a_database_named_like_the_row_for_hidden_databases(self):
-        name = "(not visible to this login)"
-        for listed in (True, False):  # False: the collector could not open it, so only S41 names it
-            with self.subTest(listed):
+        name = HIDDEN[0]
+        self.assertIn(HIDDEN[3][1:], next(c["sql"] for c in SERVER_CHECKS if c["id"] == "S41"))
+        for listed, state in ((True, "OFFLINE"), (False, "OFFLINE"), (True, "unknown"), (False, "unknown")):
+            with self.subTest((listed, state)):  # not listed: the collector could not open it, so only S41 names it
                 self.setUp()
-                rows = [[name, "OFFLINE", "MULTI_USER", "note"], [name, "unknown", "unknown", "2 database(s) ..."]]
+                rows = [[name, state, state, "not ONLINE: state not described here; see the state column"], HIDDEN[:]]
                 data, names, _ = self.made(run(["A"], [name] if listed else [], S41=rows), "--all-databases")
                 self.assertEqual([r[0] for r in data["results"]["server"]["S41"]["rows"]], ["DB2", name])
                 self.assertEqual(names["databases"][name], "DB2")
@@ -504,6 +507,23 @@ class RefuseTests(LabelCase):
             with open(p, encoding="utf-8") as f:
                 self.assertEqual(f.read(), "theirs")
         self.assertEqual(os.listdir(self.path("new")), ["report.md"])
+
+    def test_does_not_remove_a_report_that_another_program_replaced(self):
+        first, theirs, calls = self.save("run", run()), self.path("new", "results.json"), []
+
+        def fsync(fd):
+            calls.append(fd)
+            if len(calls) == 3:  # the list and results.json are done; now report.md
+                os.rename(theirs, self.path("moved.json"))
+                with open(theirs, "w", encoding="utf-8") as f:
+                    f.write("theirs")
+                raise OSError(28, "disk full")
+        with mock.patch("sqlhc.label.os.fsync", fsync):
+            self.assertEqual(self.call(first, "--out", self.path("new"))[0], 2)
+        with open(theirs, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "theirs")
+        self.assertEqual(sorted(os.listdir(self.dir)), ["moved.json", "new", "run"])
+        self.assertEqual(os.listdir(self.path("new")), ["results.json"])
 
 
 if __name__ == "__main__":
