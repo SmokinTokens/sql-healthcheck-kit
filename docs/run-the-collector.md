@@ -158,8 +158,8 @@ It writes a new folder with the same three files and does not change the first f
 
 - The SIDs in check S49 (long values that start with `0x`) always become `SID1`, `SID2`, ...
 - `--all-databases` turns each user database into `DB1`, `DB2`, ... and its file names into
-  `DB1_FILE1`, ... For some databases only, use `--database NAME`, once for each name. Without these
-  two options, database names stay as they are.
+  `DB1_FILE1`, ... For some databases only, use `--database NAME`, once for each name. On a first run
+  without these two options, database names stay as they are.
 - If the tool stops with a message, it wrote nothing. It takes only a `results.json` that this
   version of the kit wrote and that nobody edited.
 

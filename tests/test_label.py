@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -178,6 +179,55 @@ class HardNamesTests(LabelCase):
                 self.assertEqual([r[0] for r in data["results"]["server"]["S41"]["rows"]], ["DB2", name])
                 self.assertEqual(names["databases"][name], "DB2")
 
+    def test_a_closed_database_named_like_a_missing_name(self):
+        # The collector lists only databases that it could open, so S41 alone shows that this name is real.
+        for name in ("NULL", "?"):
+            with self.subTest(name):
+                self.setUp()
+                d = run(["A"], [], S41=[[name, "OFFLINE", "MULTI_USER", "OFFLINE: taken offline"], HIDDEN[:]],
+                        S06=[[name, "Wombat_Data", "ROWS", "10%", "8"]], S48=[[name, "Wombat_Log", "LOG", "1024", "2000"]],
+                        S13=[[name, quoted(name) + ".[dbo].[Orders]", "[Id]", "", "", "9.0"]])
+                data, names, out = self.made(d, "--all-databases")
+                s = data["results"]["server"]
+                self.assertEqual(names["databases"], {"A": "DB1", name: "DB2"})
+                self.assertEqual([r[0] for r in s["S41"]["rows"]], ["DB2", HIDDEN[0]])
+                self.assertEqual([s[c]["rows"][0][:2] for c in ("S06", "S48", "S13")],
+                                 [["DB2", "DB2_FILE1"], ["DB2", "DB2_FILE2"], ["DB2", "[DB2].[dbo].[Orders]"]])
+                self.assertIn("Databases without a label: none", out)
+                for f in ("results.json", "report.md", "report.html"):
+                    with open(self.path("run-new", f), encoding="utf-8") as fh:
+                        self.assertNotIn("Wombat", fh.read(), f)
+
+    def test_each_check_that_always_has_a_name_shows_a_real_database(self):
+        tried = set()
+        for chk in SERVER_CHECKS:
+            col = "database" if "database" in chk["cols"] else "name" if chk["id"] in ("S50", "S52") else None
+            for name in ("NULL", "?"):
+                if col is None or label.MISSING.get(chk["id"]) == name:
+                    continue
+                row = [name if c == col else f"[{name}].[dbo].[T]" if c == "table" else "x" for c in chk["cols"]]
+                d = run(["A"], [], S06=[], S13=[], S14=[], S48=[], S41=[])
+                d["results"]["server"][chk["id"]] = {"rows": [row]}
+                with self.subTest((chk["id"], name)):
+                    self.assertEqual(label.names_in(d), ["A", name])
+                    tried.add(chk["id"])
+        self.assertGreater(len(tried), 20)
+
+    def test_which_checks_can_have_a_missing_name(self):
+        # Read from the SQL: DB_NAME() gives NULL for a database that the login cannot see; sys.databases.name never does.
+        found = {}
+        for chk in SERVER_CHECKS:
+            if "database" not in chk["cols"] and chk["id"] not in ("S50", "S52"):
+                continue
+            for first in re.findall(r"(?:^|UNION ALL\s+)SELECT (?:TOP \(\d+\) )?(.{60})", chk["sql"], re.S):
+                if re.match(r"DB_NAME\(", first):
+                    found[chk["id"]] = "NULL"
+                elif re.match(r"ISNULL\(DB_NAME\(.*?, '\?'\)", first):
+                    found[chk["id"]] = "?"
+                else:  # the name itself, a word of the kit in brackets, or the number in place of a missing name
+                    self.assertRegex(first, r"(?s)\A(?:(?:d\.)?name,|'\([a-z ]+\)',|ISNULL\(DB_NAME\((\w+\.database_id)\), CAST\(\1 AS)")
+        self.assertEqual(label.MISSING, found)
+
     def test_file_names_get_a_label_of_their_database(self):
         data, names, _ = self.made(run(["Zebrafink"], []), "--all-databases")
         files = names["files"]["DB1"]
@@ -215,6 +265,35 @@ class WhatIsAskedTests(LabelCase):
         first = self.save("run", run(["Zebrafink"], []))
         for typed in ("zebrafink", "Zebrafinc", "master"):
             self.refused("--database", first, "--out", self.path("new"), "--database", typed)
+
+    UNKNOWN = {"S06": ["NULL", "Wombat_Data", "ROWS", "10%", "8"], "S48": ["NULL", "Wombat_Data", "ROWS", "1024", "2000"],
+               "S13": ["NULL", "[Wombat].[dbo].[Orders]", "[Id]", "", "", "9.0"]}
+
+    def test_a_name_that_is_really_missing_gets_no_label(self):
+        for cid, row in self.UNKNOWN.items():
+            for more in ((), ("--database", "Zebrafink")):
+                with self.subTest((cid, more)):
+                    self.setUp()
+                    data, names, out = self.made(run(["Zebrafink"], [], **{cid: [row]}), *more)
+                    self.assertEqual(data["results"]["server"][cid]["rows"], [row])
+                    self.assertEqual(set(names["databases"]), set(more[1:]))
+                    self.assertIn(f"have no label: {cid} (1x)", out)
+        _, _, out = self.made(run(["Zebrafink"], []), "--all-databases", name="more")  # S14 has "?" and no other name
+        self.assertNotIn("have no label", out)
+
+    def test_stops_when_a_row_to_label_has_no_database_name(self):
+        # It can be a hidden database, or an open one that is really called NULL: its file name must not slip through.
+        for cid, row in self.UNKNOWN.items():
+            with self.subTest(cid):
+                self.setUp()
+                first = self.save("run", run(["Zebrafink"], [], **{cid: [row]}))
+                err = self.refused(cid, first, "--out", self.path("new"), "--all-databases")
+                self.assertNotIn("Wombat", err)
+
+    def test_stops_when_the_old_list_has_a_database_that_now_looks_missing(self):
+        self.made(run(["Zebrafink", "NULL"], []), "--database", "NULL", name="one")
+        second = self.save("two", run(["Zebrafink"], [], S06=[self.UNKNOWN["S06"]]))
+        self.refused("S06", second, "--out", self.path("new"), "--old-list", self.path("one-list.json"))
 
     def test_reports_are_built_by_the_kit_from_the_labelled_data(self):
         data, _, _ = self.made(run(), "--all-databases")

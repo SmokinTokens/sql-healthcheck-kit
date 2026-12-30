@@ -32,7 +32,9 @@ from .runner import kit_stamp, render_markdown
 FORMAT = "sqlhc-labels-1"
 NOTE = "Do not send this file. It holds the real names behind the labels. Keep it for the next run."
 UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs, not a name
-NO_NAME = {"NULL", "?"}  # what the server or a check shows when it cannot name the database
+# What these checks show when DB_NAME() cannot name the database. All others read sys.databases.name, which is
+# always a real name, also when it is spelled NULL or ?, or show the number of the database (S21, S22).
+MISSING = {"S06": "NULL", "S13": "NULL", "S14": "?", "S48": "NULL"}
 COUNT_NOTE = re.compile(r"[0-9]+ (?:ONLINE user )?database\(s\) have ")
 NOT_HIDDEN = """\
 The new files are NOT anonymous. The tool does not hide:
@@ -150,12 +152,14 @@ def _give(labels, name, prefix, taken=()):
     return labels[name]
 
 
-def _database(chk, row, listed):
-    """The user database an instance row is about, or None for a system database or a word of the kit."""
+def _database(chk, row, real=()):
+    """The user database an instance row is about, or None for a system database or a word of the kit.
+
+    'real' = names that are known from another place, for a check that can also show a missing name."""
     name = _db_of(chk, row)
     if name is None or name in SYSTEM_DBS:
         return None
-    if name in NO_NAME and name not in listed:
+    if name == MISSING.get(chk["id"]) and name not in real:
         return None
     # A row like '(not visible to this login)' counts databases that the login cannot see. Only its note shows
     # that for sure: a real database can have the same name, and its state can be 'unknown' too.
@@ -178,8 +182,18 @@ def _rows(data):
 def names_in(data):
     """Each user database that the file names, once, in a fixed order."""
     listed = [n for x in ("dbs", "restricted_dbs", "skipped_dbs") for n in data[x] if n != UNPARSABLE]
-    found = [_database(chk, row, listed) for chk, db, row in _rows(data) if db is None]
+    found = [_database(chk, row) for chk, db, row in _rows(data) if db is None]
     return list(dict.fromkeys(listed + [n for n in found if n is not None]))
+
+
+def unnamed(data, real):
+    """{"S06": 2}: rows with a file or table name for which the server did not name the database."""
+    out = {}
+    for chk, db, row in _rows(data):
+        if db is None and {"file", "table"} & set(chk["cols"]) and chk["id"] in MISSING \
+                and _db_of(chk, row) == MISSING[chk["id"]] and MISSING[chk["id"]] not in real:
+            out[chk["id"]] = out.get(chk["id"], 0) + 1
+    return out
 
 
 def _table(cell, name, label):
@@ -198,6 +212,11 @@ def put_labels(data, names, chosen=()):
     for name in chosen:
         if name not in present:
             raise LabelError(f"--database: no user database has exactly this name in results.json: {show(name)}")
+    lost = [c for c in unnamed(data, present) if names["all_databases"] or MISSING[c] in dbs]
+    if lost:  # a hidden database, or one that is really called NULL: its file or table name would stay
+        raise LabelError(f"results.json: check {lost[0]} has a row without a database name, so the tool cannot put a "
+                         "label on it. Run the collector again with a login that can see every database "
+                         "(VIEW ANY DATABASE), or start without an old list and use --database for each name")
     real = {n.lower() for n in present} | {n.lower() for n in dbs}
     for name in present:
         if names["all_databases"] or name in chosen:
@@ -206,7 +225,6 @@ def put_labels(data, names, chosen=()):
         if name not in dbs and name.lower() in {v.lower() for v in dbs.values()}:
             raise LabelError(f"a database without a label has the name of a label: {show(name)}. "
                              "Give it a label too: use --database or --all-databases")
-    listed = set(data["dbs"] + data["restricted_dbs"] + data["skipped_dbs"])
     for chk, db, row in _rows(data):
         cols = chk["cols"]
         if chk["id"] == "S49":
@@ -216,7 +234,7 @@ def put_labels(data, names, chosen=()):
             elif row[i] != "(no sid)":
                 raise LabelError("results.json: a grantee_sid in check S49 is not a SID. Use the files that the "
                                  "collector wrote, without changes by hand")
-        name = db if db is not None else _database(chk, row, listed)
+        name = db if db is not None else _database(chk, row, present)
         if name not in dbs:
             continue
         label = dbs[name]
@@ -337,11 +355,14 @@ def run(a):
                "report.html": render_html(data)[0]}, names_path, names)
     used = set(names["databases"].values())
     plain = [n for n in names_in(data) if n not in used]
-    left = still_there(data, names)
+    left, lost = still_there(data, names), unnamed(data, names_in(data))
     print(f"New folder: {show(new)} (results.json, report.md, report.html)")
     print(f"List of labels: {show(names_path)}")
     print("  This list holds the real names: do not send it. Keep it for the next run (--old-list).")
     print("Databases without a label: " + (", ".join(show(n) for n in plain) or "none"))
+    if lost:
+        print("Rows without a database name; their file or table names have no label: "
+              + ", ".join(f"{c} ({n}x)" for c, n in lost.items()))
     print(NOT_HIDDEN)
     if left:
         print("A name or SID that has a label is still in these places: "
