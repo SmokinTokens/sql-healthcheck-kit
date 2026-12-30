@@ -1,0 +1,146 @@
+"""Run the health check on Windows without WSL: python -m sqlhc.win_sqlcmd --server ...
+
+NOT PROVEN: written from the Microsoft and Python docs and tested on Linux with a
+fake sqlcmd only. No run on a real Windows machine exists yet.
+
+Windows has no /dev/stdin, so the SQL goes to sqlcmd in a short-lived file. That file
+holds only the kit's own SQL: never a password and never server data.
+
+This is a separate entry point with the same options as python3 -m sqlhc. runner.py does
+not know it, so the Linux and macOS path cannot change.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from . import runner
+
+SQL_FILE = "query.sql"
+# From 3.13 on, os.mkdir(mode=0o700) limits a new folder to this user and administrators on
+# Windows. Before that the mode is ignored, and another user could change the SQL file.
+MIN_PYTHON = (3, 13)
+NOTICE = "note: running on Windows without WSL is not proven yet; check the report with care"
+# Printable ASCII, tab and line feed: the same bytes in every Windows code page, so the
+# code page that sqlcmd reads the file with cannot change the SQL.
+_NOT_PLAIN = re.compile(r"[^\t\n\x20-\x7e]")
+# Sent once, before the first query. sqlcmd puts a "?" for each character that its output
+# code page does not have. That is valid UTF-8, so only a known text can show the loss.
+ENCODING_SQL = "SELECT NCHAR(252) + NCHAR(1078) + NCHAR(24215)"
+ENCODING_TEXT = "\u00fc\u0436\u5e97"
+
+
+def on_windows():
+    return os.name == "nt"
+
+
+def find(sqlcmd):
+    """Full path of the sqlcmd.exe to run, or SystemExit with the reason."""
+    exe = shutil.which(sqlcmd)
+    if not exe:
+        raise SystemExit(f"{sqlcmd} not found (install the Microsoft Command Line Utilities for SQL Server "
+                         "or pass --sqlcmd PATH)")
+    exe = os.path.abspath(exe)
+    if not exe.lower().endswith(".exe"):
+        # Windows can start a .bat or .cmd in a shell, which reads the arguments by its own rules.
+        raise SystemExit(f"{exe} is not an .exe file; pass the full path of sqlcmd.exe with --sqlcmd")
+    here = os.path.normcase(os.path.abspath(os.getcwd()))
+    if not os.path.dirname(sqlcmd) and os.path.normcase(os.path.dirname(exe)) == here:
+        # Windows also looks in the current folder. That program would get the password.
+        raise SystemExit(f"found {exe} in the current folder; if you trust it, pass its full path with --sqlcmd")
+    return exe
+
+
+def output_options(flavor):
+    """Options that make this sqlcmd write UTF-8 to its standard output."""
+    if flavor == "odbc":
+        # Default is the console code page, which loses characters that it does not have.
+        return ["-f", "o:65001"]
+    if flavor == "go":
+        return []  # has no -f option and writes UTF-8
+    raise SystemExit("could not tell which sqlcmd this is ('--version' did not run, or its answer is not in "
+                     "English). On Windows the kit needs an sqlcmd.exe that it knows, with English messages.")
+
+
+def _ends_with_count(out):
+    """True if the last line is sqlcmd's own row count (warnings aside, as in rows_of)."""
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip() and not ln.startswith("Warning: ")]
+    return bool(lines and runner._ROWCOUNT.match(lines[-1]))
+
+
+def run(cmd, sql, timeout):
+    """Run `sql` with `cmd`; return (exit code, output, error text) as Sqlcmd.query does.
+
+    Exit code 0 is returned only when the output is valid UTF-8 and ends with the English
+    row-count line. rows_of() needs that line to spot a name that fakes an extra row.
+    """
+    if _NOT_PLAIN.search(sql):
+        return 1, "", "query refused: it holds a character that is not plain ASCII"
+    folder = tempfile.mkdtemp(prefix="sqlhc-")
+    try:
+        with open(os.path.join(folder, SQL_FILE), "x", encoding="ascii", newline="\r\n") as f:
+            f.write(sql + "\nGO\n")
+        # The bare file name with cwd: -i splits its value at a comma, and the path of the
+        # temp folder can hold one. No standard input, so nothing can wait for it.
+        r = subprocess.run(cmd + ["-i", SQL_FILE], stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=timeout, cwd=folder)
+    finally:
+        # A virus scanner can hold the file for a moment. What stays behind is public SQL text.
+        shutil.rmtree(folder, ignore_errors=True)
+    err = r.stderr.decode("utf-8-sig", errors="replace")
+    if r.returncode:
+        return r.returncode, r.stdout.decode("utf-8-sig", errors="replace"), err
+    try:
+        # Bytes, decoded here: in text mode Python decodes in a helper thread on Windows,
+        # and an error there does not reach the caller.
+        out = r.stdout.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return 1, "", "sqlcmd output is not valid UTF-8, so names in it cannot be trusted"
+    if not _ends_with_count(out):
+        return 1, "", ("sqlcmd output does not end with '(N rows affected)': sqlcmd is not in English, "
+                       "or NOCOUNT is on for this login")
+    return 0, out, err
+
+
+class WindowsSqlcmd(runner.Sqlcmd):
+    """runner.Sqlcmd with the same checks and arguments; only the way to feed the SQL differs."""
+
+    def __init__(self, server, user=None, windows_auth=False, trust_cert=False, docker=None,
+                 sqlcmd="sqlcmd", timeout=120, docker_cmd="docker"):
+        if docker:
+            raise SystemExit("--docker is for the Linux lab only; use python3 -m sqlhc")
+        exe = find(sqlcmd)
+        super().__init__(server, user, windows_auth, trust_cert, None, exe, timeout, docker_cmd)
+        self.options = output_options(runner.sqlcmd_flavor(exe))
+        self.encoding_ok = False
+
+    def query(self, sql, db="master"):
+        runner.guard(sql)
+        if not runner.DB_NAME_OK.match(db):
+            return 1, "", f"database name refused: {db!r}"
+        cmd = self.base + ["-d", db, "-b", "-X1", "-x", "-W", "-h", "-1", "-s", runner.SEP] + self.options
+        if not self.encoding_ok:
+            runner.guard(ENCODING_SQL)
+            rc, out, err = run(cmd, ENCODING_SQL, self.timeout)
+            if rc:
+                return rc, out, err
+            if runner.rows_of(out, 1) != [[ENCODING_TEXT]]:
+                return 1, "", "sqlcmd changed the characters of a test text, so names in its output cannot be trusted"
+            self.encoding_ok = True
+        return run(cmd, sql, self.timeout)
+
+
+def main(argv=None):
+    if not on_windows():
+        raise SystemExit("this entry point is for Windows only; use python3 -m sqlhc")
+    if sys.version_info < MIN_PYTHON:
+        raise SystemExit("on Windows the kit needs Python %d.%d or newer" % MIN_PYTHON)
+    print(NOTICE, file=sys.stderr)
+    runner.Sqlcmd = WindowsSqlcmd
+    return runner.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

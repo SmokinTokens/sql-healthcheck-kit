@@ -1,0 +1,344 @@
+"""Windows path (sqlhc/win_sqlcmd.py) with a fake sqlcmd and a faked platform.
+
+These tests run on Linux. They prove what the kit sends and how it reads an answer.
+They do not prove that a real sqlcmd.exe on Windows behaves like the fake one.
+"""
+import contextlib
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from sqlhc import checks, runner, win_sqlcmd  # noqa: E402
+from sqlhc.runner import SEP, GuardError, Sqlcmd, rows_of  # noqa: E402
+from sqlhc.win_sqlcmd import ENCODING_SQL, ENCODING_TEXT, WindowsSqlcmd  # noqa: E402
+
+CANARY = "canary-pw-5512"
+ODBC = "Sqlcmd: '--version': Unknown Option. Enter '-?' for help.\n"
+GO = "Version: v1.11.0\n"
+FAKE = """#!%(python)s
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+if sys.argv[1:] == ["--version"]:
+    sys.stdout.write(open(os.path.join(here, "version.txt")).read())
+    sys.exit(int(open(os.path.join(here, "version.rc")).read()))
+name = sys.argv[sys.argv.index("-i") + 1]
+with open(name, "rb") as f:
+    sql = f.read().decode("ascii")
+with open(os.path.join(here, "calls.jsonl"), "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "files": os.listdir("."), "sql": sql,
+                        "mode": os.stat(".").st_mode & 0o777, "stdin": sys.stdin.read(),
+                        "pw": os.environ.get("SQLCMDPASSWORD")}) + "\\n")
+probe = "NCHAR(24215)" in sql and os.path.exists(os.path.join(here, "probe.bin"))
+sys.stdout.buffer.write(open(os.path.join(here, "probe.bin" if probe else "out.bin"), "rb").read())
+if probe:
+    sys.exit(0)
+sys.stderr.buffer.write(open(os.path.join(here, "err.bin"), "rb").read())
+sys.exit(int(open(os.path.join(here, "rc")).read()))
+"""
+
+
+class WindowsCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = os.path.join(tmp.name, "bin")
+        self.temp = os.path.join(tmp.name, "te,mp dir")  # a comma and a space, on purpose
+        os.mkdir(self.dir)
+        os.mkdir(self.temp)
+        self.exe = self.program("sqlcmd.exe")
+        self.answer(b"1\r\n\r\n(1 rows affected)\r\n")
+        self.version(ODBC, 1)
+        self.put("probe.bin", (ENCODING_TEXT + "\r\n\r\n(1 rows affected)\r\n").encode())
+        for p in (mock.patch.dict(os.environ, {"SQLCMDPASSWORD": CANARY}),
+                  mock.patch.object(win_sqlcmd, "on_windows", return_value=True),
+                  mock.patch.object(tempfile, "tempdir", self.temp)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def program(self, name, folder=None):
+        path = os.path.join(folder or self.dir, name)
+        with open(path, "w") as f:
+            f.write(FAKE % {"python": sys.executable})
+        os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+        return path
+
+    def put(self, name, data):
+        with open(os.path.join(self.dir, name), "wb") as f:
+            f.write(data)
+
+    def answer(self, out, err=b"", rc=0):
+        self.put("out.bin", out)
+        self.put("err.bin", err)
+        self.put("rc", str(rc).encode())
+
+    def version(self, text, rc):
+        self.put("version.txt", text.encode())
+        self.put("version.rc", str(rc).encode())
+
+    def conn(self, **kw):
+        kw.setdefault("user", None if kw.get("windows_auth") else "hc_reader")
+        kw.setdefault("sqlcmd", self.exe)
+        return WindowsSqlcmd(r"sql01\prod", **kw)
+
+    def calls(self):
+        """Every call but the encoding test."""
+        return [c for c in self.all_calls() if c["sql"] != ENCODING_SQL + "\r\nGO\r\n"]
+
+    def all_calls(self):
+        path = os.path.join(self.dir, "calls.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path) as f:
+            return [json.loads(line) for line in f]
+
+
+class RunTests(WindowsCase):
+    def test_arguments_and_file(self):
+        rc, out, err = self.conn().query("SELECT 1\nFROM t", "Shop")
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(rows_of(out, 1), [["1"]])
+        call, = self.calls()
+        self.assertEqual(call["argv"], ["-S", r"sql01\prod", "-U", "hc_reader", "-d", "Shop", "-b", "-X1", "-x",
+                                        "-W", "-h", "-1", "-s", SEP, "-f", "o:65001", "-i", "query.sql"])
+        self.assertEqual(call["sql"], "SELECT 1\r\nFROM t\r\nGO\r\n")
+        self.assertEqual(call["files"], ["query.sql"])
+        self.assertEqual(call["mode"], 0o700)
+        self.assertEqual(call["stdin"], "")
+
+    def test_child_does_not_get_our_standard_input(self):
+        conn = self.conn()
+        r, w = os.pipe()
+        os.write(w, b"typed by the user\n")
+        os.close(w)
+        saved = os.dup(0)
+        try:
+            os.dup2(r, 0)
+            conn.query("SELECT 1")
+        finally:
+            os.dup2(saved, 0)
+            os.close(saved)
+            os.close(r)
+        self.assertEqual([c["stdin"] for c in self.all_calls()], ["", ""])
+
+    def test_password_only_in_environment(self):
+        self.conn().query("SELECT 1")
+        self.assertEqual(len(self.all_calls()), 2)
+        for call in self.all_calls():
+            self.assertEqual(call["pw"], CANARY)
+            self.assertNotIn(CANARY, json.dumps([call["argv"], call["sql"], call["cwd"], call["files"]]))
+
+    def test_folder_is_removed(self):
+        conn = self.conn()
+        conn.query("SELECT 1")
+        self.answer(b"", b"boom", 1)
+        conn.query("SELECT 1")
+        with mock.patch.object(win_sqlcmd.subprocess, "run", side_effect=subprocess.TimeoutExpired("sqlcmd", 1)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                conn.query("SELECT 1")
+        self.assertEqual(len(self.calls()), 2)
+        self.assertEqual(os.listdir(self.temp), [])
+
+    def test_cleanup_failure_does_not_lose_the_result(self):
+        def locked(path, ignore_errors=False, **kw):
+            if not ignore_errors:
+                raise PermissionError(path)
+        with mock.patch.object(win_sqlcmd.shutil, "rmtree", side_effect=locked):
+            self.assertEqual(self.conn().query("SELECT 1")[0], 0)
+
+    def test_guard_runs_first(self):
+        conn = self.conn()
+        for sql in ("DELETE FROM t", "SELECT 1\nGO\nSELECT 2", "SELECT 1\n:r other.sql", "SELECT 1\n  :quit",
+                    "SELECT 1\n!!dir", "SELECT 1 -- x", "SELECT $(var)", "SELECT 'a\nGO\nb'"):
+            with mock.patch.object(win_sqlcmd.tempfile, "mkdtemp") as made, self.assertRaises(GuardError, msg=sql):
+                conn.query(sql)
+            made.assert_not_called()
+        self.assertEqual(self.calls(), [])
+
+    def test_bad_database_name_runs_nothing(self):
+        self.assertEqual(self.conn().query("SELECT 1", "a;b")[0], 1)
+        self.assertEqual(self.calls(), [])
+
+    def test_text_that_is_not_plain_ascii_is_refused(self):
+        conn = self.conn()
+        for sql in ("SELECT N'\u00fc'", "SELECT 1\r:quit", "SELECT 1\x0b", "SELECT 1\x1a"):
+            rc, out, err = conn.query(sql)
+            self.assertEqual((rc, out), (1, ""), sql)
+            self.assertIn("plain ASCII", err)
+        self.assertEqual(self.calls(), [])
+
+    def test_every_shipped_query_is_accepted(self):
+        conn = self.conn()
+        sqls = [str(c["sql"]) for c in checks.SERVER_CHECKS + checks.DB_CHECKS]
+        sqls += [str(checks.PRIV_PROBE["sql"]), str(checks.DB_PRIV_PROBE["sql"]), runner.RESTRICTED_SQL]
+        for sql in sqls:
+            self.assertEqual(conn.query(sql)[0], 0, sql[:60])
+        self.assertEqual([c["sql"].replace("\r\n", "\n") for c in self.calls()], [s + "\nGO\n" for s in sqls])
+
+    def test_exit_code_and_error_text(self):
+        self.answer("Msg 208, Level 16\r\n".encode(), "Fehler \u00fc".encode("cp850"), 1)
+        rc, out, err = self.conn().query("SELECT 1")
+        self.assertEqual(rc, 1)
+        self.assertIn("Msg 208", out)
+        self.assertEqual(err, "Fehler \ufffd")
+
+    def test_utf8_names_and_byte_order_mark(self):
+        for bom in (b"", b"\xef\xbb\xbf"):
+            self.answer(bom + ("K\u00fcche" + SEP + "\u5e97\r\n\r\n(1 rows affected)\r\n").encode())
+            rc, out, _ = self.conn().query("SELECT 1")
+            self.assertEqual((rc, rows_of(out, 2)), (0, [["K\u00fcche", "\u5e97"]]))
+
+    def test_console_code_page_output_is_refused(self):
+        self.answer("K\u00fcche\r\n\r\n(1 rows affected)\r\n".encode("cp850"))
+        rc, out, err = self.conn().query("SELECT 1")
+        self.assertEqual((rc, out), (1, ""))
+        self.assertIn("not valid UTF-8", err)
+
+    def test_missing_english_count_line_is_refused(self):
+        for text in ("a\r\n\r\n(1 Zeilen betroffen)\r\n", "a\r\n", "", "a\r\n\r\n(1 rows affected)\r\n1> ",
+                     "a\n(1 row affected)\n\n(2 Zeilen betroffen)\n"):
+            self.answer(text.encode())
+            rc, out, err = self.conn().query("SELECT 1")
+            self.assertEqual((rc, out), (1, ""), text)
+            self.assertIn("rows affected", err)
+
+    def test_zero_rows_and_late_warning(self):
+        self.answer(b"\r\n(0 rows affected)\r\nWarning: Null value is eliminated by an aggregate.\r\n")
+        rc, out, _ = self.conn().query("SELECT 1")
+        dropped = [0]
+        self.assertEqual((rc, rows_of(out, 1, dropped), dropped), (0, [], [0]))
+
+    def test_messages_fit_the_report_limit(self):
+        # run_check keeps the first line of an error, 200 characters.
+        self.answer(b"a\r\n")
+        got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["a"]}, "master")
+        self.assertTrue(got["error"].endswith("NOCOUNT is on for this login"), got)
+
+    def test_unusable_output_stops_the_privilege_probe(self):
+        self.answer(b"0\r\n")
+        with self.assertRaises(SystemExit) as cm:
+            runner.collect(self.conn())
+        self.assertIn("rows affected", str(cm.exception))
+
+
+class StartTests(WindowsCase):
+    def refused(self, text, **kw):
+        with self.assertRaises(SystemExit) as cm:
+            self.conn(**kw)
+        self.assertIn(text, str(cm.exception))
+        self.assertNotIn(CANARY, str(cm.exception))
+        self.assertEqual(self.calls(), [])
+
+    def test_go_with_windows_login_gets_no_f_option(self):
+        self.version(GO, 0)
+        self.conn(windows_auth=True).query("SELECT 1")
+        argv = self.calls()[0]["argv"]
+        self.assertIn("-E", argv)
+        self.assertNotIn("-f", argv)
+
+    def test_go_with_sql_login_is_refused(self):
+        self.version(GO, 0)
+        self.refused("Go sqlcmd")
+
+    def test_unknown_sqlcmd_is_refused_for_both_logins(self):
+        self.version("Sqlcmd: '--version': Unbekannte Option.\n", 1)
+        self.refused("could not tell which sqlcmd")
+        self.refused("could not tell which sqlcmd", windows_auth=True)
+
+    def test_missing_program(self):
+        self.refused("not found", sqlcmd=os.path.join(self.dir, "none.exe"))
+
+    def test_batch_file_is_refused(self):
+        self.refused("not an .exe file", sqlcmd=self.program("sqlcmd.cmd"))
+
+    def test_program_in_current_folder_needs_a_full_path(self):
+        old = os.getcwd()
+        self.addCleanup(os.chdir, old)
+        os.chdir(self.dir)
+        with mock.patch.dict(os.environ, {"PATH": self.dir}):
+            self.refused("current folder", sqlcmd="sqlcmd.exe")
+        self.assertEqual(self.conn(sqlcmd=self.exe).base[0], self.exe)
+
+    def test_found_on_path_runs_with_full_path(self):
+        with mock.patch.dict(os.environ, {"PATH": self.dir + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual(self.conn(sqlcmd="sqlcmd.exe").base[0], self.exe)
+
+    def test_container_option_is_refused(self):
+        self.refused("--docker", docker="lab")
+
+
+class EncodingTests(WindowsCase):
+    def test_sent_once_and_first(self):
+        conn = self.conn()
+        conn.query("SELECT 1")
+        conn.query("SELECT 2")
+        self.assertEqual([c["sql"].split("\r\n")[0] for c in self.all_calls()], [ENCODING_SQL, "SELECT 1", "SELECT 2"])
+
+    def test_lost_or_changed_characters_stop_the_run(self):
+        for text in ("???", "\u00fc??", "\u251c\u255d\u2568\u00c2\u03c5\u2551\u00f9"):
+            self.put("probe.bin", (text + "\r\n\r\n(1 rows affected)\r\n").encode())
+            rc, out, err = self.conn().query("SELECT 1")
+            self.assertEqual((rc, out), (1, ""), text)
+            self.assertIn("changed the characters", err)
+        self.assertEqual(self.calls(), [])
+
+    def test_failed_login_gives_its_own_error(self):
+        os.remove(os.path.join(self.dir, "probe.bin"))
+        self.answer(b"", b"Sqlcmd: Error: Login failed for user 'hc_reader'.", 1)
+        self.assertEqual(self.conn().query("SELECT 1"), (1, "", "Sqlcmd: Error: Login failed for user 'hc_reader'."))
+
+
+class MainTests(WindowsCase):
+    def test_refuses_another_platform(self):
+        with mock.patch.object(win_sqlcmd, "on_windows", return_value=False), self.assertRaises(SystemExit) as cm:
+            win_sqlcmd.main(["--server", "x", "-E"])
+        self.assertIn("python3 -m sqlhc", str(cm.exception))
+
+    def test_refuses_an_old_python(self):
+        with mock.patch.object(win_sqlcmd, "MIN_PYTHON", (99, 0)), \
+                mock.patch.object(runner, "main") as main, self.assertRaises(SystemExit) as cm:
+            win_sqlcmd.main(["--server", "x", "-E"])
+        self.assertIn("Python 99.0", str(cm.exception))
+        main.assert_not_called()
+
+    def test_uses_the_windows_class_and_says_not_proven(self):
+        seen = []
+
+        def collect(conn, *a):
+            seen.append(conn)
+            raise SystemExit("stop here")
+        said = io.StringIO()
+        with mock.patch.object(runner, "Sqlcmd", runner.Sqlcmd), mock.patch.object(runner, "collect", collect), \
+                mock.patch.object(win_sqlcmd, "MIN_PYTHON", (3, 0)), \
+                contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+            win_sqlcmd.main(["--server", "srv", "--user", "hc_reader", "--sqlcmd", self.exe])
+        self.assertIsInstance(seen[0], WindowsSqlcmd)
+        self.assertIn("not proven", said.getvalue())
+        self.assertIs(runner.Sqlcmd, Sqlcmd)
+
+
+class OtherPlatformTests(unittest.TestCase):
+    def test_linux_call_is_unchanged(self):
+        done = subprocess.CompletedProcess([], 0, stdout="x", stderr="y")
+        with mock.patch.object(win_sqlcmd, "run") as win, \
+                mock.patch("sqlhc.runner.shutil.which", return_value="/usr/bin/sqlcmd"), \
+                mock.patch("sqlhc.runner.subprocess.run", return_value=done) as run:
+            self.assertEqual(Sqlcmd("srv", windows_auth=True).query("SELECT 1", "Shop"), (0, "x", "y"))
+        win.assert_not_called()
+        run.assert_called_once_with(
+            ["sqlcmd", "-S", "srv", "-E", "-d", "Shop", "-b", "-X1", "-x", "-W", "-h", "-1", "-s", SEP,
+             "-i", "/dev/stdin"], input="SELECT 1\nGO\n", capture_output=True, text=True, timeout=120)
+
+    def test_platform_switch(self):
+        self.assertEqual(win_sqlcmd.on_windows(), os.name == "nt")
+
+
+if __name__ == "__main__":
+    unittest.main()
