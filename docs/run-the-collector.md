@@ -153,6 +153,55 @@ Replace it with a code, such as `DB1`, in all three files. Use the same code eve
 so that the findings still match up. If you prefer not to share `results.json`,
 send only `report.md` and `report.html`. An order with us needs `results.json`.
 
+## Put labels on names (optional tool)
+
+This tool does the replacing for you, so you do not have to edit the files by hand. It works on
+your machine only: no network, no SQL Server. Run it before you change anything else in the files.
+
+```sh
+python3 -m sqlhc.label report-myserver --out report-myserver-labelled --all-databases
+```
+
+It writes a new folder with the same three files and does not change the first folder.
+
+- The SIDs in check S49 (long values that start with `0x`) always become `SID1`, `SID2`, ...
+- `--all-databases` turns each user database into `DB1`, `DB2`, ... and its file names into
+  `DB1_FILE1`, ... For some databases only, use `--database NAME`, once for each name. On a first run
+  without these two options, database names stay as they are.
+- If the tool stops with a message, it wrote nothing. It takes only a `results.json` that this
+  version of the kit wrote and that nobody edited.
+
+**Do not send the list of labels.** The tool writes it next to the new folder, as
+`report-myserver-labelled-labels-DO-NOT-SEND.json` (another place: `--list FILE`). It holds the real
+names, and only you can read it. Keep it. For a second run, give it to the tool, so that each name
+gets the same label again:
+
+```sh
+python3 -m sqlhc.label report-myserver-2 --out report-myserver-2-labelled --old-list report-myserver-labelled-labels-DO-NOT-SEND.json
+```
+
+The second run writes a new, longer list. Keep that one for the next time.
+
+**The new files are not anonymous.** The tool does not hide:
+
+- logins, users, owners, roles, credentials, proxies, audits, endpoints and linked servers;
+- schemas, tables, indexes, columns, constraints, statistics, triggers, procedures, keys and
+  certificates;
+- job names, query text, and drive or mount point names;
+- the instance name, which can be part of the service name in S36 and S47;
+- the text under "Check errors", which can hold any name, also the server name.
+
+It prints where a labelled name is still in the files, for example in query text. It cannot find a
+short form or another spelling of a name. So read the new files, and remove what you do not want to
+share.
+
+**Send the new folder, not the first one.** The commands in step 5 zip the first folder, which still
+has the real names. Use this command in their place, and leave out a file that you do not share:
+
+```sh
+python3 -m zipfile -c healthcheck-myserver.zip report-myserver-labelled/results.json report-myserver-labelled/report.md report-myserver-labelled/report.html
+```
+
 ## Step 5. Send the file
 
 Zip the folder:
