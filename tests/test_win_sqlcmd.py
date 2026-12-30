@@ -106,8 +106,8 @@ class RunTests(WindowsCase):
         self.assertEqual((rc, err), (0, ""))
         self.assertEqual(rows_of(out, 1), [["1"]])
         call, = self.calls()
-        self.assertEqual(call["argv"], ["-S", r"sql01\prod", "-U", "hc_reader", "-d", "Shop", "-b", "-X1", "-x",
-                                        "-W", "-h", "-1", "-s", SEP, "-f", "o:65001", "-i", "query.sql"])
+        self.assertEqual(call["argv"], ["-S", r"sql01\prod", "-U", "hc_reader", "-d", "Shop", "-b", "-r1", "-X1",
+                                        "-x", "-W", "-h", "-1", "-s", SEP, "-f", "o:65001", "-i", "query.sql"])
         self.assertEqual(call["sql"], "SELECT 1\r\nFROM t\r\nGO\r\n")
         self.assertEqual(call["files"], ["query.sql"])
         self.assertEqual(call["mode"], 0o700)
@@ -210,8 +210,8 @@ class RunTests(WindowsCase):
             self.assertEqual((rc, out), (1, ""), text)
             self.assertIn("rows affected", err)
 
-    def test_zero_rows_and_late_warning(self):
-        self.answer(b"\r\n(0 rows affected)\r\nWarning: Null value is eliminated by an aggregate.\r\n")
+    def test_zero_rows_and_warning_on_stderr(self):
+        self.answer(b"\r\n(0 rows affected)\r\n", b"Warning: Null value is eliminated by an aggregate.\r\n")
         rc, out, _ = self.conn().query("SELECT 1")
         dropped = [0]
         self.assertEqual((rc, rows_of(out, 1, dropped), dropped), (0, [], [0]))
@@ -246,6 +246,27 @@ class LayoutTests(WindowsCase):
                 self.assertIn("error", got, ascii(names))
                 self.assertNotIn("rows", got, ascii(names))
 
+    def test_warning_line_can_be_a_part_of_a_name(self):
+        text = "Warning: Null value is eliminated by an aggregate."
+        for cols, rows in ((1, ("Shop\r\n" + text,)), (1, ("Other", "Shop\r\n" + text)), (1, (text,)),
+                           (2, ("a" + SEP + "Shop\r\n" + text,)), (1, ("Shop\r\nWarning: ",))):
+            self.answer(self.output(*rows))
+            got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["c"] * cols}, "master")
+            self.assertNotIn("rows", got, rows)
+            self.assertIn("part of a name", got["error"], rows)
+        # In front of the rows, or after the count: refused too, never dropped without a word.
+        for out in (text + "\r\na\r\n\r\n(1 rows affected)\r\n", "a\r\n\r\n(1 rows affected)\r\n" + text + "\r\n"):
+            self.answer(out.encode())
+            self.assertEqual(self.conn().query("SELECT 1")[:2], (1, ""), out)
+
+    def test_the_empty_line_has_one_place(self):
+        for out in ("a\r\n(1 rows affected)\r\n", "\r\na\r\n(1 rows affected)\r\n",
+                    "a\r\n\r\n\r\n(1 rows affected)\r\n"):
+            self.answer(out.encode())
+            rc, out, err = self.conn().query("SELECT 1")
+            self.assertEqual((rc, out), (1, ""))
+            self.assertIn("one empty line", err)
+
     def test_line_break_in_the_middle_of_a_name(self):
         self.answer(self.output("Shop\r\nfake"))
         got = runner.run_check(self.conn(), {"sql": "SELECT 1", "cols": ["name"]}, "master")
@@ -268,10 +289,11 @@ class LayoutTests(WindowsCase):
         with mock.patch.object(win_sqlcmd, "run", side_effect=answer):
             self.answer(self.output("Shop"))
             self.assertEqual(runner.collect(self.conn())["dbs"], ["Shop"])
-            self.answer(self.output("Shop\u2028"))
-            data = runner.collect(self.conn())
-        self.assertEqual(data["dbs"], [])
-        self.assertIn("unusual line separator", data["results"]["server"]["DBLIST"]["error"])
+            for name, why in (("Shop\u2028", "unusual line separator"), ("Shop\r\nWarning: x", "part of a name")):
+                self.answer(self.output(name))
+                data = runner.collect(self.conn())
+                self.assertEqual(data["dbs"], [])
+                self.assertIn(why, data["results"]["server"]["DBLIST"]["error"])
 
     def test_ordinary_values_pass(self):
         rows = ["K\u00fcche\u00a0\u5e97" + SEP + "", "a b" + SEP + "\tselect 1", "NULL" + SEP + " x"]
@@ -283,7 +305,7 @@ class LayoutTests(WindowsCase):
         self.answer(self.output("Warning: x" + SEP + "y"))
         rc, out, _ = self.conn().query("SELECT 1")
         self.assertEqual((rc, rows_of(out, 2)), (0, [["Warning: x", "y"]]))
-        # After the count line it is not a server message, so the count line is not the last line.
+        # After the count line it is not a row, and the count line is not the last line.
         self.answer(self.output("a" + SEP + "b") + ("Warning: x" + SEP + "y\r\n").encode())
         rc, out, err = self.conn().query("SELECT 1")
         self.assertEqual((rc, out), (1, ""))

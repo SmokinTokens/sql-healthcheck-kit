@@ -70,20 +70,23 @@ def output_options(flavor):
 def layout_error(out):
     """Why rows_of() cannot trust this output, or "" when it can.
 
-    Expected: the rows, at most one empty line, then sqlcmd's English row count as last line.
+    Expected: the rows, one empty line, then sqlcmd's English row count as last line. No line
+    is left out here, so rows_of() sees a line break in a value as a wrong number of lines.
     """
     out = out.replace("\r\n", "\n")
     if _ODD.search(out):
         return "sqlcmd output holds a control character or an unusual line separator, so names cannot be trusted"
-    lines = [ln for ln in out.split("\n") if not (ln.startswith("Warning: ") and runner.SEP not in ln)]
-    while lines and not lines[-1]:
-        lines.pop()
-    if not lines or not runner._ROWCOUNT.match(lines[-1]):
+    lines = out.rstrip("\n").split("\n")
+    if any(ln.startswith("Warning: ") and runner.SEP not in ln for ln in lines):
+        # rows_of() skips such a line as a server message. Those go to stderr here (-r1), so
+        # this one can be a part of a name.
+        return "sqlcmd output holds a line that starts with 'Warning: ', which can be a part of a name"
+    if not runner._ROWCOUNT.match(lines[-1]):
         return ("sqlcmd output does not end with '(N rows affected)': sqlcmd is not in English, "
                 "or NOCOUNT is on for this login")
-    if sum(not ln.strip() for ln in lines) > 1:
+    if [i for i, ln in enumerate(lines) if not ln.strip()] != [len(lines) - 2]:
         # A name that ends with a line break adds an empty line, which rows_of() would skip.
-        return "sqlcmd output holds an empty line that is not expected (a line break in a name?)"
+        return "sqlcmd output does not have its one empty line before the row count (a line break in a name?)"
     if any(cell.strip() != cell.strip(" \t") for ln in lines for cell in ln.split(runner.SEP)):
         return "a value starts or ends with an unusual space character, so names cannot be trusted"
     return ""
@@ -122,7 +125,7 @@ def run(cmd, sql, timeout):
 
 
 class WindowsSqlcmd(runner.Sqlcmd):
-    """runner.Sqlcmd with the same checks and arguments; only the way to feed the SQL differs."""
+    """runner.Sqlcmd with the same checks; it feeds the SQL in a file and reads the output more strictly."""
 
     def __init__(self, server, user=None, windows_auth=False, trust_cert=False, docker=None,
                  sqlcmd="sqlcmd", timeout=120, docker_cmd="docker"):
@@ -137,7 +140,8 @@ class WindowsSqlcmd(runner.Sqlcmd):
         runner.guard(sql)
         if not runner.DB_NAME_OK.match(db):
             return 1, "", f"database name refused: {db!r}"
-        cmd = self.base + ["-d", db, "-b", "-X1", "-x", "-W", "-h", "-1", "-s", runner.SEP] + self.options
+        # -r1: server messages go to stderr, so standard output holds only rows and the count.
+        cmd = self.base + ["-d", db, "-b", "-r1", "-X1", "-x", "-W", "-h", "-1", "-s", runner.SEP] + self.options
         if not self.encoding_ok:
             runner.guard(ENCODING_SQL)
             rc, out, err = run(cmd, ENCODING_SQL, self.timeout)
