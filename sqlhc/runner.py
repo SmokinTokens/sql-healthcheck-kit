@@ -8,6 +8,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import locale
 import os
 import re
 import shutil
@@ -35,7 +36,12 @@ FORBIDDEN = re.compile(
 # Quoted runs, blanked before the deny-list: 'string' / N'string', [bracketed name], "quoted name".
 # One left-to-right pass, so a quote inside [..] or ".." cannot start a fake string literal.
 _QUOTED = re.compile(r"N?'(?:[^'\n]|'')*'|\[(?:[^\]\n]|\]\])*\]|\"(?:[^\"\n]|\"\")*\"")
-DB_NAME_OK = re.compile(r"^[A-Za-z0-9_\-. $]{1,128}$")
+# No space at either end: a driver can drop it and open another database.
+DB_NAME_OK = re.compile(r"^(?! )[A-Za-z0-9_\-. $]{1,128}(?<! )$")
+# Columns with text that the check itself builds (a list with "; " after each item) or cuts
+# (query text). Outer spaces there are not part of a name and are left out of the report.
+KIT_TEXT = {"S04": "options", "S14": "statement_110ch", "S26": "issues", "S29": "issues", "S38": "issues",
+            "D11": "readonly_detail"}
 
 
 class GuardError(Exception):
@@ -145,45 +151,60 @@ class Sqlcmd:
         guard(sql)
         if not DB_NAME_OK.match(db):
             return 1, "", f"database name refused: {db!r}"
-        cmd = self.base + ["-d", db, "-b", "-X1", "-x", "-W", "-h", "-1", "-s", SEP, "-i", "/dev/stdin"]
+        cmd = self.base + ["-d", db, "-b", "-r1", "-X1", "-x", "-W", "-h", "-1", "-s", SEP, "-i", "/dev/stdin"]
         # NOCOUNT stays OFF: sqlcmd's own "(N rows affected)" line lets rows_of() spot
-        # a name with a line break that tries to fake an extra row.
-        r = subprocess.run(cmd, input=sql + "\nGO\n", capture_output=True,
-                           text=True, timeout=self.timeout)
-        return r.returncode, r.stdout, r.stderr
+        # a name with a line break that tries to fake an extra row. -r1 sends server messages
+        # to stderr, so a "Warning: ..." line on stdout is data, not a message.
+        # Bytes, decoded here: text mode would turn a carriage return in a name into a line feed.
+        enc = locale.getpreferredencoding(False)
+        r = subprocess.run(cmd, input=(sql + "\nGO\n").encode(enc), capture_output=True, timeout=self.timeout)
+        err = r.stderr.decode(enc, errors="replace")
+        if r.returncode:
+            return r.returncode, r.stdout.decode(enc, errors="replace"), err
+        try:
+            return 0, r.stdout.decode(enc), err
+        except UnicodeDecodeError:
+            return 1, "", f"sqlcmd output is not valid {enc} text, so names in it cannot be trusted"
 
 
 _ROWCOUNT = re.compile(r"^\((\d+) rows? affected\)$")
 
 
 def rows_of(out, ncols, dropped=None):
-    """Split sqlcmd output into rows.
+    """Split sqlcmd output into rows; every value is kept exactly as sqlcmd printed it.
 
-    Lines with the wrong column count (for example a name that holds a newline) are not
-    silently lost: they are counted in dropped[0]. sqlcmd prints "(N rows affected)" as
-    its LAST line, after all server text, so a name cannot fake it. If the number of
-    output lines differs from N, a value held a line break: then no row is trusted
-    and every line counts as dropped."""
-    # Informational server messages ("Warning: Null value is eliminated ...") are not rows.
-    # A forged "Warning:" line is skipped too, so it can never become a trusted row.
-    lines = [ln for ln in out.splitlines() if ln.strip() and not
-             (ln.startswith("Warning: ") and SEP not in ln)]
-    expected = None
-    last = _ROWCOUNT.match(lines[-1].strip()) if lines else None
+    A name can hold almost any character, so only sqlcmd's own line end splits lines (not
+    str.splitlines(), which also splits at U+2028, U+0085 and others) and nothing is trimmed.
+    sqlcmd prints the rows, one empty line, then "(N rows affected)" as its LAST line, so a
+    name cannot fake that line. If the number of lines differs from N, a value held a line
+    break: then no row is trusted and every line counts in dropped[0]. A row with the wrong
+    number of columns is left out and counted too.
+
+    Without the count line (NOCOUNT is on for the login) one line that does not fit refuses
+    all rows, because its neighbours can be parts of the same name. Two cases cannot be seen
+    then: a line break in a one-column result, and one line feed at the very end of the rows."""
+    # Windows line ends count only behind the count line: elsewhere the "\r" can end a name.
+    eol = "\r\n" if out.endswith(" affected)\r\n") else "\n"
+    lines = out.split(eol)
+    if not lines[-1]:
+        lines.pop()
+    last = _ROWCOUNT.match(lines[-1]) if lines else None
     if last:
-        expected = int(last.group(1))
-        lines = lines[:-1]
-    if expected is not None and len(lines) != expected:
+        lines.pop()
+    if lines and not lines[-1]:
+        lines.pop()  # the empty line that ends the rows; any other one is part of a value
+    parts = [ln.split(SEP) for ln in lines]
+    if last:
+        certain = len(lines) == int(last.group(1))
+    else:
+        certain = all(ln and len(p) == ncols for ln, p in zip(lines, parts))
+    if not certain or any("\r" in ln or "\n" in ln for ln in lines):
         if dropped is not None:
             dropped[0] += max(len(lines), 1)
         return []
-    rows = []
-    for line in lines:
-        parts = [p.strip() for p in line.split(SEP)]
-        if len(parts) == ncols:
-            rows.append(parts)
-        elif dropped is not None:
-            dropped[0] += 1
+    rows = [p for p in parts if len(p) == ncols]
+    if dropped is not None:
+        dropped[0] += len(parts) - len(rows)
     return rows
 
 
@@ -207,6 +228,10 @@ def run_check(conn, chk, db, full_text=False, major=None):
         return {"error": first[:200]}
     dropped = [0]
     rows = rows_of(out, len(chk["cols"]), dropped)
+    if chk["id"] in KIT_TEXT:
+        i = chk["cols"].index(KIT_TEXT[chk["id"]])
+        for r in rows:
+            r[i] = r[i].strip()
     col = chk.get("redact_col")
     if col is not None and not full_text:
         for r in rows:
@@ -252,7 +277,7 @@ def esc(v):
     variables like @x stay as they are.
     """
     v = str(v)
-    v = re.sub(r"[\x00-\x1f\x7f]", " ", v)
+    v = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", v)
     v = _BIDI.sub("\ufffd", v)
     v = v.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     v = _MD_SPECIAL.sub(r"\\\1", v)

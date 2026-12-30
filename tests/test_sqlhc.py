@@ -378,18 +378,23 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("<b>", head)
 
     def test_rows_of_splits_on_unit_separator(self):
-        self.assertEqual(rows_of("a\x1fb\n\nc\n", 2), [["a", "b"]])
+        self.assertEqual(rows_of("a\x1fb\nc\x1fd\n", 2), [["a", "b"], ["c", "d"]])
 
     def test_rows_of_counts_dropped_lines(self):
         d = [0]
-        self.assertEqual(rows_of("a\x1fb\nodd\nx\x1fy\x1fz\n", 2, d), [["a", "b"]])
+        self.assertEqual(rows_of("a\x1fb\nodd\nx\x1fy\x1fz\n\n(3 rows affected)\n", 2, d), [["a", "b"]])
         self.assertEqual(d[0], 2)
+        # No count line: the odd lines can be parts of the first name, so no row is trusted.
+        d = [0]
+        self.assertEqual(rows_of("a\x1fb\nodd\nx\x1fy\x1fz\n", 2, d), [])
+        self.assertEqual(d[0], 3)
 
     def test_rows_of_uses_sqlcmd_rowcount(self):
         self.assertEqual(rows_of("a\x1fb\nc\x1fd\n\n(2 rows affected)\n", 2), [["a", "b"], ["c", "d"]])
         self.assertEqual(rows_of("a\x1fb\n\n(1 row affected)\n", 2), [["a", "b"]])
+        # sqlcmd runs with -r1, so a warning line here is no server message: refuse, never skip.
         self.assertEqual(rows_of("Warning: Null value is eliminated by an aggregate.\n"
-                                 "a\x1fb\n(1 row affected)\n", 2), [["a", "b"]])
+                                 "a\x1fb\n(1 row affected)\n", 2), [])
 
     def test_rows_of_refuses_a_forged_row(self):
         # One real row whose first value holds a line break plus a fake second row.
