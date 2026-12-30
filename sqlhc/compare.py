@@ -290,7 +290,8 @@ def _validate(data, label):
             raise CompareError(f"{label}: database entry missing or malformed")
 
 
-def load(path, label):
+def read_json(path, label):
+    """Strict JSON: UTF-8, no name twice in one object, no NaN or Infinity, not too large."""
     with open(path, "rb") as f:
         raw = f.read(MAX_INPUT + 1)
     if len(raw) > MAX_INPUT:
@@ -304,9 +305,13 @@ def load(path, label):
     def no_constants(name):
         raise CompareError(f"{label}: non-finite number {name}")
     try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=no_dupes, parse_constant=no_constants)
-    except (UnicodeDecodeError, json.JSONDecodeError):
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=no_dupes, parse_constant=no_constants)
+    except (ValueError, RecursionError):  # ValueError: bad UTF-8, bad JSON, or a number with too many digits
         raise CompareError(f"{label}: not valid UTF-8 JSON") from None
+
+
+def load(path, label):
+    data = read_json(path, label)
     _validate(data, label)
     return data
 
