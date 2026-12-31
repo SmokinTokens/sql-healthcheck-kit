@@ -2,13 +2,13 @@
 import importlib.util
 import itertools
 import json
+from contextlib import closing
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-import pytest
-
+from plain_tests import plain_tests
 from test_s76_c2criteria import C2, CC, check, run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,18 +65,54 @@ def test_each_column_is_compared_even_for_offline_enabled_rows():
         assert ('listed options' if col == 0 else mod.COLS[col]) in out
 
 
-@pytest.mark.parametrize('raw', ['', '[]', '{}', '{"results":{"server":{"S76":NaN}}}',
-    '{"results":{"server":{"S76":{"rows":[]},"S76":{"rows":[]}}}}',
-    '{"results":{"server":{"S76":{"rows":[],"rows":[]}}}}',
-    '{"results":{"server":{},"server":{"S76":{"rows":[]}}}}',
-    '{"other": Infinity,"results":{"server":{"S76":{"rows":[]}}}}',
-    '{"other": 1e999,"results":{"server":{"S76":{"rows":[]}}}}',
-    '{"results":{"server":{"S76":{"error":"bad","rows":[]}}}}',
-    '{"results":{"server":{"S76":{"rows":[[0]]}}}}'])
-def test_malformed_results_refused(raw):
+def refused(raw):
     assert ASSERT.is_file()
     rc, out, err = invoke(raw=raw)
     assert rc == 1 and out.startswith('FAIL:') and not err
+
+
+def test_results_with_an_empty_file_are_refused():
+    refused('')
+
+
+def test_results_with_a_list_are_refused():
+    refused('[]')
+
+
+def test_results_with_an_empty_object_are_refused():
+    refused('{}')
+
+
+def test_results_with_nan_are_refused():
+    refused('{"results":{"server":{"S76":NaN}}}')
+
+
+def test_results_with_a_repeated_check_are_refused():
+    refused('{"results":{"server":{"S76":{"rows":[]},"S76":{"rows":[]}}}}')
+
+
+def test_results_with_repeated_rows_are_refused():
+    refused('{"results":{"server":{"S76":{"rows":[],"rows":[]}}}}')
+
+
+def test_results_with_a_repeated_server_are_refused():
+    refused('{"results":{"server":{},"server":{"S76":{"rows":[]}}}}')
+
+
+def test_results_with_infinity_elsewhere_are_refused():
+    refused('{"other": Infinity,"results":{"server":{"S76":{"rows":[]}}}}')
+
+
+def test_results_with_a_number_out_of_range_are_refused():
+    refused('{"other": 1e999,"results":{"server":{"S76":{"rows":[]}}}}')
+
+
+def test_results_with_an_error_beside_rows_are_refused():
+    refused('{"results":{"server":{"S76":{"error":"bad","rows":[]}}}}')
+
+
+def test_results_with_a_short_row_are_refused():
+    refused('{"results":{"server":{"S76":{"rows":[[0]]}}}}')
 
 
 def test_strict_sa_numbers_and_baseline_gates():
@@ -133,7 +169,7 @@ def test_seed_guard_executes_offline_and_refuses_duplicates_nulls_or_any_enablem
     condition = seed.split('\nIF ', 1)[1].split('\n  THROW ', 1)[0]
     baseline = [(C2, 0, 0, 0, 0, 1), (CC, 0, 0, 0, 0, 1)]
     def refuses(rows):
-        with sqlite3.connect(':memory:') as con:
+        with closing(sqlite3.connect(':memory:')) as con:
             con.execute("ATTACH DATABASE ':memory:' AS sys")
             con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
                         'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
@@ -160,3 +196,6 @@ def test_seed_guard_executes_offline_and_refuses_duplicates_nulls_or_any_enablem
     for other in (ROOT / 'lab').glob('seed-*.sql'):
         if other.name != 'seed-c2criteria.sql':
             assert not mine.intersection(re.findall(r'THROW (\d+)', other.read_text())), other.name
+
+
+load_tests = plain_tests(globals())  # for unittest; pytest finds the functions itself

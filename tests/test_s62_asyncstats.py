@@ -12,6 +12,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -35,19 +36,19 @@ SYSTEM = [("master", 1, 0, None, 0, 1), ("tempdb", 2, 0, None, 1, 1), ("model", 
 
 def run(dbs=(), hidden=(), system=SYSTEM):
     """dbs: (name, database_id, state, source_database_id, async, auto_update)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, "
-                "source_database_id INTEGER, is_auto_update_stats_async_on INTEGER, "
-                "is_auto_update_stats_on INTEGER)")
-    con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
-    rows = list(system) + list(dbs)
-    for r in rows:
-        con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?)", r)
-    for dbid in [r[1] for r in rows] + list(hidden):
-        for fid in (1, 2):
-            con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
-    return [[str(v) for v in r] for r in con.execute(S62["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, "
+                    "source_database_id INTEGER, is_auto_update_stats_async_on INTEGER, "
+                    "is_auto_update_stats_on INTEGER)")
+        con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
+        rows = list(system) + list(dbs)
+        for r in rows:
+            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?)", r)
+        for dbid in [r[1] for r in rows] + list(hidden):
+            for fid in (1, 2):
+                con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
+        return [[str(v) for v in r] for r in con.execute(S62["sql"]).fetchall()]
 
 
 def db(name, dbid, asy: "int | None" = 0, au: "int | None" = 1,
@@ -184,7 +185,8 @@ class S62CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S62"') - 2500:src.index('"id": "S62"')]
         for page in ("relational-databases/statistics/statistics",
                      "statements/alter-database-transact-sql-set-options",

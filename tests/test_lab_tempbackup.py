@@ -6,7 +6,9 @@ import re
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
+from plain_tests import plain_tests
 from test_s74_tempbackup import ROOT, TEMP, BACK, check, run
 
 ASSERT = ROOT / 'lab/assert-tempbackup.py'
@@ -155,13 +157,13 @@ def seed_throws(code, rows, baseline=0):
     end = text.index('THROW ' + str(code))
     start = text.rindex('\nIF ', 0, end) + 4
     predicate = text[start:end].strip()
-    con = sqlite3.connect(':memory:')
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
-                'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
-    con.executemany('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', rows)
-    return bool(con.execute('SELECT CASE WHEN ' + predicate + ' THEN 1 ELSE 0 END',
-                            {'baseline': baseline}).fetchone()[0])
+    with closing(sqlite3.connect(':memory:')) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
+                    'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
+        con.executemany('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', rows)
+        return bool(con.execute('SELECT CASE WHEN ' + predicate + ' THEN 1 ELSE 0 END',
+                                {'baseline': baseline}).fetchone()[0])
 
 
 def test_seed_tempdb_requires_fresh_static_valid_singleton():
@@ -237,3 +239,6 @@ def test_json_guards_cannot_be_hidden_by_a_later_valid_result(tmp_path):
     for args in ([], [str(tmp_path/'missing.json'), sa()], ['x']):
         p = subprocess.run([sys.executable, '-I', str(ASSERT)] + args, capture_output=True, text=True)
         assert p.returncode == 1 and p.stdout.startswith('FAIL:') and not p.stderr
+
+
+load_tests = plain_tests(globals())  # for unittest; pytest finds the functions itself

@@ -76,8 +76,9 @@ def _stuff(s, start, length, rep):
 class Db:
     """Fake server: logins/roles, msdb roles, credentials and the three msdb proxy tables."""
 
-    def __init__(self, perms=("VIEW ANY DEFINITION",)):
+    def __init__(self, case, perms=("VIEW ANY DEFINITION",)):
         self.db = sqlite3.connect(":memory:")
+        case.addCleanup(self.db.close)
         self.db.executescript(
             "CREATE TABLE sysproxies (proxy_id int, name text, credential_id int, enabled int,"
             " description text, user_sid blob);"
@@ -172,7 +173,7 @@ class S49ShapeTests(unittest.TestCase):
 
 class S49RowTests(unittest.TestCase):
     def test_login_and_msdb_role_listed(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "app_user", b"\x30")
         t.msdb_role(16400, "etl_role", b"\x41")
         t.proxy(1, "OsProxy", subs=(3, 12), grants=[(b"\x30", 0), (b"\x41", 2)])
@@ -180,20 +181,20 @@ class S49RowTests(unittest.TestCase):
                                    row("OsProxy", 1, "CmdExec, PowerShell", "etl_role", "msdb role", b"\x41")])
 
     def test_msdb_public_and_non_sysadmin_server_role_listed(self):
-        t = Db()
+        t = Db(self)
         t.server(10, "processadmin", b"\x0a", "R")
         t.proxy(1, "P", subs=(2,), grants=[(b"\x00", 2), (b"\x0a", 1)])
         self.assertEqual(t.run(), [row("P", 1, "ActiveScripting", "processadmin", "server role", b"\x0a"),
                                    row("P", 1, "ActiveScripting", "public", "msdb role", b"\x00")])
 
     def test_all_three_subsystems_in_fixed_order(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "u", b"\x30")
         t.proxy(1, "P", subs=(12, 2, 3, 11), grants=[(b"\x30", 0)])
         self.assertEqual(t.run()[0][2], "CmdExec, PowerShell, ActiveScripting")
 
     def test_sysadmin_grants_not_listed(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "dba", b"\x30")
         t.member(3, 300)                       # dba is a direct sysadmin member
         t.proxy(1, "P", grants=[(b"\x03", 1), (b"\x01", 0), (b"\x30", 0)])
@@ -202,7 +203,7 @@ class S49RowTests(unittest.TestCase):
     def test_nested_role_sysadmin_still_listed_with_neutral_note(self):
         # ops -> nested_admins (user-defined server role) -> sysadmin: effectively sysadmin, but
         # only direct membership is resolved, so the row stays and the note claims nothing more.
-        t = Db()
+        t = Db(self)
         t.server(300, "ops", b"\x30")
         t.server(400, "nested_admins", b"\x40", "R")
         t.member(400, 300)
@@ -213,7 +214,7 @@ class S49RowTests(unittest.TestCase):
         self.assertNotIn("not sysadmin", rows[0][8].replace("not excluded as the sysadmin role", ""))
 
     def test_member_of_other_role_still_listed(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "ops", b"\x30")
         t.server(10, "serveradmin", b"\x0a", "R")
         t.member(10, 300)
@@ -221,7 +222,7 @@ class S49RowTests(unittest.TestCase):
         self.assertEqual(t.run(), [row("P", 1, "CmdExec", "ops", "login", b"\x30")])
 
     def test_controls_not_listed(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "u", b"\x30")
         t.proxy(1, "NoGrant")                                        # no grantee
         t.proxy(2, "Off", enabled=0, grants=[(b"\x30", 0)])          # disabled
@@ -229,10 +230,10 @@ class S49RowTests(unittest.TestCase):
         t.proxy(4, "Ssis", subs=(11,), grants=[(b"\x30", 0)])        # SSIS only
         t.proxy(5, "NoSubsystem", subs=(), grants=[(b"\x30", 0)])    # no subsystem at all
         self.assertEqual(t.run(), [])
-        self.assertEqual(Db().run(), [])
+        self.assertEqual(Db(self).run(), [])
 
     def test_principal_without_match_and_hidden_credential(self):
-        t = Db()
+        t = Db(self)
         t.proxy(7, "P", cred=99, grants=[(b"\xab\xcd", 0), (b"\x03", 2), (b"\x00", 7), (b"\xee", 1)])
         rows = t.run()
         nf, hid = "(principal not found)", ("(credential not visible)", "(not visible)")
@@ -247,7 +248,7 @@ class S49RowTests(unittest.TestCase):
         self.assertEqual(len(rows), 4)
 
     def test_login_named_like_a_fallback_label_keeps_its_own_sid(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "(principal not found)", b"\x30")
         t.proxy(1, "P", grants=[(b"\x30", 0), (b"\x31", 0)])
         rows = t.run()
@@ -255,13 +256,13 @@ class S49RowTests(unittest.TestCase):
         self.assertEqual(sorted(r[5] for r in rows), ["0x30", "0x31"])
 
     def test_linux_note(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "u", b"\x30")
         t.proxy(1, "P", grants=[(b"\x30", 0)])
         self.assertEqual(t.run(LINVER), [row("P", 1, "CmdExec", "u", "login", b"\x30", note=LINUX)])
 
     def test_sorted_by_proxy_then_grantee(self):
-        t = Db()
+        t = Db(self)
         t.server(300, "zed", b"\x30")
         t.server(301, "amy", b"\x31")
         t.proxy(2, "B", grants=[(b"\x30", 0)])
@@ -269,7 +270,7 @@ class S49RowTests(unittest.TestCase):
         self.assertEqual([(r[0], r[3]) for r in t.run()], [("A", "amy"), ("A", "zed"), ("B", "zed")])
 
     def test_not_visible_is_unknown(self):
-        t = Db(perms=())
+        t = Db(self, perms=())
         self.assertEqual(t.run(), [UNKNOWN])
         t.server(300, "u", b"\x30")
         t.proxy(1, "P", grants=[(b"\x30", 0)])

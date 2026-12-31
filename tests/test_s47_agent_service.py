@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -32,14 +33,14 @@ def svc(base, status="Running", start="Automatic", clustered="N"):
 
 def run(services, edition: "int | None" = 3):
     """services: (servicename, filename, status_desc, startup_type_desc, is_clustered)."""
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1, lambda n: edition if n == "EngineEdition" else None)
-    con.create_function("UPPER", 1, lambda s: None if s is None else s.upper())
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.dm_server_services (servicename TEXT, filename TEXT, "
-                "status_desc TEXT, startup_type_desc TEXT, is_clustered TEXT)")
-    con.executemany("INSERT INTO sys.dm_server_services VALUES (?, ?, ?, ?, ?)", services)
-    return [list(r) for r in con.execute(S47["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1, lambda n: edition if n == "EngineEdition" else None)
+        con.create_function("UPPER", 1, lambda s: None if s is None else s.upper())
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.dm_server_services (servicename TEXT, filename TEXT, "
+                    "status_desc TEXT, startup_type_desc TEXT, is_clustered TEXT)")
+        con.executemany("INSERT INTO sys.dm_server_services VALUES (?, ?, ?, ?, ?)", services)
+        return [list(r) for r in con.execute(S47["sql"]).fetchall()]
 
 
 class S47CheckTests(unittest.TestCase):

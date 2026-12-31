@@ -118,6 +118,32 @@ class FreshnessTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'changed'):
                 lab_proofs.finalize(before, raw(), root, PASSED)
 
+    def test_a_source_outside_the_root_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            root = base / 'kit'
+            copy_sources(root)
+            source = root / 'lab/seed-bpt.sql'
+            before = lab_proofs.bind('S65', {'rows': []}, root)
+            # The second folder shares the first letters of the root, so a text comparison would accept it.
+            for place, ok in (('kit/other.sql', True), ('other.sql', False), ('kit-2/other.sql', False)):
+                target = base / place
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes((ROOT / 'lab/seed-bpt.sql').read_bytes())
+                source.unlink()
+                source.symlink_to(target)
+                with self.subTest(place=place):
+                    if ok:
+                        self.assertEqual(lab_proofs.bind('S65', {'rows': []}, root), before)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'outside root'):
+                            lab_proofs.bind('S65', {'rows': []}, root)
+            for target in (root, root / 'lab'):
+                source.unlink()
+                source.symlink_to(target)
+                with self.subTest(target=target.name), self.assertRaisesRegex(ValueError, 'not a file'):
+                    lab_proofs.bind('S65', {'rows': []}, root)
+
     def test_bad_proof_maps_refused(self):
         for proofs in ([], {'S999': {}}, {'S01': {}}, {'S65': {}}):
             data = raw()

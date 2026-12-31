@@ -9,6 +9,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -36,6 +37,7 @@ BOTH = ((S72, PREALLOC_ROW, PREALLOC_SET, CLEANER_ROW), (S74, TEMP_ROW, TEMP_SET
 
 
 def server(major, rows):
+    """An open connection; the caller closes it."""
     con = sqlite3.connect(":memory:")
     con.create_function("SERVERPROPERTY", 1,
                         lambda p: str(major) if p == "ProductMajorVersion" and major else None)
@@ -54,11 +56,12 @@ def output(rows):
 class Conn:
     """Runs the check's real SQL on the fake server and prints it like sqlcmd."""
     def __init__(self, major, rows, junk=""):
-        self.con, self.junk, self.asked = server(major, rows), junk, 0
+        self.major, self.rows, self.junk, self.asked = major, rows, junk, 0
 
     def query(self, sql, db):
         self.asked += 1
-        found = [[str(v) for v in r] for r in self.con.execute(sql).fetchall()]
+        with closing(server(self.major, self.rows)) as con:
+            found = [[str(v) for v in r] for r in con.execute(sql).fetchall()]
         return 0, self.junk + output(found), ""
 
 
@@ -266,7 +269,8 @@ class LinkedSeedTests(unittest.TestCase):
             self.assertIsNotNone(found)
             sql = "SELECT " + found.group(1).replace("N'", "'")
             for major in (13, 14, 15, 16, 17, None):
-                got = server(major, []).execute(sql).fetchone()[0]
+                with closing(server(major, [])) as con:
+                    got = con.execute(sql).fetchone()[0]
                 self.assertEqual(got, "SQLNCLI" if major == 14 else "MSOLEDBSQL", major)
 
 

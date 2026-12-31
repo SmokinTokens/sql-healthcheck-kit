@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -43,63 +44,63 @@ LIFECYCLE = {
 def run(version, today, engine_edition=3):
     """Run the shipped S35 SQL on SQLite for one ProductVersion string and one server date."""
     props = {"ProductVersion": version, "EngineEdition": engine_edition}
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1, lambda p: props.get(p))
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1, lambda p: props.get(p))
 
-    def parsename(name, part):
-        if name is None:
-            return None
-        bits = name.split(".")
-        if len(bits) > 4:
-            return None
-        bits = [None] * (4 - len(bits)) + bits
-        return bits[4 - part]
+        def parsename(name, part):
+            if name is None:
+                return None
+            bits = name.split(".")
+            if len(bits) > 4:
+                return None
+            bits = [None] * (4 - len(bits)) + bits
+            return bits[4 - part]
 
-    def tsql_like(pattern, value):
-        # T-SQL LIKE: % _ and [...] / [^...] classes (SQLite's own LIKE has no classes,
-        # so without this override the digits-only guard would pass everything).
-        if pattern is None or value is None:
-            return None
-        rx, i = "", 0
-        while i < len(pattern):
-            ch = pattern[i]
-            if ch == "%":
-                rx += ".*"
-            elif ch == "_":
-                rx += "."
-            elif ch == "[":
-                j = pattern.index("]", i)
-                body = pattern[i + 1:j]
-                rx += "[^" + body[1:] + "]" if body.startswith("^") else "[" + body + "]"
-                i = j
-            else:
-                rx += re.escape(ch)
-            i += 1
-        return 1 if re.fullmatch(rx, value, re.S) else 0
+        def tsql_like(pattern, value):
+            # T-SQL LIKE: % _ and [...] / [^...] classes (SQLite's own LIKE has no classes,
+            # so without this override the digits-only guard would pass everything).
+            if pattern is None or value is None:
+                return None
+            rx, i = "", 0
+            while i < len(pattern):
+                ch = pattern[i]
+                if ch == "%":
+                    rx += ".*"
+                elif ch == "_":
+                    rx += "."
+                elif ch == "[":
+                    j = pattern.index("]", i)
+                    body = pattern[i + 1:j]
+                    rx += "[^" + body[1:] + "]" if body.startswith("^") else "[" + body + "]"
+                    i = j
+                else:
+                    rx += re.escape(ch)
+                i += 1
+            return 1 if re.fullmatch(rx, value, re.S) else 0
 
-    def strict_int(text):
-        # SQL Server CAST(varchar AS int) fails on non-digits; SQLite would take a prefix.
-        if text is None:
-            return None
-        if not re.fullmatch(r"\s*[+-]?\d+\s*", text) or abs(int(text)) > 2**31 - 1:
-            raise ValueError("conversion failed: " + text)
-        return int(text)
+        def strict_int(text):
+            # SQL Server CAST(varchar AS int) fails on non-digits; SQLite would take a prefix.
+            if text is None:
+                return None
+            if not re.fullmatch(r"\s*[+-]?\d+\s*", text) or abs(int(text)) > 2**31 - 1:
+                raise ValueError("conversion failed: " + text)
+            return int(text)
 
-    con.create_function("PARSENAME", 2, parsename)
-    con.create_function("like", 2, tsql_like)
-    con.create_function("LEN", 1, lambda s: None if s is None else len(s.rstrip(" ")))
-    con.create_function("ISNULL_", 2, lambda a, b: b if a is None else a)
-    con.create_function("STRICT_INT", 1, strict_int)
-    con.create_function("GETDATE", 0, lambda: today)
-    con.create_function("YEAR", 1, lambda d: int(d[0:4]))
-    con.create_function("MONTH", 1, lambda d: int(d[5:7]))
-    con.create_function("DAY", 1, lambda d: int(d[8:10]))
-    # Only two mechanical rewrites of the shipped text: SQLite has no 2-argument ISNULL, and
-    # its CAST to int is lenient, so the one CAST of the parsed major uses a strict fake.
-    sql = S35["sql"].replace("ISNULL(", "ISNULL_(")
-    sql = sql.replace("CAST(p.major_text AS int)", "STRICT_INT(p.major_text)")
-    assert sql.count("STRICT_INT(") == 1
-    return [list(r) for r in con.execute(sql).fetchall()]
+        con.create_function("PARSENAME", 2, parsename)
+        con.create_function("like", 2, tsql_like)
+        con.create_function("LEN", 1, lambda s: None if s is None else len(s.rstrip(" ")))
+        con.create_function("ISNULL_", 2, lambda a, b: b if a is None else a)
+        con.create_function("STRICT_INT", 1, strict_int)
+        con.create_function("GETDATE", 0, lambda: today)
+        con.create_function("YEAR", 1, lambda d: int(d[0:4]))
+        con.create_function("MONTH", 1, lambda d: int(d[5:7]))
+        con.create_function("DAY", 1, lambda d: int(d[8:10]))
+        # Only two mechanical rewrites of the shipped text: SQLite has no 2-argument ISNULL, and
+        # its CAST to int is lenient, so the one CAST of the parsed major uses a strict fake.
+        sql = S35["sql"].replace("ISNULL(", "ISNULL_(")
+        sql = sql.replace("CAST(p.major_text AS int)", "STRICT_INT(p.major_text)")
+        assert sql.count("STRICT_INT(") == 1
+        return [list(r) for r in con.execute(sql).fetchall()]
 
 
 NOT_JUDGED = "not judged"

@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -27,19 +28,19 @@ DAC = (64, "ONLINE DAC", 1)
 
 def run(maxdop, nodes, major=16, cfg=None, setting=True):
     """maxdop: value_in_use; nodes: (node_id, node_state_desc, online_scheduler_count)."""
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1,
-                        lambda name: major if name == "ProductMajorVersion" else None)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("CREATE TABLE sys.dm_os_nodes (node_id INTEGER, node_state_desc TEXT, "
-                "online_scheduler_count INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
-    if setting:
-        con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', ?, ?)",
-                    (maxdop if cfg is None else cfg, maxdop))
-    con.executemany("INSERT INTO sys.dm_os_nodes VALUES (?, ?, ?)", nodes)
-    return [list(r) for r in con.execute(S37["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1,
+                            lambda name: major if name == "ProductMajorVersion" else None)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("CREATE TABLE sys.dm_os_nodes (node_id INTEGER, node_state_desc TEXT, "
+                    "online_scheduler_count INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
+        if setting:
+            con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', ?, ?)",
+                        (maxdop if cfg is None else cfg, maxdop))
+        con.executemany("INSERT INTO sys.dm_os_nodes VALUES (?, ?, ?)", nodes)
+        return [list(r) for r in con.execute(S37["sql"]).fetchall()]
 
 
 def layout(n_nodes, per_node, dac=True):

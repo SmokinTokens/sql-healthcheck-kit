@@ -1,6 +1,7 @@
 """Offline relational controls; not SQL Server execution or persisted-event proof."""
 import sqlite3
 import unittest
+from contextlib import closing
 from sqlhc.checks import SERVER_CHECKS
 from sqlhc.runner import guard
 
@@ -100,7 +101,7 @@ class AuditTests(unittest.TestCase):
 
 
 def run(audits=(), statuses=(), specs=(), details=(), perms=1):
-    with sqlite3.connect(':memory:') as con:
+    with closing(sqlite3.connect(':memory:')) as con:
         con.execute("ATTACH DATABASE ':memory:' AS sys")
         con.execute('CREATE TABLE sys.server_audits (audit_id INTEGER, name TEXT, audit_guid TEXT, is_state_enabled INTEGER, predicate TEXT, on_failure_desc TEXT)')
         con.execute('CREATE TABLE sys.dm_server_audit_status (audit_id INTEGER, status_desc TEXT)')

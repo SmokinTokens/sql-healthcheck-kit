@@ -56,8 +56,9 @@ def to_sqlite(sql):
 
 
 class S32Db:
-    def __init__(self):
+    def __init__(self, case):
         self.db = sqlite3.connect(":memory:")
+        case.addCleanup(self.db.close)
         self.db.executescript(
             "CREATE TABLE sysalerts (id int, message_id int, severity int, enabled int,"
             " database_name text, event_description_keyword text);"
@@ -162,26 +163,26 @@ class S32RelationalTests(unittest.TestCase):
     """Adapted query in SQLite: row logic only, not SQL Server proof."""
 
     def test_empty_msdb_lists_all_ten(self):
-        rows = S32Db().run()
+        rows = S32Db(self).run()
         self.assertEqual([r[0] for r in rows], ALL)
         self.assertEqual({r[1] for r in rows}, {"no enabled alert"})
         self.assertEqual({r[2] for r in rows}, {"0"})
 
     def test_full_cover_with_enabled_operator_is_clean(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         self.assertEqual(t.run(), [])
 
     def test_disabled_alert_does_not_cover(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         t.db.execute("UPDATE sysalerts SET enabled = 0 WHERE message_id = 824")
         self.assertEqual(t.run(), [["error 824", "no enabled alert", "0"]])
 
     def test_alert_without_notification_or_with_disabled_operator(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         t.operator(2, enabled=0)
         full_cover(t)
@@ -195,14 +196,14 @@ class S32RelationalTests(unittest.TestCase):
     def test_zero_method_notification_does_not_cover(self):
         # Warden r1 on PR #27: notification_method 0 means every method is off, so an
         # association to an enabled operator with method 0 must not count as coverage.
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         t.db.execute("UPDATE sysnotifications SET notification_method = 0 WHERE alert_id = 1")  # sev 19
         self.assertEqual(t.run(), [["severity 19", "enabled alert notifies no enabled operator", "1"]])
 
     def test_zero_method_beside_a_real_method_still_covers(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         t.operator(2)
         full_cover(t)
@@ -211,7 +212,7 @@ class S32RelationalTests(unittest.TestCase):
 
     def test_every_documented_method_covers(self):
         for method in (1, 2, 4, 7):
-            t = S32Db()
+            t = S32Db(self)
             t.operator(1)
             full_cover(t)
             t.db.execute("UPDATE sysnotifications SET notification_method = ?", (method,))
@@ -220,7 +221,7 @@ class S32RelationalTests(unittest.TestCase):
     def test_lab_shape_zero_method_plus_disabled_operator(self):
         # Mirrors lab/seed-alerts.sql error 824: disabled operator by e-mail, enabled operator
         # with method 0 -> not covered (the lab itself is Linux, so only offline proves this).
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         t.operator(2, enabled=0)
         full_cover(t)
@@ -232,7 +233,7 @@ class S32RelationalTests(unittest.TestCase):
         self.assertIn("n.notification_method <> 0", S32["sql"])
 
     def test_filtered_alert_does_not_cover(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         t.db.execute("UPDATE sysalerts SET database_name = 'Sales' WHERE severity = 22")
@@ -241,14 +242,14 @@ class S32RelationalTests(unittest.TestCase):
                                    ["error 825", "only database- or keyword-filtered alerts", "1"]])
 
     def test_empty_string_filters_count_as_unfiltered(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         t.db.execute("UPDATE sysalerts SET database_name = '', event_description_keyword = ''")
         self.assertEqual(t.run(), [])
 
     def test_one_good_alert_among_bad_ones_covers(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         t.alert(msg=823, enabled=0)
@@ -258,7 +259,7 @@ class S32RelationalTests(unittest.TestCase):
     def test_error_alert_needs_message_id_not_severity(self):
         # An error-number alert has severity 0; a severity alert has message_id 0.
         # A row with message_id 824 must not cover severity 24, and vice versa.
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         t.alert(msg=824, ops=[1])
         t.alert(sev=24, ops=[1])
@@ -269,7 +270,7 @@ class S32RelationalTests(unittest.TestCase):
         self.assertEqual(len(rows), 8)
 
     def test_count_shows_enabled_alerts_only(self):
-        t = S32Db()
+        t = S32Db(self)
         t.alert(sev=19)
         t.alert(sev=19)
         t.alert(sev=19, enabled=0)
@@ -277,10 +278,10 @@ class S32RelationalTests(unittest.TestCase):
         self.assertEqual(rows["severity 19"][1:], ["enabled alert notifies no enabled operator", "2"])
 
     def test_express_returns_nothing(self):
-        self.assertEqual(S32Db().run(edition=4), [])
+        self.assertEqual(S32Db(self).run(edition=4), [])
 
     def test_linux_lists_every_condition_even_when_covered(self):
-        t = S32Db()
+        t = S32Db(self)
         t.operator(1)
         full_cover(t)
         rows = t.run(version="Microsoft SQL Server 2022 (RTM-CU20) ... on Linux (Ubuntu 22.04.5 LTS)")

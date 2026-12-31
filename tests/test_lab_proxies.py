@@ -21,9 +21,9 @@ _spec.loader.exec_module(ap)
 import test_s49_proxies as s49  # noqa: E402
 
 
-def seeded_rows(sa_id=5):
+def seeded_rows(case, sa_id=5):
     """The state seed-proxies.sql plants, run through the shipped SQL on the Linux banner."""
-    t = s49.Db()
+    t = s49.Db(case)
     t.db.execute("DELETE FROM credentials")
     t.db.execute("INSERT INTO credentials VALUES (65536, 'lab_s49_cred', 'lab_s49_identity')")
     t.server(270, "lab_s49_user", b"\x27")
@@ -57,7 +57,7 @@ def run_on(check, sa_id=SA_READ, raw=None):
 
 class AssertProxiesTests(unittest.TestCase):
     def test_planted_rows_match_the_real_query(self):
-        rows = seeded_rows()
+        rows = seeded_rows(self)
         self.assertEqual(rows, ap.planted(*SA))
         self.assertEqual(ap.LINUX, s49.LINUX)
         self.assertEqual(ap.COLS, s49.S49["cols"])

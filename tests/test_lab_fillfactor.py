@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSERT = os.path.join(ROOT, "lab", "assert-fillfactor.py")
@@ -158,11 +159,11 @@ class SeedTests(unittest.TestCase):
         assert m is not None
         probe = m.group(1)
         for in_use, cfg, ok in ((1, 1, True), (1, 0, False), (0, 1, False), (0, 0, False)):
-            con = sqlite3.connect(":memory:")
-            con.execute("ATTACH DATABASE ':memory:' AS sys")
-            con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-            con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', ?, ?)", (cfg, in_use))
-            self.assertEqual(bool(con.execute(probe).fetchall()), ok, (in_use, cfg))
+            with closing(sqlite3.connect(":memory:")) as con:
+                con.execute("ATTACH DATABASE ':memory:' AS sys")
+                con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+                con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', ?, ?)", (cfg, in_use))
+                self.assertEqual(bool(con.execute(probe).fetchall()), ok, (in_use, cfg))
 
 
 class RunLabWiringTests(unittest.TestCase):

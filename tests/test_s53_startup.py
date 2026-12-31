@@ -14,6 +14,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -53,24 +54,25 @@ def adapt(sql):
 def run(procs=(MARKED, PLAIN), in_use=0, cfg=None, option=True, perms=ALL_PERMS, denies=()):
     """perms: (securable, class, permission) triples HAS_PERMS_BY_NAME answers 1 for.
     denies: (class, state, permission_name) rows in master.sys.database_permissions."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.procedures (object_id INTEGER, name TEXT, schema_id INTEGER, "
-                "type_desc TEXT, is_auto_executed INTEGER, create_date TEXT, modify_date TEXT)")
-    con.execute("CREATE TABLE sys.schemas (schema_id INTEGER, name TEXT)")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("CREATE TABLE sys.database_permissions (class INTEGER, state TEXT, permission_name TEXT)")
-    con.execute("INSERT INTO sys.database_permissions VALUES (0, 'G', 'CONNECT')")
-    con.executemany("INSERT INTO sys.database_permissions VALUES (?, ?, ?)", denies)
-    con.executemany("INSERT INTO sys.procedures VALUES (?, ?, ?, ?, ?, ?, ?)", procs)
-    con.executemany("INSERT INTO sys.schemas VALUES (?, ?)", SCHEMAS)
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
-    if option:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (OPT, in_use if cfg is None else cfg, in_use))
-    held = set(perms)
-    con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if (a, b, p) in held else 0)
-    con.create_function("CONVERT_120", 1, lambda d: d)
-    return [[str(v) for v in r] for r in con.execute(adapt(S53["sql"])).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.procedures (object_id INTEGER, name TEXT, schema_id INTEGER, "
+                    "type_desc TEXT, is_auto_executed INTEGER, create_date TEXT, modify_date TEXT)")
+        con.execute("CREATE TABLE sys.schemas (schema_id INTEGER, name TEXT)")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("CREATE TABLE sys.database_permissions (class INTEGER, state TEXT, permission_name TEXT)")
+        con.execute("INSERT INTO sys.database_permissions VALUES (0, 'G', 'CONNECT')")
+        con.executemany("INSERT INTO sys.database_permissions VALUES (?, ?, ?)", denies)
+        con.executemany("INSERT INTO sys.procedures VALUES (?, ?, ?, ?, ?, ?, ?)", procs)
+        con.executemany("INSERT INTO sys.schemas VALUES (?, ?)", SCHEMAS)
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
+        if option:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
+                        (OPT, in_use if cfg is None else cfg, in_use))
+        held = set(perms)
+        con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if (a, b, p) in held else 0)
+        con.create_function("CONVERT_120", 1, lambda d: d)
+        return [[str(v) for v in r] for r in con.execute(adapt(S53["sql"])).fetchall()]
 
 
 def row(name="lab_s53_startup", oid="901", in_use="1", cfg="1", note=NOTE_ON, schema="dbo",

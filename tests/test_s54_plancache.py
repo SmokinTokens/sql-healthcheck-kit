@@ -15,6 +15,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,17 +54,18 @@ def plan(size, use=1, objtype="Adhoc", cache="Compiled Plan"):
 
 
 def run(plans, in_use=0, cfg=None, option=True, sql=None):
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("CREATE TABLE sys.dm_exec_cached_plans (size_in_bytes INTEGER, usecounts INTEGER, "
-                "objtype TEXT, cacheobjtype TEXT)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
-    if option:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (OPT, in_use if cfg is None else cfg, in_use))
-    con.executemany("INSERT INTO sys.dm_exec_cached_plans VALUES (?, ?, ?, ?)", plans)
-    con.create_function("DEC1", 1, dec1)
-    return [[str(v) for v in r] for r in con.execute(adapt(sql or S54["sql"])).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("CREATE TABLE sys.dm_exec_cached_plans (size_in_bytes INTEGER, usecounts INTEGER, "
+                    "objtype TEXT, cacheobjtype TEXT)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
+        if option:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
+                        (OPT, in_use if cfg is None else cfg, in_use))
+        con.executemany("INSERT INTO sys.dm_exec_cached_plans VALUES (?, ?, ?, ?)", plans)
+        con.create_function("DEC1", 1, dec1)
+        return [[str(v) for v in r] for r in con.execute(adapt(sql or S54["sql"])).fetchall()]
 
 
 def big(adhoc_mb=600, prepared_mb=0, other_mb=100):

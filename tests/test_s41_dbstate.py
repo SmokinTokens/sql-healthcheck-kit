@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -53,20 +54,20 @@ def run(dbs=(), hidden=(), files_per_db=2, desc=True):
     """dbs: (name, database_id, state, user_access, replica_id) rows visible in sys.databases,
     added to the four ONLINE system databases. hidden: database_ids with files but no visible row.
     desc=False leaves state_desc / user_access_desc NULL."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, state_desc TEXT, "
-                "user_access INTEGER, user_access_desc TEXT, replica_id TEXT)")
-    con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
-    rows = list(SYSTEM) + list(dbs)
-    for name, dbid, state, access, replica in rows:
-        con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (name, dbid, state, STATES.get(state) if desc and state is not None else None,
-                     access, ACCESS.get(access) if desc and access is not None else None, replica))
-    for dbid in [r[1] for r in rows] + list(hidden):
-        for fid in range(1, files_per_db + 1):
-            con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
-    return [[str(v) for v in r] for r in con.execute(S41["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, state_desc TEXT, "
+                    "user_access INTEGER, user_access_desc TEXT, replica_id TEXT)")
+        con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
+        rows = list(SYSTEM) + list(dbs)
+        for name, dbid, state, access, replica in rows:
+            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (name, dbid, state, STATES.get(state) if desc and state is not None else None,
+                         access, ACCESS.get(access) if desc and access is not None else None, replica))
+        for dbid in [r[1] for r in rows] + list(hidden):
+            for fid in range(1, files_per_db + 1):
+                con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
+        return [[str(v) for v in r] for r in con.execute(S41["sql"]).fetchall()]
 
 
 class S41CheckTests(unittest.TestCase):

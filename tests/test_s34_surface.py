@@ -9,6 +9,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -34,18 +35,18 @@ def run(overrides=None, pending=None, drop=()):
     """Run the shipped S34 SQL on SQLite. overrides: value_in_use (and value); pending: value only."""
     conf = dict(DEFAULTS)
     conf.update(overrides or {})
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    for name, val in conf.items():
-        if name in drop:
-            continue
-        cfg = (pending or {}).get(name, val)
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (name, cfg, val))
-    for name, cfg in (pending or {}).items():
-        if name not in conf:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, 0)", (name, cfg))
-    return [list(r) for r in con.execute(S34["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        for name, val in conf.items():
+            if name in drop:
+                continue
+            cfg = (pending or {}).get(name, val)
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (name, cfg, val))
+        for name, cfg in (pending or {}).items():
+            if name not in conf:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, 0)", (name, cfg))
+        return [list(r) for r in con.execute(S34["sql"]).fetchall()]
 
 
 class S34CheckTests(unittest.TestCase):

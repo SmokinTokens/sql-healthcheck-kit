@@ -138,7 +138,7 @@ def bind(cid, result, root):
     for name in COMMON + (REGISTRY[cid],):
         path = root / name
         try:
-            if not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
+            if root not in path.resolve(strict=True).parents or not path.is_file():
                 raise ValueError('dependency outside root or not a file')
             sources[name] = _sha(path.read_bytes())
         except OSError as exc:

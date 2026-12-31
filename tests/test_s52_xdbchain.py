@@ -13,6 +13,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -40,22 +41,22 @@ SYSTEM = [("master", 1, 1), ("tempdb", 2, 1), ("model", 3, 0), ("msdb", 4, 1)]
 def run(in_use=0, cfg=None, dbs=(), hidden=(), option=True, system=SYSTEM):
     """dbs: (name, database_id, is_db_chaining_on) rows added to the system databases.
     hidden: database_ids with files but no visible sys.databases row."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, is_db_chaining_on INTEGER)")
-    con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
-    if option:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
-                    (OPT, in_use if cfg is None else cfg, in_use))
-    rows = list(system) + list(dbs)
-    for name, dbid, on in rows:
-        con.execute("INSERT INTO sys.databases VALUES (?, ?, ?)", (name, dbid, on))
-    for dbid in [r[1] for r in rows] + list(hidden):
-        for fid in (1, 2):
-            con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
-    return [[str(v) for v in r] for r in con.execute(S52["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, is_db_chaining_on INTEGER)")
+        con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
+        if option:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
+                        (OPT, in_use if cfg is None else cfg, in_use))
+        rows = list(system) + list(dbs)
+        for name, dbid, on in rows:
+            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?)", (name, dbid, on))
+        for dbid in [r[1] for r in rows] + list(hidden):
+            for fid in (1, 2):
+                con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
+        return [[str(v) for v in r] for r in con.execute(S52["sql"]).fetchall()]
 
 
 SERVER_ON = ["(server option)", "(instance)", "1", "1", NOTE_ON]

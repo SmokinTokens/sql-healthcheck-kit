@@ -12,6 +12,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -70,27 +71,27 @@ def run(cleaner=(1, 1), prealloc=(4, 4), cleaner_dyn=1, prealloc_dyn=1, cleaner_
     """Each option is (value_in_use, value). adr lists is_accelerated_database_recovery_on values of
     extra databases; skip leaves an option out; extra adds raw rows
     (name, value, value_in_use, is_dynamic, minimum, maximum)."""
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1, lambda name: "16" if name == "ProductMajorVersion" else None)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
-    con.execute("CREATE TABLE sys.databases (name TEXT, is_accelerated_database_recovery_on INTEGER)")
-    for db in ("master", "tempdb", "model", "msdb"):
-        con.execute("INSERT INTO sys.databases VALUES (?, 0)", (db,))
-    for i, flag in enumerate(adr):
-        con.execute("INSERT INTO sys.databases VALUES (?, ?)", ("Db%d" % i, flag))
-    # Neighbouring options other checks own (and the ADR retry timeout); S72 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('ADR cleaner retry timeout (min)', 15, 15, 1, 0, 32767)")
-    con.execute("INSERT INTO sys.configurations VALUES ('PH timeout (s)', 120, 120, 1, 1, 3600)")
-    con.execute("INSERT INTO sys.configurations VALUES ('max worker threads', 512, 512, 0, 128, 65535)")
-    for name, (iu, cfg), dyn, (lo, hi) in ((CLEANER, cleaner, cleaner_dyn, cleaner_range),
-                                           (PREALLOC, prealloc, prealloc_dyn, prealloc_range)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
-    rows = [[str(v) for v in r] for r in con.execute(S72["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1, lambda name: "16" if name == "ProductMajorVersion" else None)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
+        con.execute("CREATE TABLE sys.databases (name TEXT, is_accelerated_database_recovery_on INTEGER)")
+        for db in ("master", "tempdb", "model", "msdb"):
+            con.execute("INSERT INTO sys.databases VALUES (?, 0)", (db,))
+        for i, flag in enumerate(adr):
+            con.execute("INSERT INTO sys.databases VALUES (?, ?)", ("Db%d" % i, flag))
+        # Neighbouring options other checks own (and the ADR retry timeout); S72 must never read them.
+        con.execute("INSERT INTO sys.configurations VALUES ('ADR cleaner retry timeout (min)', 15, 15, 1, 0, 32767)")
+        con.execute("INSERT INTO sys.configurations VALUES ('PH timeout (s)', 120, 120, 1, 1, 3600)")
+        con.execute("INSERT INTO sys.configurations VALUES ('max worker threads', 512, 512, 0, 128, 65535)")
+        for name, (iu, cfg), dyn, (lo, hi) in ((CLEANER, cleaner, cleaner_dyn, cleaner_range),
+                                               (PREALLOC, prealloc, prealloc_dyn, prealloc_range)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
+        rows = [[str(v) for v in r] for r in con.execute(S72["sql"]).fetchall()]
     return sorted(rows, key=lambda r: r[0].lower())
 
 

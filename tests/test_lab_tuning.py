@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSERT = os.path.join(ROOT, "lab", "assert-tuning.py")
@@ -217,11 +218,11 @@ class SeedTests(unittest.TestCase):
                           "  THROW 50201")
         q = gate.replace("IF NOT EXISTS (", "SELECT EXISTS (", 1).rstrip() + ";"
         for in_use, cfg, ok in ((1, 1, True), (1, 0, False), (0, 1, False), (0, 0, False)):
-            con = sqlite3.connect(":memory:")
-            con.execute("ATTACH DATABASE ':memory:' AS sys")
-            con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-            con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', ?, ?)", (cfg, in_use))
-            self.assertEqual(bool(con.execute(q).fetchone()[0]), ok, (in_use, cfg))
+            with closing(sqlite3.connect(":memory:")) as con:
+                con.execute("ATTACH DATABASE ':memory:' AS sys")
+                con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+                con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', ?, ?)", (cfg, in_use))
+                self.assertEqual(bool(con.execute(q).fetchone()[0]), ok, (in_use, cfg))
 
     def test_fresh_container_gate_on_sqlite(self):
         # Gate 50200: every option at its documented default (in use and configured) passes;
@@ -231,13 +232,13 @@ class SeedTests(unittest.TestCase):
         q = gate.replace("IF EXISTS (", "SELECT EXISTS (", 1).rstrip() + ";"
 
         def fires(values):
-            con = sqlite3.connect(":memory:")
-            con.execute("ATTACH DATABASE ':memory:' AS sys")
-            con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-            for name in OPTS:
-                in_use, cfg = values.get(name, (DEFAULTS[name], DEFAULTS[name]))
-                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (name, cfg, in_use))
-            return bool(con.execute(q).fetchone()[0])
+            with closing(sqlite3.connect(":memory:")) as con:
+                con.execute("ATTACH DATABASE ':memory:' AS sys")
+                con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+                for name in OPTS:
+                    in_use, cfg = values.get(name, (DEFAULTS[name], DEFAULTS[name]))
+                    con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)", (name, cfg, in_use))
+                return bool(con.execute(q).fetchone()[0])
         self.assertFalse(fires({}))
         for name in OPTS:
             d = DEFAULTS[name]
