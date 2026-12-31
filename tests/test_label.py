@@ -295,6 +295,68 @@ class HardNamesTests(LabelCase):
         self.assertEqual(sorted(files.values()), ["DB1_FILE1", "DB1_FILE2"])
 
 
+class ListFromV030Tests(LabelCase):
+    """v0.3.0 cut the spaces at both ends of every value, so its label list holds the shorter name."""
+
+    def list_of_v030(self, *args):
+        self.made(run(["Zebrafink", "Numbat"], []), *args, name="v030")
+        return self.path("v030-list.json")
+
+    def no_name_left(self, folder):
+        for f in ("results.json", "report.md", "report.html"):
+            with open(self.path(folder, f), encoding="utf-8") as fh:
+                self.assertNotIn("Numbat", fh.read(), f)
+
+    def test_a_name_that_differs_only_by_outer_spaces_is_refused(self):
+        for full in ("Numbat ", "Numbat  ", " Numbat"):
+            with self.subTest(full=full):
+                self.setUp()
+                old = self.list_of_v030("--database", "Numbat")
+                first = self.save("run", run(["Zebrafink"], [full]))
+                err = self.refused("A label never moves", first, "--out", self.path("new"), "--old-list", old)
+                self.assertIn(f'"{full}"', err)
+
+    def test_when_asked_it_gets_a_new_label_and_the_saved_one_stays(self):
+        for how in ("--database", "--all-databases"):
+            with self.subTest(how=how):
+                self.setUp()
+                old = self.list_of_v030("--database", "Numbat")
+                more = [how, "Numbat "] if how == "--database" else [how]
+                data, names, _ = self.made(run(["Zebrafink"], ["Numbat "]), *more, old=old)
+                self.assertEqual(names["databases"]["Numbat"], "DB1")
+                self.assertNotEqual(names["databases"]["Numbat "], "DB1")
+                self.assertEqual(data["skipped_dbs"], [names["databases"]["Numbat "]])
+                self.no_name_left("run-new")
+
+    def test_a_list_from_all_databases_goes_on_without_a_question(self):
+        old = self.list_of_v030("--all-databases")
+        _, names, _ = self.made(run(["Zebrafink"], ["Numbat "]), old=old)
+        self.assertEqual(len(names["databases"]), 3)
+        self.no_name_left("run-new")
+
+    def test_a_saved_label_is_still_there_when_its_database_comes_back(self):
+        old = self.list_of_v030("--database", "Numbat")
+        self.made(run(["Zebrafink"], [" Numbat"]), "--database", " Numbat", name="second", old=old)
+        _, names, out = self.made(run(["Zebrafink", "Numbat"], []), name="third", old=self.path("second-list.json"))
+        self.assertEqual(names["databases"], {"Numbat": "DB1", " Numbat": "DB2"})
+        self.assertIn("Databases without a label: Zebrafink\n", out)
+        self.no_name_left("third-new")
+
+    def test_a_database_that_has_the_saved_name_keeps_the_label(self):
+        old = self.list_of_v030("--database", "Numbat")
+        _, names, out = self.made(run(["Zebrafink", "Numbat"], [" Numbat"]), old=old)
+        self.assertEqual(names["databases"], {"Numbat": "DB1"})
+        self.assertIn("Databases without a label: Zebrafink,  Numbat\n", out)
+
+    def test_says_when_the_shorter_name_is_still_in_a_text(self):
+        text = [["?", "1", "2", "3", "SELECT ? FROM Numbat.dbo.Orders"]]
+        data = run(["Zebrafink"], ["Numbat "], S14=text)
+        for cid in ("S06", "S48"):  # no file names: else a file called like the database finds the text
+            data["results"]["server"][cid] = {"rows": []}
+        _, _, out = self.made(data, "--database", "Numbat ")
+        self.assertIn("S14 statement_110ch (1x)", out)
+
+
 class WhatIsAskedTests(LabelCase):
     def test_sids_always_and_databases_only_when_asked(self):
         d = run()

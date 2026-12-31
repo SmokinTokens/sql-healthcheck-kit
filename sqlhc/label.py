@@ -227,6 +227,12 @@ def put_labels(data, names, chosen=()):
     for name in chosen:
         if name not in present:
             raise LabelError(f"--database: no user database has exactly this name in results.json: {show(name)}")
+    for name in present:  # v0.3.0 cut the spaces at the ends of a name, so its list can hold the shorter one
+        short = name.strip()
+        if name not in dbs and name not in chosen and not names["all_databases"] and short in dbs and short not in present:
+            raise LabelError(f'old list: it has a label for "{show(short)}", but results.json has "{show(name)}", with '
+                             "spaces around it. A label never moves to another name: give this name a label of its own "
+                             "with --database and the spaces, or use --all-databases")
     lost = [c for c in unnamed(data, present) if names["all_databases"] or MISSING[c] in dbs]
     if lost:  # a hidden database, or one that is really called NULL: its file or table name would stay
         raise LabelError(f"results.json: check {lost[0]} has a row without a database name, so the tool cannot put a "
@@ -268,7 +274,8 @@ def put_labels(data, names, chosen=()):
 
 def still_there(data, names):
     """{"S14 statement_110ch": 2}: cells that still hold a name or SID that has a label."""
-    words = list(names["databases"]) + list(names["sids"])
+    # A text can hold a name without its outer spaces (v0.3.0 also wrote it so), so look for both.
+    words = list(dict.fromkeys(w for n in names["databases"] for w in (n, n.strip()))) + list(names["sids"])
     files = [f for x in names["files"].values() for f in x]
     # A very short name is in almost every text, and so is a file name like "data": they count only as a whole word.
     parts = [re.escape(w) for w in words if len(w) > 3 and w.strip()]

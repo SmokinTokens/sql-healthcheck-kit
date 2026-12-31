@@ -167,7 +167,8 @@ It writes a new folder with the same three files and does not change the first f
 - The SIDs in check S49 (long values that start with `0x`) always become `SID1`, `SID2`, ...
 - `--all-databases` turns each user database into `DB1`, `DB2`, ... and its file names into
   `DB1_FILE1`, ... For some databases only, use `--database NAME`, once for each name. On a first run
-  without these two options, database names stay as they are.
+  without these two options, database names stay as they are. For a name with a space at its start
+  or end, give the space too, in quotes, as `skipped_dbs` in `results.json` shows it.
 - If the tool stops with a message, it wrote nothing. It takes only a `results.json` that this
   version of the kit wrote and that nobody edited.
 
@@ -182,6 +183,10 @@ python3 -m sqlhc.label report-myserver-2 --out report-myserver-2-labelled --old-
 
 The second run writes a new, longer list. Keep that one for the next time.
 
+v0.3.0 cut the spaces at the start and end of a database name, so its list can hold the shorter name.
+The tool then stops and asks you to choose that database with `--database` and the spaces, or to use
+`--all-databases`. The database gets a new label. A saved label never moves to another name.
+
 **The new files are not anonymous.** The tool does not hide:
 
 - logins, users, owners, roles, credentials, proxies, audits, endpoints and linked servers;
@@ -191,9 +196,9 @@ The second run writes a new, longer list. Keep that one for the next time.
 - the instance name, which can be part of the service name in S36 and S47;
 - the text under "Check errors", which can hold any name, also the server name.
 
-It prints where a labelled name is still in the files, for example in query text. It cannot find a
-short form or another spelling of a name. So read the new files, and remove what you do not want to
-share.
+It prints where a labelled name is still in the files, for example in query text. It also
+looks for the name without the spaces at its start and end, but it cannot find a short form or another
+spelling of a name. So read the new files, and remove what you do not want to share.
 
 **Send the new folder, not the first one.** The commands in step 5 zip the first folder, which still
 has the real names. Use this command in their place, and leave out a file that you do not share:

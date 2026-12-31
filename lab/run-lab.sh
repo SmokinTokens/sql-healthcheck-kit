@@ -819,6 +819,10 @@ echo "ok: change data capture and replication flags (sa, sys.databases, before a
 python3 "$HERE/assert-cdc.py" "$OUT/results.json" "$CDCFLAGS_PRE" "$CDCFLAGS"
 PASSED_ASSERTIONS+=("lab/assert-cdc.py")
 
+# v0.3.0 dropped the space at the end of a database name. Every assertion is done, so plant such
+# a database now and check one more collection, in a folder of its own.
+DOCKER="$DOCKER" bash "$HERE/run-endspace.sh" "$NAME" "$OUT-endspace"
+
 # All dedicated assertions returned zero; retain raw collection byte-for-byte.
 # This separate artifact is not the redacted/synthetic docs sample.
 python3 -m sqlhc.lab_proofs finalize "$OUT-proof/sources.json" \
