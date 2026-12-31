@@ -1,8 +1,9 @@
 # Windows proof run on a GitHub machine
 
 **Windows is still not proven.** This page and `.github/workflows/windows-proof.yml` prepare one run of
-`python -m sqlhc.win_sqlcmd` on a real Windows machine. The run has not happened yet. On Linux, with stand-ins for the
-Windows programs, only the logic of the workflow was tested.
+`python -m sqlhc.win_sqlcmd` on a real Windows machine. The first run, on 2026-12-30, passed the offline tests on Windows,
+but stopped before the test server started: the kit did not know the answer of that `sqlcmd` (15.0.1300.359) to
+`--version`. That is corrected here. No complete run exists yet.
 
 The workflow file, this page and the Windows code stay on a branch. They do not go to `main` with this run.
 

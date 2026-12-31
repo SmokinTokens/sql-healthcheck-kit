@@ -22,6 +22,7 @@ from sqlhc.win_sqlcmd import ENCODING_SQL, ENCODING_TEXT, WindowsSqlcmd  # noqa:
 
 CANARY = "canary-pw-5512"
 ODBC = "Sqlcmd: '--version': Unknown Option. Enter '-?' for help.\n"
+ODBC15 = "Sqlcmd: Error: '-' or '/' does not have an associated argument.\r\n"  # 15.0.1300.359 on Windows
 GO = "Version: v1.11.0\n"
 FAKE = """#!%(python)s
 import json, os, sys
@@ -356,6 +357,18 @@ class StartTests(WindowsCase):
         self.assertIn("-E", argv)
         self.assertNotIn("-f", argv)
 
+    def test_the_odbc_answer_of_version_15_is_known(self):
+        self.version(ODBC15, 1)
+        for kw in ({}, {"windows_auth": True}):
+            conn = self.conn(**kw)
+            self.assertEqual(conn.options, ["-f", "o:65001"])
+            self.assertEqual(conn.base[3:], ["-E"] if kw else ["-U", "hc_reader"])
+
+    def test_no_user_or_no_password_is_refused(self):
+        self.refused("give --user", user=None)
+        with mock.patch.dict(os.environ, {"SQLCMDPASSWORD": ""}):
+            self.refused("SQLCMDPASSWORD is not set")
+
     def test_go_with_sql_login_is_refused(self):
         self.version(GO, 0)
         self.refused("Go sqlcmd")
@@ -385,6 +398,30 @@ class StartTests(WindowsCase):
 
     def test_container_option_is_refused(self):
         self.refused("--docker", docker="lab")
+
+
+class FlavorTests(unittest.TestCase):
+    """No program starts here, so these tests also run on Windows."""
+    def flavor(self, text, rc, stream="stderr"):
+        parts = {"stdout": b"", "stderr": b"", stream: text if isinstance(text, bytes) else text.encode()}
+        with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], rc, **parts)):
+            return win_sqlcmd.flavor("sqlcmd.exe")
+
+    def test_known_answers(self):
+        for stream in ("stdout", "stderr"):
+            self.assertEqual(self.flavor(ODBC15, 1, stream), "odbc")
+            self.assertEqual(self.flavor(ODBC, 1, stream), "odbc")
+        self.assertEqual(self.flavor(GO, 0, "stdout"), "go")
+
+    def test_anything_else_stays_unknown(self):
+        for text, rc in ((ODBC15, 0), (ODBC15, -9), ("", 1), ("x " + ODBC15, 1), (ODBC15.encode() + b"\xff", 1),
+                         ("Sqlcmd: Error: Login failed for user 'x'.\n", 1)):
+            self.assertEqual(self.flavor(text, rc), "unknown", (text, rc))
+
+    def test_a_program_that_does_not_run_stays_unknown(self):
+        for problem in (OSError("x"), subprocess.TimeoutExpired("x", 15)):
+            with mock.patch.object(subprocess, "run", side_effect=problem):
+                self.assertEqual(win_sqlcmd.flavor("sqlcmd.exe"), "unknown")
 
 
 class EncodingTests(WindowsCase):

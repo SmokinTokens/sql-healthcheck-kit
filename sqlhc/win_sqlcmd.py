@@ -1,7 +1,7 @@
 """Run the health check on Windows without WSL: python -m sqlhc.win_sqlcmd --server ...
 
 NOT PROVEN: written from the Microsoft and Python docs and tested on Linux with a
-fake sqlcmd only. No run on a real Windows machine exists yet.
+fake sqlcmd. No complete run on a real Windows machine exists yet.
 
 Windows has no /dev/stdin, so the SQL goes to sqlcmd in a short-lived file. That file
 holds only the kit's own SQL: never a password and never server data.
@@ -34,6 +34,8 @@ ENCODING_TEXT = "\u00fc\u0436\u5e97"
 # there, so the output is refused. Tab, line feed and SEP stay allowed.
 _ODD = re.compile(r"[\x00-\x08\x0b-\x1e\x7f-\x9f\u2028\u2029]")
 
+_NO_VALUE = re.compile(r"^Sqlcmd: Error: '-' or '/' does not have an associated argument\.", re.M)
+
 
 def on_windows():
     return os.name == "nt"
@@ -56,12 +58,31 @@ def find(sqlcmd):
     return exe
 
 
-def output_options(flavor):
+def flavor(exe):
+    """runner.sqlcmd_flavor(), which does not know the answer of SQLCMD.EXE 15 on Windows.
+
+    15.0.1300.359 on Windows Server 2025 reads --version as an option without its value and exits 1.
+    As in runner: only its own error text together with a failure is evidence.
+    """
+    kind = runner.sqlcmd_flavor(exe)
+    if kind != "unknown":
+        return kind
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return "unknown"
+    said = (r.stdout + b"\n" + r.stderr).decode("utf-8", errors="replace")
+    if r.returncode > 0 and "\ufffd" not in said and _NO_VALUE.search(said):
+        return "odbc"
+    return "unknown"
+
+
+def output_options(kind):
     """Options that make this sqlcmd write UTF-8 to its standard output."""
-    if flavor == "odbc":
+    if kind == "odbc":
         # Default is the console code page, which loses characters that it does not have.
         return ["-f", "o:65001"]
-    if flavor == "go":
+    if kind == "go":
         return []  # has no -f option and writes UTF-8
     raise SystemExit("could not tell which sqlcmd this is ('--version' did not run, or its answer is not in "
                      "English). On Windows the kit needs an sqlcmd.exe that it knows, with English messages.")
@@ -136,8 +157,19 @@ class WindowsSqlcmd(runner.Sqlcmd):
         if docker:
             raise SystemExit("--docker is for the Linux lab only; use python3 -m sqlhc")
         exe = find(sqlcmd)
-        super().__init__(server, user, windows_auth, trust_cert, None, exe, timeout, docker_cmd)
-        self.options = output_options(runner.sqlcmd_flavor(exe))
+        # Not super().__init__(): it asks runner.sqlcmd_flavor(), which refuses SQLCMD.EXE 15. A change in
+        # runner.py would make every lab proof stale, so the same checks are here.
+        if not windows_auth and not user:
+            raise SystemExit("give --user (password in SQLCMDPASSWORD) or --windows-auth")
+        if not windows_auth and not os.environ.get("SQLCMDPASSWORD"):
+            raise SystemExit("SQLCMDPASSWORD is not set; the password is never read from arguments")
+        kind = flavor(exe)
+        self.options = output_options(kind)
+        if kind == "go" and not windows_auth:
+            raise SystemExit("this is the Go sqlcmd: with -X1 it ignores SQLCMDPASSWORD, so a SQL login cannot "
+                             "connect. Use the ODBC sqlcmd.exe (--sqlcmd PATH), or --windows-auth.")
+        self.timeout = timeout
+        self.base = [exe, "-S", server] + (["-E"] if windows_auth else ["-U", user]) + (["-C"] if trust_cert else [])
         self.encoding_ok = False
 
     def query(self, sql, db="master"):
