@@ -13,6 +13,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -32,20 +33,20 @@ UNKNOWN = ["(linked servers)", "unknown", "unknown", "unknown", "unknown",
 def run(servers=(), logins=(), perms=("VIEW ANY DEFINITION", "VIEW SERVER SECURITY STATE"), major=16):
     """servers: (server_id, name, is_linked, rpc_out, data_access);
     logins: (server_id, local_principal_id, uses_self_credential, remote_name)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.servers (server_id INTEGER, name TEXT, is_linked INTEGER, "
-                "is_rpc_out_enabled INTEGER, is_data_access_enabled INTEGER)")
-    con.execute("CREATE TABLE sys.linked_logins (server_id INTEGER, local_principal_id INTEGER, "
-                "uses_self_credential INTEGER, remote_name TEXT)")
-    con.execute("INSERT INTO sys.servers VALUES (0, 'LOCAL', 0, 1, 0)")
-    con.executemany("INSERT INTO sys.servers VALUES (?, ?, ?, ?, ?)", servers)
-    con.executemany("INSERT INTO sys.linked_logins VALUES (?, ?, ?, ?)", logins)
-    con.create_function("SERVERPROPERTY", 1, lambda p: str(major) if p == "ProductMajorVersion" and major else None)
-    held = set(perms)
-    con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if p in held else 0)
-    con.create_function("CONCAT", 2, lambda a, b: ("" if a is None else str(a)) + ("" if b is None else str(b)))
-    return [[str(v) for v in r] for r in con.execute(S43["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.servers (server_id INTEGER, name TEXT, is_linked INTEGER, "
+                    "is_rpc_out_enabled INTEGER, is_data_access_enabled INTEGER)")
+        con.execute("CREATE TABLE sys.linked_logins (server_id INTEGER, local_principal_id INTEGER, "
+                    "uses_self_credential INTEGER, remote_name TEXT)")
+        con.execute("INSERT INTO sys.servers VALUES (0, 'LOCAL', 0, 1, 0)")
+        con.executemany("INSERT INTO sys.servers VALUES (?, ?, ?, ?, ?)", servers)
+        con.executemany("INSERT INTO sys.linked_logins VALUES (?, ?, ?, ?)", logins)
+        con.create_function("SERVERPROPERTY", 1, lambda p: str(major) if p == "ProductMajorVersion" and major else None)
+        held = set(perms)
+        con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if p in held else 0)
+        con.create_function("CONCAT", 2, lambda a, b: ("" if a is None else str(a)) + ("" if b is None else str(b)))
+        return [[str(v) for v in r] for r in con.execute(S43["sql"]).fetchall()]
 
 
 FIXED = [(5, "LinkA", 1, 1, 1)]

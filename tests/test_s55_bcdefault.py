@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -31,15 +32,15 @@ NOTE_NO_OPT = "unknown: no backup checksum default value in sys.configurations"
 
 
 def run(in_use=0, cfg=None, option=True, name=OPT):
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('backup compression default', 0, 0)")
-    con.execute("INSERT INTO sys.configurations VALUES ('default trace enabled', 0, 0)")
-    if option:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
-                    (name, in_use if cfg is None else cfg, in_use))
-    return [[str(v) for v in r] for r in con.execute(S55["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('backup compression default', 0, 0)")
+        con.execute("INSERT INTO sys.configurations VALUES ('default trace enabled', 0, 0)")
+        if option:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
+                        (name, in_use if cfg is None else cfg, in_use))
+        return [[str(v) for v in r] for r in con.execute(S55["sql"]).fetchall()]
 
 
 class Conn:
@@ -134,7 +135,8 @@ class S55CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S55"') - 1500:src.index('"id": "S55"')]
         self.assertIn("learn.microsoft.com/sql/database-engine/configure-windows/backup-checksum-default", block)
 

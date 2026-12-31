@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -49,23 +50,23 @@ def run(timeout=(10, 10), buckets=(0, 0), quota=(0, 0), dyn=1, skip=(), extra=()
     """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows
     (name, value, value_in_use, is_dynamic[, minimum, maximum]); ranges overrides (minimum, maximum)."""
     rng = dict(RANGES, **(ranges or {}))
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
-    # Neighbouring options other checks own; S69 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('remote query timeout (s)', 0, 0, 1, 0, 2147483647)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote proc trans', 1, 1, 1, 0, 1)")
-    for name, (iu, cfg) in ((TIMEOUT, timeout), (BUCKETS, buckets), (QUOTA, quota)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)",
-                        (name, cfg, iu, dyn) + tuple(rng[name]))
-    for row in extra:
-        if len(row) == 4:
-            row = tuple(row) + tuple(rng.get(row[0], (0, MAXINT)))
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S69["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
+        # Neighbouring options other checks own; S69 must never read them.
+        con.execute("INSERT INTO sys.configurations VALUES ('remote query timeout (s)', 0, 0, 1, 0, 2147483647)")
+        con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('remote proc trans', 1, 1, 1, 0, 1)")
+        for name, (iu, cfg) in ((TIMEOUT, timeout), (BUCKETS, buckets), (QUOTA, quota)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)",
+                            (name, cfg, iu, dyn) + tuple(rng[name]))
+        for row in extra:
+            if len(row) == 4:
+                row = tuple(row) + tuple(rng.get(row[0], (0, MAXINT)))
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S69["sql"]).fetchall()]
 
 
 def trow(iu, cfg, pending, note):

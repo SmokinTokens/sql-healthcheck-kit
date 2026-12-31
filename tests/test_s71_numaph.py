@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -56,20 +57,20 @@ def run(numa=(0, 0), ph=(60, 60), numa_dyn=0, ph_dyn=1, numa_range=NUMA_RANGE, p
         extra=()):
     """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows
     (name, value, value_in_use, is_dynamic, minimum, maximum)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
-    # Neighbouring options other checks own; S71 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 0, 0, 1, 0, 32767)")
-    con.execute("INSERT INTO sys.configurations VALUES ('affinity mask', 0, 0, 1, -2147483648, 2147483647)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote login timeout (s)', 10, 10, 1, 0, 2147483647)")
-    for name, (iu, cfg), dyn, (lo, hi) in ((NUMA, numa, numa_dyn, numa_range), (PH, ph, ph_dyn, ph_range)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
-    rows = [[str(v) for v in r] for r in con.execute(S71["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
+        # Neighbouring options other checks own; S71 must never read them.
+        con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 0, 0, 1, 0, 32767)")
+        con.execute("INSERT INTO sys.configurations VALUES ('affinity mask', 0, 0, 1, -2147483648, 2147483647)")
+        con.execute("INSERT INTO sys.configurations VALUES ('remote login timeout (s)', 10, 10, 1, 0, 2147483647)")
+        for name, (iu, cfg), dyn, (lo, hi) in ((NUMA, numa, numa_dyn, numa_range), (PH, ph, ph_dyn, ph_range)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
+        rows = [[str(v) for v in r] for r in con.execute(S71["sql"]).fetchall()]
     # SQLite orders ORDER BY 1 by binary text ('PH' before 'automatic'); SQL Server's usual
     # case-insensitive collation does not. Order case-insensitively, as the lab assert does.
     return sorted(rows, key=lambda r: r[0].lower())

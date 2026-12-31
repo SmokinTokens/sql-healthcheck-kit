@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -52,21 +53,21 @@ UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "
 def run(values=None, missing=(), extra=()):
     """values: {name: (in_use, cfg)}; every other option is at its default. missing: names left out."""
     values = values or {}
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    # Neighbours S56/S58 own; never listed by S64.
-    con.execute("INSERT INTO sys.configurations VALUES ('max worker threads', 512, 512, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('fill factor (%)', 90, 0, 0)")
-    for name in OPTS:
-        if name in missing:
-            continue
-        in_use, cfg = values.get(name, (DEFAULTS[name], DEFAULTS[name]))
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S64["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        # Neighbours S56/S58 own; never listed by S64.
+        con.execute("INSERT INTO sys.configurations VALUES ('max worker threads', 512, 512, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('fill factor (%)', 90, 0, 0)")
+        for name in OPTS:
+            if name in missing:
+                continue
+            in_use, cfg = values.get(name, (DEFAULTS[name], DEFAULTS[name]))
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S64["sql"]).fetchall()]
 
 
 class Conn:
@@ -215,7 +216,8 @@ class S64CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S64"') - 2600:src.index('"id": "S64"')]
         for page in ("server-configuration-options-sql-server",
                      "configure-the-network-packet-size-server-configuration-option",

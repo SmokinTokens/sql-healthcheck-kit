@@ -1,7 +1,9 @@
 """Offline relational tests: shipped SQL on SQLite, not SQL Server execution."""
 import sqlite3
+from contextlib import closing
 
 from kit_docs import kit_docs
+from plain_tests import plain_tests
 from sqlhc.checks import SERVER_CHECKS
 
 C2 = 'c2 audit mode'
@@ -13,18 +15,18 @@ def check():
 
 
 def run(c2=(0, 0), cc=(0, 0), skip=(), extra=(), metadata=None):
-    con = sqlite3.connect(':memory:')
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
-                'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
-    for name, (iu, cfg) in ((C2, c2), (CC, cc)):
-        if name not in skip:
-            dyn, lo, hi = (metadata or {}).get(name, (0, 0, 1))
-            con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)',
-                        (name, cfg, iu, dyn, lo, hi))
-    for row in extra:
-        con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', row)
-    return [[str(v) for v in row] for row in con.execute(check()['sql']).fetchall()]
+    with closing(sqlite3.connect(':memory:')) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
+                    'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
+        for name, (iu, cfg) in ((C2, c2), (CC, cc)):
+            if name not in skip:
+                dyn, lo, hi = (metadata or {}).get(name, (0, 0, 1))
+                con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)',
+                            (name, cfg, iu, dyn, lo, hi))
+        for row in extra:
+            con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', row)
+        return [[str(v) for v in row] for row in con.execute(check()['sql']).fetchall()]
 
 
 def test_c2_active_and_configured_are_medium_concern():
@@ -198,3 +200,6 @@ def test_ranges_come_from_each_row_and_options_do_not_match_lookalikes():
     row, = run(c2=(2, 2), metadata={C2: (0, 0, 2)})
     assert row[:5] == [C2, '2', '2', '0', 'medium']
     assert run(extra=[('c2 audit mode extra', 1, 1, 0, 0, 1)]) == []
+
+
+load_tests = plain_tests(globals())  # for unittest; pytest finds the functions itself

@@ -12,6 +12,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -50,20 +51,20 @@ UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "
 def run(uo=(0, 0), rqt=(600, 600), dyn=1, skip=(), names=None, extra=()):
     """uo/rqt are (value_in_use, value). skip leaves an option out; names renames options."""
     names = names or {}
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    # Neighbouring options that S67 must never read.
-    con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0)")
-    con.execute("INSERT INTO sys.configurations VALUES ('remote login timeout (s)', 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cursor threshold', 1000, 1000, 1)")
-    for name, (iu, cfg) in ((UO, uo), (RQT, rqt)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (names.get(name, name), cfg, iu, dyn))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S67["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        # Neighbouring options that S67 must never read.
+        con.execute("INSERT INTO sys.configurations VALUES ('remote access', 1, 1, 0)")
+        con.execute("INSERT INTO sys.configurations VALUES ('remote login timeout (s)', 0, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cursor threshold', 1000, 1000, 1)")
+        for name, (iu, cfg) in ((UO, uo), (RQT, rqt)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (names.get(name, name), cfg, iu, dyn))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S67["sql"]).fetchall()]
 
 
 def names_of(v):
@@ -269,7 +270,8 @@ class S67CheckTests(unittest.TestCase):
             self.assertIn(note, S67["sql"])
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S67"') - 2200:src.index('"id": "S67"')]
         self.assertIn("configure-windows/configure-the-user-options-server-configuration-option", block)
         self.assertIn("configure-windows/configure-the-remote-query-timeout-server-configuration-option", block)

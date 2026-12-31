@@ -9,14 +9,23 @@ a report from a real server in an issue, a file, a test or a commit message.
 
 ## Run the tests
 
-The tests need no SQL Server. They need Python and `pytest`:
+The tests need no SQL Server and no extra package:
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+`pytest` runs the same tests, and it can run a part of them:
 
 ```sh
 python3 -m pip install pytest
 python3 -m pytest -q tests
 ```
 
-Changes land by pull request. The check `ci-ok` runs the same tests on Python 3.14.
+A test file with plain `test_*` functions must end with `load_tests = plain_tests(globals())`, or
+`unittest` skips those functions without a word. A test checks this.
+
+Changes land by pull request. The check `ci-ok` runs the tests with `pytest` on Python 3.14.
 
 ## The one rule for checks
 

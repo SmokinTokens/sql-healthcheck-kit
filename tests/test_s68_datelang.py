@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -51,21 +52,21 @@ ENG = "English (langid 0, dateformat mdy, datefirst 7)"
 
 def run(lang=(0, 0), year=(2049, 2049), dyn=1, skip=(), extra=(), langs=LANGS):
     """lang/year are (value_in_use, value). skip leaves an option out; extra adds raw rows."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    con.execute("CREATE TABLE sys.syslanguages (langid INTEGER, alias TEXT, dateformat TEXT, datefirst INTEGER)")
-    for row in langs:
-        con.execute("INSERT INTO sys.syslanguages VALUES (?, ?, ?, ?)", row)
-    con.execute("INSERT INTO sys.configurations VALUES ('user options', 512, 512, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cursor threshold', 1000, 1000, 1)")
-    for name, (iu, cfg) in ((LANG, lang), (YEAR, year)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, iu, dyn))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S68["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        con.execute("CREATE TABLE sys.syslanguages (langid INTEGER, alias TEXT, dateformat TEXT, datefirst INTEGER)")
+        for row in langs:
+            con.execute("INSERT INTO sys.syslanguages VALUES (?, ?, ?, ?)", row)
+        con.execute("INSERT INTO sys.configurations VALUES ('user options', 512, 512, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cursor threshold', 1000, 1000, 1)")
+        for name, (iu, cfg) in ((LANG, lang), (YEAR, year)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, iu, dyn))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S68["sql"]).fetchall()]
 
 
 def langrow(iu, cfg, lab_iu, lab_cfg, pending, note):

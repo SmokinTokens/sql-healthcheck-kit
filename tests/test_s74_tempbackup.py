@@ -2,9 +2,11 @@
 import json
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from kit_docs import kit_docs
+from plain_tests import plain_tests
 from sqlhc.checks import SERVER_CHECKS, DB_CHECKS
 from sqlhc.runner import SEP, guard, run_check
 from sqlhc.compare import KEY_COLS, CAPPED, compare
@@ -21,18 +23,18 @@ def check():
 
 def run(temp=(0, 0), backup=(0, 0), temp_dyn=0, backup_dyn=1,
         temp_range=(0, 1), backup_range=(0, 3), skip=(), extra=()):
-    con = sqlite3.connect(':memory:')
-    con.create_function('SERVERPROPERTY', 1, lambda name: '16' if name == 'ProductMajorVersion' else None)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
-                'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
-    for name, (iu, cfg), dyn, (lo, hi) in ((TEMP, temp, temp_dyn, temp_range),
-                                         (BACK, backup, backup_dyn, backup_range)):
-        if name not in skip:
-            con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', (name, cfg, iu, dyn, lo, hi))
-    for row in extra:
-        con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', row)
-    return [[str(v) for v in r] for r in con.execute(check()['sql'])]
+    with closing(sqlite3.connect(':memory:')) as con:
+        con.create_function('SERVERPROPERTY', 1, lambda name: '16' if name == 'ProductMajorVersion' else None)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
+                    'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
+        for name, (iu, cfg), dyn, (lo, hi) in ((TEMP, temp, temp_dyn, temp_range),
+                                             (BACK, backup, backup_dyn, backup_range)):
+            if name not in skip:
+                con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', (name, cfg, iu, dyn, lo, hi))
+        for row in extra:
+            con.execute('INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)', row)
+        return [[str(v) for v in r] for r in con.execute(check()['sql'])]
 
 
 def test_check_exists_and_zero_baseline_is_empty():
@@ -139,3 +141,6 @@ def test_compare_pending_transition_is_changed_not_fixed_and_new():
     before, after = run(temp=(0, 1)), run(temp=(1, 1))
     items = [x for x in compare(result(before), result(after))['items'] if x['check'] == 'S74']
     assert [x['status'] for x in items] == ['changed']
+
+
+load_tests = plain_tests(globals())  # for unittest; pytest finds the functions itself

@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -43,20 +44,20 @@ UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "0", "unknown", "unknow
 def run(values=None, missing=(), extra=()):
     """values: {name: (in_use, cfg)}; every other option is 0/0. missing: names left out."""
     values = values or {}
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 8, 8, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 50, 50, 1)")
-    for name in CORE + OPTIONAL:
-        if name in missing:
-            continue
-        in_use, cfg = values.get(name, (0, 0))
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S56["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 8, 8, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 50, 50, 1)")
+        for name in CORE + OPTIONAL:
+            if name in missing:
+                continue
+            in_use, cfg = values.get(name, (0, 0))
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S56["sql"]).fetchall()]
 
 
 class Conn:
@@ -190,7 +191,8 @@ class S56CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S56"') - 2500:src.index('"id": "S56"')]
         for page in ("configure-the-priority-boost-server-configuration-option",
                      "lightweight-pooling-server-configuration-option",

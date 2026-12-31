@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -49,18 +50,18 @@ UNKNOWN = ["(sys.configurations)", "unknown", "unknown", "unknown", "unknown", "
 def run(mn=(0, 0), mx=(BIG, BIG), ct=(-1, -1), dyn=1, skip=(), names=None, extra=()):
     """mn/mx/ct are (value_in_use, value). skip leaves an option out; names renames options."""
     names = names or {}
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 3, 3, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('blocked process threshold (s)', 4, 4, 1)")
-    for name, (iu, cfg) in ((MIN, mn), (MAX, mx), (CT, ct)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (names.get(name, name), cfg, iu, dyn))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S66["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('max degree of parallelism', 3, 3, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('blocked process threshold (s)', 4, 4, 1)")
+        for name, (iu, cfg) in ((MIN, mn), (MAX, mx), (CT, ct)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (names.get(name, name), cfg, iu, dyn))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S66["sql"]).fetchall()]
 
 
 def minrow(iu, cfg, mx_iu, mx_cfg, concern, pending, note):
@@ -251,7 +252,8 @@ class S66CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S66"') - 2200:src.index('"id": "S66"')]
         self.assertIn("configure-windows/server-memory-server-configuration-options", block)
         self.assertIn("configure-windows/configure-the-cursor-threshold-server-configuration-option", block)

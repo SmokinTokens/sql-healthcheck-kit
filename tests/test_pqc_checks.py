@@ -7,6 +7,7 @@ import copy
 import re
 import sqlite3
 import unittest
+from contextlib import closing
 
 from kit_docs import kit_docs
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS
@@ -60,11 +61,11 @@ def s77(edition, major, banner):
     build = re.search(r'CROSS APPLY \(SELECT TRY_CAST\((.*) AS int\) AS build\) b', sql).group(1)
     query = (f'WITH o AS (SELECT ? AS edition, ? AS major, ? AS banner), p AS (SELECT {start} AS s FROM o), '
              f'b AS (SELECT TRY_INT({build}) AS build FROM o, p) SELECT {head} FROM o, p, b')
-    con = sqlite3.connect(':memory:')
-    con.create_function('CHARINDEX', -1, _charindex)
-    con.create_function('SUBSTRING', 3, _substring)
-    con.create_function('TRY_INT', 1, _try_int)
-    rows = con.execute(to_sqlite(query), (edition, major, banner)).fetchall()
+    with closing(sqlite3.connect(':memory:')) as con:
+        con.create_function('CHARINDEX', -1, _charindex)
+        con.create_function('SUBSTRING', 3, _substring)
+        con.create_function('TRY_INT', 1, _try_int)
+        rows = con.execute(to_sqlite(query), (edition, major, banner)).fetchall()
     assert len(rows) == 1
     return rows[0]
 
@@ -127,15 +128,15 @@ class InventoryTests(unittest.TestCase):
         sql = chk('S78')['sql']
         raw = 'CONVERT(varchar(10), CONVERT(binary(4), protocol_version), 1)'
         self.assertIn(raw, sql)
-        con = sqlite3.connect(':memory:')
-        con.execute("ATTACH DATABASE ':memory:' AS sys")
-        con.execute('CREATE TABLE sys.dm_exec_connections (protocol_version INTEGER, encrypt_option TEXT, '
-                    'net_transport TEXT, protocol_type TEXT)')
-        con.executemany('INSERT INTO sys.dm_exec_connections VALUES (?, ?, ?, ?)', [
-            (0x74000004, 'TRUE', 'TCP', 'TSQL'), (0x74000004, 'TRUE', 'TCP', 'TSQL'),
-            (0x74000004, 'FALSE', 'TCP', 'TSQL'), (1, 'TRUE', 'TCP', 'Database Mirroring')])
-        con.create_function('HEXVER', 1, lambda v: '0x%08X' % v)
-        rows = con.execute(sql.replace(raw, 'HEXVER(protocol_version)')).fetchall()
+        with closing(sqlite3.connect(':memory:')) as con:
+            con.execute("ATTACH DATABASE ':memory:' AS sys")
+            con.execute('CREATE TABLE sys.dm_exec_connections (protocol_version INTEGER, encrypt_option TEXT, '
+                        'net_transport TEXT, protocol_type TEXT)')
+            con.executemany('INSERT INTO sys.dm_exec_connections VALUES (?, ?, ?, ?)', [
+                (0x74000004, 'TRUE', 'TCP', 'TSQL'), (0x74000004, 'TRUE', 'TCP', 'TSQL'),
+                (0x74000004, 'FALSE', 'TCP', 'TSQL'), (1, 'TRUE', 'TCP', 'Database Mirroring')])
+            con.create_function('HEXVER', 1, lambda v: '0x%08X' % v)
+            rows = con.execute(sql.replace(raw, 'HEXVER(protocol_version)')).fetchall()
         self.assertEqual(sorted(rows), [('0x74000004', 'FALSE', 'TCP', 1), ('0x74000004', 'TRUE', 'TCP', 2)])
 
     def test_keys_and_certificates_are_listed_without_system_objects(self):
@@ -164,16 +165,16 @@ class InventoryTests(unittest.TestCase):
 def inventory(view_definition, certs, keys, cid='S79'):
     """Run the shipped S79 or D13 query; view_definition is what HAS_PERMS_BY_NAME answers."""
     database = {'S79': 'master', 'D13': 'Shop'}[cid]
-    con = sqlite3.connect(':memory:')
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute('CREATE TABLE sys.certificates (name TEXT, key_length INTEGER)')
-    con.execute('CREATE TABLE sys.asymmetric_keys (name TEXT, algorithm_desc TEXT, key_length INTEGER)')
-    con.executemany('INSERT INTO sys.certificates VALUES (?, ?)', certs)
-    con.executemany('INSERT INTO sys.asymmetric_keys VALUES (?, ?, ?)', keys)
-    con.create_function('DB_NAME', 0, lambda: 'Shop')
-    con.create_function('HAS_PERMS_BY_NAME', 3, lambda name, kind, perm: view_definition
-                        if (name, kind, perm) == (database, 'DATABASE', 'VIEW DEFINITION') else 1)
-    return [[str(v) for v in row] for row in con.execute(to_sqlite(chk(cid)['sql'])).fetchall()]
+    with closing(sqlite3.connect(':memory:')) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute('CREATE TABLE sys.certificates (name TEXT, key_length INTEGER)')
+        con.execute('CREATE TABLE sys.asymmetric_keys (name TEXT, algorithm_desc TEXT, key_length INTEGER)')
+        con.executemany('INSERT INTO sys.certificates VALUES (?, ?)', certs)
+        con.executemany('INSERT INTO sys.asymmetric_keys VALUES (?, ?, ?)', keys)
+        con.create_function('DB_NAME', 0, lambda: 'Shop')
+        con.create_function('HAS_PERMS_BY_NAME', 3, lambda name, kind, perm: view_definition
+                            if (name, kind, perm) == (database, 'DATABASE', 'VIEW DEFINITION') else 1)
+        return [[str(v) for v in row] for row in con.execute(to_sqlite(chk(cid)['sql'])).fetchall()]
 
 
 class FakeConn:

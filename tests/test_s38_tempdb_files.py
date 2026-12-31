@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -31,15 +32,15 @@ def _concat(*parts):
 
 def run(files):
     """files: (file_id, type, name, size_pages, growth, is_percent, max_size)."""
-    con = sqlite3.connect(":memory:")
-    con.create_function("CONCAT", -1, _concat)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.database_files (file_id INTEGER, type INTEGER, name TEXT, "
-                "size INTEGER, growth INTEGER, is_percent_growth INTEGER, max_size INTEGER)")
-    con.executemany("INSERT INTO sys.database_files VALUES (?, ?, ?, ?, ?, ?, ?)", files)
-    sql = S38["sql"].replace("tempdb.sys.", "sys.")
-    # SQLite integer division and bigint casts match T-SQL for these values.
-    return [list(r) for r in con.execute(sql).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("CONCAT", -1, _concat)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.database_files (file_id INTEGER, type INTEGER, name TEXT, "
+                    "size INTEGER, growth INTEGER, is_percent_growth INTEGER, max_size INTEGER)")
+        con.executemany("INSERT INTO sys.database_files VALUES (?, ?, ?, ?, ?, ?, ?)", files)
+        sql = S38["sql"].replace("tempdb.sys.", "sys.")
+        # SQLite integer division and bigint casts match T-SQL for these values.
+        return [list(r) for r in con.execute(sql).fetchall()]
 
 
 def f(fid, name, size_mb, growth=64 * MB, pct=0, max_size=-1, typ=0):

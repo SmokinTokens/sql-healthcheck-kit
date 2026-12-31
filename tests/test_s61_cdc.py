@@ -13,6 +13,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -42,19 +43,19 @@ SYSTEM = [("master", 1, 0, None, 1, 1, 1, 1, "NOTHING"), ("tempdb", 2, 0, None, 
 
 def run(dbs=(), hidden=(), system=SYSTEM):
     """dbs: (name, database_id, state, source_database_id, cdc, published, merge, distributor, wait)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, "
-                "source_database_id INTEGER, is_cdc_enabled INTEGER, is_published INTEGER, "
-                "is_merge_published INTEGER, is_distributor INTEGER, log_reuse_wait_desc TEXT)")
-    con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
-    rows = list(system) + list(dbs)
-    for r in rows:
-        con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", r)
-    for dbid in [r[1] for r in rows] + list(hidden):
-        for fid in (1, 2):
-            con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
-    return [[str(v) for v in r] for r in con.execute(S61["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, "
+                    "source_database_id INTEGER, is_cdc_enabled INTEGER, is_published INTEGER, "
+                    "is_merge_published INTEGER, is_distributor INTEGER, log_reuse_wait_desc TEXT)")
+        con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
+        rows = list(system) + list(dbs)
+        for r in rows:
+            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", r)
+        for dbid in [r[1] for r in rows] + list(hidden):
+            for fid in (1, 2):
+                con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
+        return [[str(v) for v in r] for r in con.execute(S61["sql"]).fetchall()]
 
 
 def db(name, dbid, cdc: "int | None" = 0, pub: "int | None" = 0, merge: "int | None" = 0,
@@ -210,7 +211,8 @@ class S61CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S61"') - 2500:src.index('"id": "S61"')]
         for page in ("system-catalog-views/sys-databases-transact-sql",
                      "track-changes/about-change-data-capture-sql-server",

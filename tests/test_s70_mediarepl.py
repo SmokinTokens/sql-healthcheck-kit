@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -53,20 +54,20 @@ MAXINT = 2147483647
 
 def run(repl=(65536, 65536), media=(0, 0), dyn=1, skip=(), extra=()):
     """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    # Neighbouring options other checks own; S70 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('backup compression default', 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('backup checksum default', 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('max server memory (MB)', 4096, 4096, 1)")
-    for name, (iu, cfg) in ((REPL, repl), (MEDIA, media)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, iu, dyn))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S70["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        # Neighbouring options other checks own; S70 must never read them.
+        con.execute("INSERT INTO sys.configurations VALUES ('backup compression default', 0, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('backup checksum default', 0, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('max server memory (MB)', 4096, 4096, 1)")
+        for name, (iu, cfg) in ((REPL, repl), (MEDIA, media)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, iu, dyn))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S70["sql"]).fetchall()]
 
 
 def rrow(iu, cfg, pending, note):

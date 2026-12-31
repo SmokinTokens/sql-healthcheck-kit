@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSERT = os.path.join(ROOT, "lab", "assert-datelang.py")
@@ -237,13 +238,13 @@ class SeedTests(unittest.TestCase):
         return probe
 
     def _hit(self, probe, rows):
-        con = sqlite3.connect(":memory:")
-        con.execute("ATTACH DATABASE ':memory:' AS sys")
-        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                    "is_dynamic INTEGER)")
-        for r in rows:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", r)
-        return bool(con.execute(probe).fetchall())
+        with closing(sqlite3.connect(":memory:")) as con:
+            con.execute("ATTACH DATABASE ':memory:' AS sys")
+            con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                        "is_dynamic INTEGER)")
+            for r in rows:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", r)
+            return bool(con.execute(probe).fetchall())
 
     def test_advanced_options_gate_refuses_a_pending_zero(self):
         probe = self._probe("50242")

@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -26,16 +27,16 @@ PHYS_KB = 64 * 1024 * 1024  # 64 GB
 
 
 def run(model, maxmem=DEFAULT, edition: object = 3, phys_kb=PHYS_KB, setting=True):
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1, lambda name: edition if name == "EngineEdition" else None)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.dm_os_sys_info (sql_memory_model_desc TEXT, physical_memory_kb INTEGER)")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value_in_use INTEGER)")
-    con.execute("INSERT INTO sys.dm_os_sys_info VALUES (?, ?)", (model, phys_kb))
-    con.execute("INSERT INTO sys.configurations VALUES ('min server memory (MB)', 0)")
-    if setting:
-        con.execute("INSERT INTO sys.configurations VALUES ('max server memory (MB)', ?)", (maxmem,))
-    return [[str(v) for v in r] for r in con.execute(S39["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1, lambda name: edition if name == "EngineEdition" else None)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.dm_os_sys_info (sql_memory_model_desc TEXT, physical_memory_kb INTEGER)")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value_in_use INTEGER)")
+        con.execute("INSERT INTO sys.dm_os_sys_info VALUES (?, ?)", (model, phys_kb))
+        con.execute("INSERT INTO sys.configurations VALUES ('min server memory (MB)', 0)")
+        if setting:
+            con.execute("INSERT INTO sys.configurations VALUES ('max server memory (MB)', ?)", (maxmem,))
+        return [[str(v) for v in r] for r in con.execute(S39["sql"]).fetchall()]
 
 
 class S39CheckTests(unittest.TestCase):

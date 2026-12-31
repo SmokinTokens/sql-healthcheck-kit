@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import unittest
+from contextlib import closing
 
 from sqlhc.checks import DB_CHECKS, SERVER_CHECKS
 from sqlhc.runner import guard
@@ -17,7 +18,7 @@ def check():
 
 def run(files):
     """files: (database_id, name, type, type_desc, size, max_size, growth, is_percent_growth)."""
-    with sqlite3.connect(":memory:") as con:
+    with closing(sqlite3.connect(":memory:")) as con:
         con.execute("ATTACH DATABASE ':memory:' AS sys")
         con.execute("CREATE TABLE sys.master_files (database_id INTEGER, name TEXT, type INTEGER, "
                     "type_desc TEXT, size INTEGER, max_size INTEGER, growth INTEGER, "

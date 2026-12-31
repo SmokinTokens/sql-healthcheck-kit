@@ -12,6 +12,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -35,22 +36,22 @@ D2 = "2026-12-02 11:30:00"
 def run(chk, triggers=(), events=(), perms=("VIEW ANY DEFINITION",)):
     """triggers: (object_id, name, type_desc, is_disabled, create_date, modify_date);
     events: (object_id, type_desc)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.server_triggers (object_id INTEGER, name TEXT, type_desc TEXT, "
-                "is_disabled INTEGER, create_date TEXT, modify_date TEXT)")
-    con.execute("CREATE TABLE sys.server_trigger_events (object_id INTEGER, type_desc TEXT)")
-    con.executemany("INSERT INTO sys.server_triggers VALUES (?, ?, ?, ?, ?, ?)", triggers)
-    con.executemany("INSERT INTO sys.server_trigger_events VALUES (?, ?)", events)
-    held = set(perms)
-    con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if p in held else 0)
-    con.create_function("CONCAT", 2, lambda a, b: ("" if a is None else str(a)) + ("" if b is None else str(b)))
-    con.create_function("CONVERT_120", 1, lambda d: d)
-    sql = chk["sql"]
-    # CONVERT(varchar(19), x, 120) has no SQLite form; map it to a pass-through on the stored text.
-    sql2 = re.sub(r"CONVERT\(varchar\(19\), ([a-z_.]+), 120\)", r"CONVERT_120(\1)", sql)
-    assert sql2.count("CONVERT_120(") == sql.count("CONVERT(")
-    return [[str(v) for v in r] for r in con.execute(sql2).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.server_triggers (object_id INTEGER, name TEXT, type_desc TEXT, "
+                    "is_disabled INTEGER, create_date TEXT, modify_date TEXT)")
+        con.execute("CREATE TABLE sys.server_trigger_events (object_id INTEGER, type_desc TEXT)")
+        con.executemany("INSERT INTO sys.server_triggers VALUES (?, ?, ?, ?, ?, ?)", triggers)
+        con.executemany("INSERT INTO sys.server_trigger_events VALUES (?, ?)", events)
+        held = set(perms)
+        con.create_function("HAS_PERMS_BY_NAME", 3, lambda a, b, p: 1 if p in held else 0)
+        con.create_function("CONCAT", 2, lambda a, b: ("" if a is None else str(a)) + ("" if b is None else str(b)))
+        con.create_function("CONVERT_120", 1, lambda d: d)
+        sql = chk["sql"]
+        # CONVERT(varchar(19), x, 120) has no SQLite form; map it to a pass-through on the stored text.
+        sql2 = re.sub(r"CONVERT\(varchar\(19\), ([a-z_.]+), 120\)", r"CONVERT_120(\1)", sql)
+        assert sql2.count("CONVERT_120(") == sql.count("CONVERT(")
+        return [[str(v) for v in r] for r in con.execute(sql2).fetchall()]
 
 
 LOGON = (101, "trg_logon", "SQL_TRIGGER", 0, D1, D2)

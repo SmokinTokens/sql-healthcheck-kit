@@ -143,6 +143,8 @@ non-DBA. Use the First Responder Kit for deeper tuning and troubleshooting.
 python3 -m unittest discover -s tests
 ```
 
+This needs no SQL Server and no extra package.
+
 Offline tests cover the guard (every shipped check passes; writes, `INTO`, `EXEC`,
 `OPENROWSET`, `WAITFOR`, stacked statements, `GO` batches, sqlcmd commands, comment tricks,
 digit-glued keywords like `1DROP` and quotes hidden in `[..]` or `".."` are refused), the

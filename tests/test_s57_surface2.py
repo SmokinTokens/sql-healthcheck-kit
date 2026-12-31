@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -48,20 +49,20 @@ S34_NAMES = ["xp_cmdshell", "Ole Automation Procedures", "Ad Hoc Distributed Que
 def run(values=None, missing=(), extra=()):
     """values: {name: (in_use, cfg)}; others take DEFAULTS. missing: names left out."""
     values = values or {}
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER)")
-    for name in S34_NAMES:
-        con.execute("INSERT INTO sys.configurations VALUES (?, 1, 1, 1)", (name,))
-    for name in CORE + OPTIONAL:
-        if name in missing:
-            continue
-        in_use, cfg = values.get(name, DEFAULTS[name])
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
-    return [[str(v) for v in r] for r in con.execute(S57["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER)")
+        for name in S34_NAMES:
+            con.execute("INSERT INTO sys.configurations VALUES (?, 1, 1, 1)", (name,))
+        for name in CORE + OPTIONAL:
+            if name in missing:
+                continue
+            in_use, cfg = values.get(name, DEFAULTS[name])
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", (name, cfg, in_use, DYN[name]))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?)", row)
+        return [[str(v) for v in r] for r in con.execute(S57["sql"]).fetchall()]
 
 
 class Conn:
@@ -200,7 +201,8 @@ class S57CheckTests(unittest.TestCase):
             self.assertNotIn(bad, fix)
 
     def test_cites_microsoft_learn(self):
-        src = open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "sqlhc", "checks.py"), encoding="utf-8") as f:
+            src = f.read()
         block = src[src.index('"id": "S57"') - 2500:src.index('"id": "S57"')]
         for page in ("database-engine/configure-windows/external-scripts-enabled-server-configuration-option",
                      "database-engine/configure-windows/database-mail-xps-server-configuration-option",

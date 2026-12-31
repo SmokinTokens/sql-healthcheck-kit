@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -30,15 +31,15 @@ NOTE_NO_OPT = "unknown: no default trace enabled value in sys.configurations"
 
 
 def run(in_use=1, cfg=None, option=True, name=OPT):
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
-    con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
-    con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', 0, 0)")
-    if option:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
-                    (name, in_use if cfg is None else cfg, in_use))
-    return [[str(v) for v in r] for r in con.execute(S51["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER)")
+        con.execute("INSERT INTO sys.configurations VALUES ('cost threshold for parallelism', 5, 5)")
+        con.execute("INSERT INTO sys.configurations VALUES ('show advanced options', 0, 0)")
+        if option:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?)",
+                        (name, in_use if cfg is None else cfg, in_use))
+        return [[str(v) for v in r] for r in con.execute(S51["sql"]).fetchall()]
 
 
 class Conn:

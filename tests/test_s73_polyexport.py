@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -54,21 +55,21 @@ def run(export=(0, 0), hadoop=(0, 0), export_dyn=1, hadoop_dyn=0, export_range=E
         hadoop_range=HADOOP_RANGE, skip=(), extra=()):
     """Each option is (value_in_use, value). skip leaves an option out; extra adds raw rows
     (name, value, value_in_use, is_dynamic, minimum, maximum)."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
-                "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
-    # Neighbouring options other checks own (S57's polybase enabled); S73 must never read them.
-    con.execute("INSERT INTO sys.configurations VALUES ('polybase enabled', 1, 1, 0, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('polybase network encryption', 0, 0, 1, 0, 1)")
-    con.execute("INSERT INTO sys.configurations VALUES ('external scripts enabled', 1, 1, 1, 0, 1)")
-    for name, (iu, cfg), dyn, (lo, hi) in ((EXPORT, export, export_dyn, export_range),
-                                           (HADOOP, hadoop, hadoop_dyn, hadoop_range)):
-        if name not in skip:
-            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
-    for row in extra:
-        con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
-    rows = [[str(v) for v in r] for r in con.execute(S73["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, "
+                    "is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)")
+        # Neighbouring options other checks own (S57's polybase enabled); S73 must never read them.
+        con.execute("INSERT INTO sys.configurations VALUES ('polybase enabled', 1, 1, 0, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('polybase network encryption', 0, 0, 1, 0, 1)")
+        con.execute("INSERT INTO sys.configurations VALUES ('external scripts enabled', 1, 1, 1, 0, 1)")
+        for name, (iu, cfg), dyn, (lo, hi) in ((EXPORT, export, export_dyn, export_range),
+                                               (HADOOP, hadoop, hadoop_dyn, hadoop_range)):
+            if name not in skip:
+                con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", (name, cfg, iu, dyn, lo, hi))
+        for row in extra:
+            con.execute("INSERT INTO sys.configurations VALUES (?, ?, ?, ?, ?, ?)", row)
+        rows = [[str(v) for v in r] for r in con.execute(S73["sql"]).fetchall()]
     return sorted(rows, key=lambda r: r[0].lower())
 
 

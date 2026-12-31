@@ -10,6 +10,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -29,13 +30,13 @@ FTS = "SQL Full-text Filter Daemon Launcher (MSSQLSERVER)"
 
 def run(services, pid=ENGINE_PID):
     """services: (servicename, process_id, ifi) tuples. Returns the S36 rows."""
-    con = sqlite3.connect(":memory:")
-    con.create_function("SERVERPROPERTY", 1, lambda name: pid if name == "ProcessID" else None)
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.dm_server_services (servicename TEXT, process_id INTEGER, "
-                "instant_file_initialization_enabled TEXT)")
-    con.executemany("INSERT INTO sys.dm_server_services VALUES (?, ?, ?)", services)
-    return [list(r) for r in con.execute(S36["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.create_function("SERVERPROPERTY", 1, lambda name: pid if name == "ProcessID" else None)
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.dm_server_services (servicename TEXT, process_id INTEGER, "
+                    "instant_file_initialization_enabled TEXT)")
+        con.executemany("INSERT INTO sys.dm_server_services VALUES (?, ?, ?)", services)
+        return [list(r) for r in con.execute(S36["sql"]).fetchall()]
 
 
 class S36CheckTests(unittest.TestCase):

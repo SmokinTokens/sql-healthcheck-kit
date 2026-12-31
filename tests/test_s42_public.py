@@ -11,6 +11,7 @@ import re
 import sqlite3
 import sys
 import unittest
+from contextlib import closing
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -34,28 +35,28 @@ DEFAULTS = [(100, 0, "VIEW ANY DATABASE", "G")] + [(105, e, "CONNECT", "G") for 
 
 def run(perms=(), public=True, public_id=2, endpoints=None, principals=None):
     """perms: (class, major_id, permission_name, state[, grantee]) rows; grantee defaults to public."""
-    con = sqlite3.connect(":memory:")
-    con.execute("ATTACH DATABASE ':memory:' AS sys")
-    con.execute("CREATE TABLE sys.server_permissions (class INTEGER, class_desc TEXT, major_id INTEGER, "
-                "minor_id INTEGER, grantee_principal_id INTEGER, grantor_principal_id INTEGER, type TEXT, "
-                "permission_name TEXT, state TEXT, state_desc TEXT)")
-    con.execute("CREATE TABLE sys.server_principals (principal_id INTEGER, name TEXT, type TEXT)")
-    con.execute("CREATE TABLE sys.endpoints (endpoint_id INTEGER, name TEXT)")
-    prin = [(1, "sa", "S"), (3, "sysadmin", "R"), (300, "app_login", "S")]
-    if public:
-        prin.append((public_id, "public", "R"))
-    prin += list(principals or [])
-    con.executemany("INSERT INTO sys.server_principals VALUES (?, ?, ?)", prin)
-    eps = endpoints if endpoints is not None else [
-        (1, "Dedicated Admin Connection"), (2, "TSQL Local Machine"), (3, "TSQL Named Pipes"),
-        (4, "TSQL Default TCP"), (5, "TSQL Default VIA"), (65536, "Mirroring")]
-    con.executemany("INSERT INTO sys.endpoints VALUES (?, ?)", eps)
-    for row in perms:
-        cls, major, name, state = row[:4]
-        grantee = row[4] if len(row) > 4 else public_id
-        con.execute("INSERT INTO sys.server_permissions VALUES (?, ?, ?, 0, ?, 1, 'XX', ?, ?, ?)",
-                    (cls, CLASS[cls], major, grantee, name, state, STATE[state]))
-    return [[str(v) for v in r] for r in con.execute(S42["sql"]).fetchall()]
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.execute("ATTACH DATABASE ':memory:' AS sys")
+        con.execute("CREATE TABLE sys.server_permissions (class INTEGER, class_desc TEXT, major_id INTEGER, "
+                    "minor_id INTEGER, grantee_principal_id INTEGER, grantor_principal_id INTEGER, type TEXT, "
+                    "permission_name TEXT, state TEXT, state_desc TEXT)")
+        con.execute("CREATE TABLE sys.server_principals (principal_id INTEGER, name TEXT, type TEXT)")
+        con.execute("CREATE TABLE sys.endpoints (endpoint_id INTEGER, name TEXT)")
+        prin = [(1, "sa", "S"), (3, "sysadmin", "R"), (300, "app_login", "S")]
+        if public:
+            prin.append((public_id, "public", "R"))
+        prin += list(principals or [])
+        con.executemany("INSERT INTO sys.server_principals VALUES (?, ?, ?)", prin)
+        eps = endpoints if endpoints is not None else [
+            (1, "Dedicated Admin Connection"), (2, "TSQL Local Machine"), (3, "TSQL Named Pipes"),
+            (4, "TSQL Default TCP"), (5, "TSQL Default VIA"), (65536, "Mirroring")]
+        con.executemany("INSERT INTO sys.endpoints VALUES (?, ?)", eps)
+        for row in perms:
+            cls, major, name, state = row[:4]
+            grantee = row[4] if len(row) > 4 else public_id
+            con.execute("INSERT INTO sys.server_permissions VALUES (?, ?, ?, 0, ?, 1, 'XX', ?, ?, ?)",
+                        (cls, CLASS[cls], major, grantee, name, state, STATE[state]))
+        return [[str(v) for v in r] for r in con.execute(S42["sql"]).fetchall()]
 
 
 class S42CheckTests(unittest.TestCase):
