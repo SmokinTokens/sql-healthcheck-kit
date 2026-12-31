@@ -3,7 +3,8 @@
 Every check the kit runs. The first tables list them by severity. Checks with more to say (what is read, the
 limits, the fix and how it was tested) have their own section below, in ID order.
 
-Back to the [README](../README.md). See also a [sample report](sample.md).
+Back to the [README](../README.md). See also a [sample report](sample.md), and
+[what to check first](inherited-sql-server.md) on a server that you took over.
 
 ## High
 
