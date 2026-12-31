@@ -89,9 +89,9 @@ All lab runs used Microsoft's Linux containers, with one build each of 2017, 201
   four versions.
 - **On 2017 and 2019, expect exit code 1.** S72, S74 and S75 read settings that are missing there, so the
   report lists them as check errors. On 2019, S72 and S74 still judge the one setting that exists.
-- On 2017, 2019 and 2025 the lab had no planted problem for S12, S14, S21, S24, S25, S31, S34 and D13.
-  They ran, but the run does not show that they find a problem there.
-  S75 on 2025 also had no planted problem.
+- On 2017, 2019 and 2025 the lab had no problem to find for S12, S14, S21, S24, S25, S31, S34, S36, S39,
+  S54, S76 and D13. The same is true for S11 on 2019 and 2025, and for S35 and S75 on 2025. These checks
+  ran, but the run does not show that they find a problem there.
 - **Not tested:** SQL Server on Windows, Azure SQL, other update levels, and a run from macOS, from WSL or
   over the network.
 
