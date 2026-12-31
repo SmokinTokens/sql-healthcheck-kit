@@ -24,7 +24,8 @@ step 2 cannot do those things: SQL Server itself refuses them.
   "SQL Server Command Line Tool". (The newer Go `sqlcmd` does not work with a SQL login: it ignores
   `SQLCMDPASSWORD` under `-X1`. The tool detects it and stops with a message. It also stops for a SQL login when it cannot tell which `sqlcmd` it has.)
 - A sysadmin login for steps 2 and 6 only. The check itself does not use it.
-- This kit, unpacked. Run all commands from the kit folder.
+- This kit, unpacked: step 1 of the [Quick start](../README.md#quick-start) has the commands. Run all
+  commands from the kit folder.
 
 ## Step 1. Pick a time
 

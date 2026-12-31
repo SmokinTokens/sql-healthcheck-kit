@@ -17,11 +17,24 @@ The reader login can still see metadata, such as query text and procedure source
 
 ## Quick start
 
-1. Install the ODBC [sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/sqlcmd-utility) from
+1. Get the kit. These commands are the same on Linux, macOS and WSL:
+
+   ```sh
+   curl -fL -o sqlhc.zip https://github.com/SmokinTokens/sql-healthcheck-kit/archive/refs/tags/v0.3.1.zip
+   python3 -m zipfile -e sqlhc.zip .
+   cd sql-healthcheck-kit-0.3.1
+   python3 -m sqlhc --help      # prints the options if all is well
+   ```
+
+   Or use git: `git clone --branch v0.3.1 https://github.com/SmokinTokens/sql-healthcheck-kit`, then
+   `cd sql-healthcheck-kit`. Run every command below in this folder.
+   [All releases](https://github.com/SmokinTokens/sql-healthcheck-kit/releases) are on GitHub.
+
+2. Install the ODBC [sqlcmd](https://learn.microsoft.com/sql/tools/sqlcmd/sqlcmd-utility) from
    `mssql-tools18`. That is the version the tool is tested with. The newer Go `sqlcmd` is not
    supported with a SQL login ([which sqlcmd to use](docs/connection-edges.md#4-which-sqlcmd-to-use)).
 
-2. Your DBA creates the reader login (sysadmin needed once). The password comes from the
+3. Your DBA creates the reader login (sysadmin needed once). The password comes from the
    environment, not the command line:
 
    ```sh
@@ -35,7 +48,7 @@ The reader login can still see metadata, such as query text and procedure source
      exists, it stops and changes nothing (an old `hc_reader` may hold other rights). Run
      `sql/remove-reader.sql` first if that login is yours.
 
-3. Run the check:
+4. Run the check:
 
    ```sh
    export SQLCMDPASSWORD="$HC_PW"
@@ -44,10 +57,10 @@ The reader login can still see metadata, such as query text and procedure source
    # Self-signed certificate (lab): add --trust-cert
    ```
 
-4. Read `report-myserver/report.md` or open `report-myserver/report.html` in a browser
+5. Read `report-myserver/report.md` or open `report-myserver/report.html` in a browser
    (same content; the HTML file has no scripts and loads nothing from the network).
 
-5. Remove the login when done:
+6. Remove the login when done:
 
    ```sh
    sqlcmd -S myserver -E -i sql/remove-reader.sql
@@ -57,6 +70,30 @@ Exit code: 0 = ran clean, 1 = one or more checks errored (listed in the report).
 
 More help: a [step-by-step guide for your DBA](docs/run-the-collector.md) and
 [connection problems](docs/connection-edges.md).
+
+## Tested on
+
+All lab runs used Microsoft's Linux containers, with one build each of 2017, 2019 and 2025:
+
+| SQL Server | Lab result |
+|---|---|
+| 2022 | 40 of the 84 checks have a recorded [lab proof](docs/lab.md#lab-proofs-and-keeping-them-fresh) |
+| 2025 (17.0.5065.9) | 84 of 84 checks gave the expected result |
+| 2019 (CU32) | 82 of 84; S72 and S74 could not be tested in that run |
+| 2017 (CU31) | 81 of 84; S43, S72 and S74 could not be tested in that run |
+
+- **The 2017, 2019 and 2025 results are our own report.** They come from runs that we did on 28 December
+  2026. The output of those runs is not in this repository, so you cannot check it here. Only the 2022 lab
+  proofs are recorded.
+- S72 and S74 changed after that run. A second run of S43, S72 and S74 gave the expected answers on all
+  four versions.
+- **On 2017 and 2019, expect exit code 1.** S72, S74 and S75 read settings that are missing there, so the
+  report lists them as check errors. On 2019, S72 and S74 still judge the one setting that exists.
+- On 2017, 2019 and 2025 the lab had no planted problem for S12, S14, S21, S24, S25, S31, S34 and D13.
+  They ran, but the run does not show that they find a problem there.
+  S75 on 2025 also had no planted problem.
+- **Not tested:** SQL Server on Windows, Azure SQL, other update levels, and a run from macOS, from WSL or
+  over the network.
 
 ## Try it on a demo database
 
