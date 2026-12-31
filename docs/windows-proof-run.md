@@ -34,6 +34,7 @@ A green run does **not** show:
 - another Windows language, Windows 10 or 11, or Windows PowerShell 5.1
 - a user without administrator rights
 - a server with many databases or a real load
+- `python -m sqlhc.label`: it needs Unix file rights to keep its list private, so it is not for Windows and its tests are left out
 
 ## Test server: LocalDB
 
@@ -55,7 +56,8 @@ workflow uses `windows-2025`. It reads the sector size first and stops with `NOT
 ## Before the run
 
 1. This branch holds the released version 0.3.1. If `main` has changed since then, merge it into this branch first, so that
-   the result is about the released code. A new test that starts bash must also go on the list of left-out tests in the workflow.
+   the result is about the released code. A new test that starts bash or needs Unix file rights must also go on the list of
+   left-out tests in the workflow.
 2. Run `python3 -m pytest -q tests`. All tests must pass.
 3. Read the difference to `main`. It must hold only the Windows entry point, its tests, the workflow and this page.
    All of it becomes public with the push.
@@ -95,6 +97,7 @@ Read `record.md`, also shown on the page of the run. The job `real run on Window
 | Only `offline tests on Windows` is red | A test does not fit Windows, or the kit has a fault there | Read each failed test before you say which one |
 
 The second job leaves out the tests that start bash or a fake sqlcmd made as a `#!` script. Windows cannot start those.
+It also leaves out the tests of `sqlhc.label`.
 
 ## Undo
 
