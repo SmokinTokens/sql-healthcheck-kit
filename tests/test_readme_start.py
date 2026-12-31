@@ -73,6 +73,12 @@ class TestedOnTests(unittest.TestCase):
             if chk.get("part") or chk.get("absent_on"):
                 self.assertIn(cid, self.text)
 
+    def test_checks_with_nothing_to_find_are_all_named(self):
+        # From the score files of the runs on 2017, 2019 and 2025. Change this only after a new run.
+        said = re.search(r"no problem to find for (.*?) These checks ran", self.text).group(1)
+        self.assertEqual(re.findall(r"\b[SD]\d\d\b", said),
+                         "S12 S14 S21 S24 S25 S31 S34 S36 S39 S54 S76 D13 S11 S35 S75".split())
+
     def test_limits_are_stated_and_nothing_is_promised(self):
         for limit in ("Linux containers", "SQL Server on Windows", "Azure SQL", "other update levels", "exit code 1"):
             self.assertIn(limit, self.text)
