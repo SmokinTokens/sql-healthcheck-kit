@@ -295,6 +295,49 @@ class HardNamesTests(LabelCase):
         self.assertEqual(sorted(files.values()), ["DB1_FILE1", "DB1_FILE2"])
 
 
+class ListFromV030Tests(LabelCase):
+    """v0.3.0 cut the spaces at both ends of every value, so its label list holds the shorter name."""
+
+    def list_of_v030(self, *args):
+        self.made(run(["Zebrafink", "Numbat"], []), *args, name="v030")
+        return self.path("v030-list.json")
+
+    def test_the_label_stays_and_no_name_is_left(self):
+        for full in ("Numbat ", "Numbat  ", " Numbat"):
+            for args in (("--database", "Numbat"), ("--all-databases",)):
+                with self.subTest(full=full, args=args):
+                    self.setUp()
+                    old = self.list_of_v030(*args)
+                    with open(old, encoding="utf-8") as fh:
+                        label_then = json.load(fh)["databases"]["Numbat"]
+                    data, names, _ = self.made(run(["Zebrafink"], [full]), old=old)
+                    self.assertEqual(names["databases"][full], label_then)
+                    self.assertNotIn("Numbat", names["databases"])
+                    self.assertEqual(data["skipped_dbs"], [label_then])
+                    for f in ("results.json", "report.md", "report.html"):
+                        with open(self.path("run-new", f), encoding="utf-8") as fh:
+                            self.assertNotIn("Numbat", fh.read(), f)
+
+    def test_says_when_the_shorter_name_is_still_in_a_text(self):
+        old = label.new_list()  # no file names: else a file called like the database finds the text
+        old["databases"] = {"Numbat": "DB7"}
+        with open(self.path("old.json"), "w", encoding="utf-8") as fh:
+            json.dump(old, fh)
+        text = [["?", "1", "2", "3", "SELECT ? FROM Numbat.dbo.Orders"]]
+        _, _, out = self.made(run(["Zebrafink"], ["Numbat "], S14=text), old=self.path("old.json"))
+        self.assertIn("S14 statement_110ch (1x)", out)
+
+    def test_a_database_that_has_the_saved_name_keeps_the_label(self):
+        old = self.list_of_v030("--database", "Numbat")
+        _, names, _ = self.made(run(["Zebrafink", "Numbat"], [" Numbat"]), old=old)
+        self.assertEqual(list(names["databases"]), ["Numbat"])
+
+    def test_two_names_that_fit_one_saved_name_are_refused(self):
+        old = self.list_of_v030("--database", "Numbat")
+        first = self.save("run", run(["Zebrafink"], [" Numbat", "Numbat "]))
+        self.refused("more than one database", first, "--out", self.path("new"), "--old-list", old)
+
+
 class WhatIsAskedTests(LabelCase):
     def test_sids_always_and_databases_only_when_asked(self):
         d = run()

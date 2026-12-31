@@ -72,6 +72,11 @@ so the DMV-based sections have data to show. See [docs/sample.md](sample.md) and
 [docs/sample.html](sample.html) (demo data only; CPU, RAM and run time are placeholders).
 Rebuild both from `docs/sample-results.json` with `python3 docs/make-samples.py`.
 
+After every assertion has passed, `lab/run-endspace.sh` plants one more database whose name ends
+with a space, collects again into its own folder, and `lab/verify-endspace.py` checks that the kit
+shows the true name, skips that database and does not open it. This is a test of the kit with a real
+`sqlcmd`; it records no lab proof.
+
 ## Lab proofs and keeping them fresh
 
 `docs/sample-results.json` has a `lab_proofs` map. Each proof records SHA-256 hashes of one check's
