@@ -13,7 +13,7 @@ Express 17.0.4025.3 (`EngineEdition` 4). When its `tempdb metadata memory-optimi
 option is still assessed when its row is valid. Missing rows on other builds or editions, unknown
 server properties, duplicate rows and invalid values stay unknown. This does not measure feature use,
 backup compression in actual backups, audit delivery or compliance. The edition-specific branches have
-synthetic offline tests; they have not yet been rerun on SQL Server with this code.
+synthetic offline tests and ran once on that Express build ([what was tested](windows.md#what-was-tested)).
 
 S59 names each database whose durability or recovery-target settings are NULL or invalid. If NULL
 settings occur with `AUTO_CLOSE` on, it explains that this is consistent with a database closed by

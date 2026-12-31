@@ -179,8 +179,10 @@ Read the rest of the report too, but take your time over these:
   82 and on 2017 it was 81. The others (S72 and S74, and S43 on 2017) could not be tested in that run. They
   gave the expected answer in a second run, after a change to S72 and S74. This is our own report: the
   output of those runs is not in the repository. For some checks we had no
-  planted problem to find, so there we only know that they ran. All of this was in Linux containers. SQL
-  Server on Windows, Azure SQL and a run over the network have not been tested.
+  planted problem to find, so there we only know that they ran. All of this was in Linux containers. One
+  later run on Windows used a local SQL Server 17.0 Express
+  ([what was tested](windows.md#what-was-tested)). Other SQL Server versions on Windows, Azure SQL and a
+  run over the network have not been tested.
 - Everything on older versions. S72, S74 and S75 read settings that are missing from some of them. On our
   2017 build, S72 and S74 report that they are not on this version. On our 2019 build, each judges the
   setting that is there and reports an error for the other one. S75 is not judged on either build. Before

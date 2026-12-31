@@ -23,8 +23,9 @@ Back to the [README](../README.md).
   3. Code guard (defence in depth): every query must start with `SELECT`/`WITH` and pass a
      deny-list (no comments, no `;` after the start, no `GO`, no sqlcmd `:`/`!!` commands or
      `$(var)`, no write, exec, transaction, lock or control-flow keywords). sqlcmd also runs
-     with `-X1 -x` (sqlcmd commands and variables off). The guard is a check on our own
-     hard-coded queries, not a sandbox for untrusted SQL.
+     with `-X1 -x` (sqlcmd commands and variables off). The Windows entry point
+     [leaves out `-X1` for a SQL login](windows.md#how-it-differs-from-linux-and-macos). The guard
+     is a check on our own hard-coded queries, not a sandbox for untrusted SQL.
 - **Report text is escaped.** Names and query text come from the server, so the report
   HTML-escapes them, escapes Markdown punctuation, breaks bare URL and e-mail autolinks
   (GitHub style) and shows bidi control characters as `�`: a database or index named like a
@@ -34,6 +35,7 @@ Back to the [README](../README.md).
   literals with `?`, so data inside queries does not end up in the report
   (opt out with `--full-query-text`).
 - **No dependencies.** Python 3.8+ standard library plus Microsoft's `sqlcmd`. Runs on Linux
-  and macOS (on Windows, use WSL: the tool feeds SQL through `/dev/stdin`).
+  and macOS. `python3 -m sqlhc` feeds SQL through `/dev/stdin`, so on Windows use WSL, or see
+  [Windows without WSL](windows.md) (Python 3.13+, tested in one setup only).
 - **Passwords never on the command line.** The password comes from the `SQLCMDPASSWORD`
   environment variable, or use Windows authentication (`-E`).
