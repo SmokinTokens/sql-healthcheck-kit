@@ -34,6 +34,8 @@ ENCODING_TEXT = "\u00fc\u0436\u5e97"
 # there, so the output is refused. Tab, line feed and SEP stay allowed.
 _ODD = re.compile(r"[\x00-\x08\x0b-\x1e\x7f-\x9f\u2028\u2029]")
 
+# A line that sqlcmd itself would run: ":r file", "!! command" or ED (an editor). -X1 stops !! and ED only.
+_COMMAND = re.compile(r"^[ \t]*(:|!!|ed[ \t]*$)", re.M | re.I)
 _NO_VALUE = re.compile(r"^Sqlcmd: Error: '-' or '/' does not have an associated argument\.", re.M)
 
 
@@ -116,7 +118,7 @@ def layout_error(out):
     return ""
 
 
-def run(cmd, sql, timeout):
+def run(cmd, sql, timeout, env=None):
     """Run `sql` with `cmd`; return (exit code, output, error text) as Sqlcmd.query does.
 
     Exit code 0 is returned only when the output is valid UTF-8 and has the layout that
@@ -124,6 +126,8 @@ def run(cmd, sql, timeout):
     """
     if _NOT_PLAIN.search(sql):
         return 1, "", "query refused: it holds a character that is not plain ASCII"
+    if _COMMAND.search(sql):
+        return 1, "", "query refused: it holds a line that sqlcmd would run as its own command"
     folder = tempfile.mkdtemp(prefix="sqlhc-")
     try:
         with open(os.path.join(folder, SQL_FILE), "x", encoding="ascii", newline="\r\n") as f:
@@ -131,7 +135,7 @@ def run(cmd, sql, timeout):
         # The bare file name with cwd: -i splits its value at a comma, and the path of the
         # temp folder can hold one. No standard input, so nothing can wait for it.
         r = subprocess.run(cmd + ["-i", SQL_FILE], stdin=subprocess.DEVNULL, capture_output=True,
-                           timeout=timeout, cwd=folder)
+                           timeout=timeout, cwd=folder, env=env)
     finally:
         # A virus scanner can hold the file for a moment. What stays behind is public SQL text.
         shutil.rmtree(folder, ignore_errors=True)
@@ -170,6 +174,14 @@ class WindowsSqlcmd(runner.Sqlcmd):
                              "connect. Use the ODBC sqlcmd.exe (--sqlcmd PATH), or --windows-auth.")
         self.timeout = timeout
         self.base = [exe, "-S", server] + (["-E"] if windows_auth else ["-U", user]) + (["-C"] if trust_cert else [])
+        # SQLCMD.EXE 15 on Windows ignores SQLCMDPASSWORD under -X1, so a SQL login goes without that option.
+        # -X1 does three things: no start script (SQLCMDINI), no settings from the environment, no !! and ED.
+        # Here the first two come from a cleaned environment, and run() refuses the last for every login.
+        # The password is the only setting that sqlcmd gets, and a Windows login gets none.
+        self.safe = ["-X1"] if windows_auth else []
+        self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SQLCMD", "OSQL"))}
+        if not windows_auth:
+            self.env["SQLCMDPASSWORD"] = os.environ["SQLCMDPASSWORD"]
         self.encoding_ok = False
 
     def query(self, sql, db="master"):
@@ -177,16 +189,16 @@ class WindowsSqlcmd(runner.Sqlcmd):
         if not runner.DB_NAME_OK.match(db):
             return 1, "", f"database name refused: {db!r}"
         # -r1: server messages go to stderr, so standard output holds only rows and the count.
-        cmd = self.base + ["-d", db, "-b", "-r1", "-X1", "-x", "-W", "-h", "-1", "-s", runner.SEP] + self.options
+        cmd = self.base + ["-d", db, "-b", "-r1"] + self.safe + ["-x", "-W", "-h", "-1", "-s", runner.SEP] + self.options
         if not self.encoding_ok:
             runner.guard(ENCODING_SQL)
-            rc, out, err = run(cmd, ENCODING_SQL, self.timeout)
+            rc, out, err = run(cmd, ENCODING_SQL, self.timeout, self.env)
             if rc:
                 return rc, out, err
             if runner.rows_of(out, 1) != [[ENCODING_TEXT]]:
                 return 1, "", "sqlcmd changed the characters of a test text, so names in its output cannot be trusted"
             self.encoding_ok = True
-        return run(cmd, sql, self.timeout)
+        return run(cmd, sql, self.timeout, self.env)
 
 
 def main(argv=None):

@@ -36,6 +36,7 @@ with open(name, "rb") as f:
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "files": os.listdir("."), "sql": sql,
                         "mode": os.stat(".").st_mode & 0o777, "stdin": sys.stdin.read(),
+                        "settings": sorted(k for k in os.environ if k.startswith(("SQLCMD", "OSQL"))),
                         "pw": os.environ.get("SQLCMDPASSWORD")}) + "\\n")
 probe = "NCHAR(24215)" in sql and os.path.exists(os.path.join(here, "probe.bin"))
 sys.stdout.buffer.write(open(os.path.join(here, "probe.bin" if probe else "out.bin"), "rb").read())
@@ -107,12 +108,41 @@ class RunTests(WindowsCase):
         self.assertEqual((rc, err), (0, ""))
         self.assertEqual(rows_of(out, 1), [["1"]])
         call, = self.calls()
-        self.assertEqual(call["argv"], ["-S", r"sql01\prod", "-U", "hc_reader", "-d", "Shop", "-b", "-r1", "-X1",
+        self.assertEqual(call["argv"], ["-S", r"sql01\prod", "-U", "hc_reader", "-d", "Shop", "-b", "-r1",
                                         "-x", "-W", "-h", "-1", "-s", SEP, "-f", "o:65001", "-i", "query.sql"])
         self.assertEqual(call["sql"], "SELECT 1\r\nFROM t\r\nGO\r\n")
         self.assertEqual(call["files"], ["query.sql"])
         self.assertEqual(call["mode"], 0o700)
         self.assertEqual(call["stdin"], "")
+
+    def test_sql_login_gets_the_password_and_no_other_setting(self):
+        # SQLCMDINI names a script that sqlcmd runs at the start, unless -X1 is there.
+        more = {"SQLCMDINI": "start.sql", "SQLCMDUSER": "sa", "OSQLPASSWORD": "x"}
+        with mock.patch.dict(os.environ, more):
+            self.conn().query("SELECT 1")
+            self.assertEqual(os.environ["SQLCMDINI"], "start.sql")
+        for call in self.all_calls():
+            self.assertNotIn("-X1", call["argv"])
+            self.assertEqual((call["settings"], call["pw"]), (["SQLCMDPASSWORD"], CANARY))
+            self.assertNotIn(CANARY, " ".join(call["argv"]))
+
+    def test_windows_login_keeps_x1_and_gets_no_setting(self):
+        self.conn(windows_auth=True).query("SELECT 1")
+        for call in self.all_calls():
+            self.assertIn("-X1", call["argv"])
+            self.assertEqual(call["settings"], [])
+
+    def test_sql_with_an_operating_system_command_is_refused(self):
+        for sql in ("SELECT 1\n!!dir", "SELECT 1\n  !! dir", "SELECT 1\n:!!dir", "SELECT 1\n:r x.sql", "SELECT 1\nED",
+                    "SELECT 1\n\ted\n"):
+            rc, out, err = win_sqlcmd.run([self.exe], sql, 5)
+            self.assertEqual((rc, out), (1, ""), sql)
+            self.assertIn("query refused", err)
+        self.assertEqual(self.all_calls(), [])
+
+    def test_no_query_of_the_kit_looks_like_a_command(self):
+        for c in checks.SERVER_CHECKS + checks.DB_CHECKS + [checks.PRIV_PROBE, checks.DB_PRIV_PROBE]:
+            self.assertIsNone(win_sqlcmd._COMMAND.search(c["sql"]), c["id"] if "id" in c else c["cols"])
 
     def test_child_does_not_get_our_standard_input(self):
         conn = self.conn()
@@ -305,9 +335,9 @@ class LayoutTests(WindowsCase):
     def test_database_list_keeps_no_changed_name(self):
         zeros = {len(p["cols"]): SEP.join(["0"] * len(p["cols"])) for p in (checks.PRIV_PROBE, checks.DB_PRIV_PROBE)}
 
-        def answer(cmd, sql, timeout):
+        def answer(cmd, sql, timeout, env=None):
             if "HAS_DBACCESS(name) = 1" in sql:
-                return real_run(cmd, sql, timeout)
+                return real_run(cmd, sql, timeout, env)
             if sql == ENCODING_SQL:
                 return 0, ENCODING_TEXT + "\n\n(1 rows affected)\n", ""
             for probe in (checks.PRIV_PROBE, checks.DB_PRIV_PROBE):

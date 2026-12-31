@@ -3,7 +3,9 @@
 **Windows is still not proven.** This page and `.github/workflows/windows-proof.yml` prepare one run of
 `python -m sqlhc.win_sqlcmd` on a real Windows machine. The first run, on 2026-12-30, passed the offline tests on Windows,
 but stopped before the test server started: the kit did not know the answer of that `sqlcmd` (15.0.1300.359) to
-`--version`. That is corrected here. No complete run exists yet.
+`--version`. The second run reached the test server, but the SQL login failed: that `sqlcmd` ignores `SQLCMDPASSWORD`
+with `-X1`. The kit now leaves `-X1` out for a SQL login on Windows and gives the same protection itself. No complete run
+exists yet.
 
 The workflow file, this page and the Windows code stay on a branch. They do not go to `main` with this run.
 
@@ -17,7 +19,7 @@ free for a public repository, and
 |---|---|---|
 | 1. Find sqlcmd | Yes | Lists each sqlcmd on the path and in the ODBC tools folder, and uses the first ODBC one |
 | 2. Answer to `--version` | Yes | Writes the text and the exit code to the record |
-| 3. Make the reader login | Yes | Runs `sql/grant-reader.sql`, then logs in with and without `-X1` |
+| 3. Make the reader login | Yes | Runs `sql/grant-reader.sql`, then logs in without `-X1`, and records if `-X1` works too |
 | 4. Refusal without a password | Yes | Exit 1, the right message and no output folder |
 | 5. Names with letters outside ASCII | Yes | Same SQL as in the manual test |
 | 6. The real run | Yes | Also reads the command lines of sqlcmd during the run |
@@ -90,8 +92,7 @@ Read `record.md`, also shown on the page of the run. The job `real run on Window
 | `NOT TESTED` | No test server, so nothing is known about the kit | `gh run rerun RUN_ID --failed`. After three times, stop and read the log |
 | `MARK: ALWAYS` or `MARK: SOME` | This sqlcmd writes a byte order mark | Do not make the code drop it: a name can start with the same character |
 | `MARK: NOT KNOWN` | Fewer than five good answers, or no report | Not a pass. Read the `kit:` and `raw:` lines in the log |
-| `reader login` FAIL, good without `-X1` only | This sqlcmd ignores `SQLCMDPASSWORD` with `-X1` | The design for SQL logins does not work here |
-| `reader login` FAIL in both | LocalDB refuses the SQL login | Look at `Windows login only` in the record. This is about the test server, not the kit |
+| `reader login` FAIL | LocalDB refuses the SQL login | Look at `Windows login only` in the record. This is about the test server, not the kit |
 | `NEW check error` | A check failed that is not on the list in the workflow | Find the cause. Add it to the list only if it is right for that version |
 | `command lines` FAIL with 0 seen | The look at the processes proved nothing | Not a pass. Find out why no process was seen |
 | `password search` or `command lines` FAIL with the password | Serious | Do not release. The password opened only this test server, which is gone |

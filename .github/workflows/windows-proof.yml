@@ -186,14 +186,15 @@ jobs:
             $code = $LASTEXITCODE
             Remove-Item Env:HC_PW
             if ($code -eq 0) { $ownLogin = $true }
-            # Two logins by hand, so a failure shows its cause: the server, or -X1 of this sqlcmd.
+            # The kit logs in without -X1, because this sqlcmd ignores SQLCMDPASSWORD with it. The second login
+            # only records whether that is still so.
             $env:SQLCMDPASSWORD = $pw
             $who = @('-U', 'hc_reader', '-b', '-W', '-h', '-1', '-Q', 'SET NOCOUNT ON; SELECT SUSER_SNAME()')
             $plain = "$(Sql $who)".Trim()
             $x1 = "$(Sql (@('-X1') + $who))".Trim()
             Remove-Item Env:SQLCMDPASSWORD
-            Result 'reader login' ($code -eq 0 -and $plain -eq 'hc_reader' -and $x1 -eq 'hc_reader') `
-              "script exit $code; login without -X1: $plain; with -X1: $x1"
+            Fact 'Login with -X1' $x1
+            Result 'reader login' ($code -eq 0 -and $plain -eq 'hc_reader') "script exit $code; login without -X1: $plain"
             if ($code -ne 0) { throw 'grant-reader.sql failed' }
 
             Write-Host '--- sheet step 4: no password set'
