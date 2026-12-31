@@ -41,6 +41,7 @@ jobs:
           python -m pytest -q tests
           --ignore=tests/test_load_driver.py
           --deselect=tests/test_gosqlcmd_detect.py::GoDetectTests
+          --deselect=tests/test_lab_endspace.py::VerifyTests::test_the_case_plants_the_name_collects_as_the_reader_and_checks
           --deselect=tests/test_win_sqlcmd.py::RunTests
           --deselect=tests/test_win_sqlcmd.py::LayoutTests
           --deselect=tests/test_win_sqlcmd.py::StartTests

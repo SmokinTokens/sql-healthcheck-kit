@@ -54,8 +54,8 @@ workflow uses `windows-2025`. It reads the sector size first and stops with `NOT
 
 ## Before the run
 
-1. Version 0.3.1 must be released. Then merge the new `main` into this branch. Do not run it on the old base: three tests of
-   the lab proofs fail there, and the result would not be about the released code.
+1. This branch holds the released version 0.3.1. If `main` has changed since then, merge it into this branch first, so that
+   the result is about the released code. A new test that starts bash must also go on the list of left-out tests in the workflow.
 2. Run `python3 -m pytest -q tests`. All tests must pass.
 3. Read the difference to `main`. It must hold only the Windows entry point, its tests, the workflow and this page.
    All of it becomes public with the push.
