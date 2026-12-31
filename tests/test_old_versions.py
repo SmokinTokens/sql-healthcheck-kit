@@ -65,6 +65,11 @@ class Conn:
         return 0, self.junk + output(found), ""
 
 
+def server_rows(chk, major, rows):
+    with closing(server(major, rows)) as con:
+        return con.execute(chk["sql"]).fetchall()
+
+
 def judge(chk, major, rows, **kw):
     return run_check(Conn(major, rows, **kw), chk, "master", major=major)
 
@@ -95,7 +100,10 @@ class Sql2019Tests(unittest.TestCase):
             for rows in ([], [(name, None, None, dyn, lo, hi)], [(name, 99999, 99999, dyn, lo, hi)],
                          [(name, 0, 0, None, lo, hi)], [default, default]):
                 with self.subTest(check=chk["id"], rows=rows):
-                    self.assertEqual(judge(chk, 15, rows), {"error": chk["unjudged"]["error"]})
+                    got = judge(chk, 15, rows)
+                    self.assertTrue(got["error"].startswith(chk["unjudged"]["error"]))
+                    if chk["id"] == "S74":
+                        self.assertEqual(got["rows"], [])
 
     def test_other_setting_that_is_there_but_bad_is_not_judged(self):
         # "Not on this version" means no row at all. A broken or doubled row is unreadable.
@@ -104,7 +112,10 @@ class Sql2019Tests(unittest.TestCase):
             for rows in ([default, (name, None, None, dyn, lo, hi)], [default, other, other],
                          [default, (name, 99999, 99999, dyn, lo, hi)]):
                 with self.subTest(check=chk["id"], rows=rows):
-                    self.assertEqual(judge(chk, 15, rows), {"error": chk["unjudged"]["error"]})
+                    got = judge(chk, 15, rows)
+                    self.assertTrue(got["error"].startswith(chk["unjudged"]["error"]))
+                    if chk["id"] == "S74":
+                        self.assertEqual(got["rows"], [])
 
     def test_a_build_with_both_settings_judges_both_with_no_error(self):
         for chk, _default, changed, other in BOTH:
@@ -138,7 +149,11 @@ class Sql2022And2025Tests(unittest.TestCase):
             for chk, default, changed, other in BOTH:
                 for rows in ([default], [changed], [other], []):
                     with self.subTest(major=major, check=chk["id"], rows=rows):
-                        self.assertEqual(judge(chk, major, rows), {"error": chk["unjudged"]["error"]})
+                        got = judge(chk, major, rows)
+                        self.assertTrue(got["error"].startswith(chk["unjudged"]["error"]))
+                        if chk["id"] == "S74":
+                            self.assertEqual(got["rows"], [[str(v) for v in r] for r in
+                                             server_rows(chk, major, rows) if r[1] != "unknown"])
 
     def test_both_settings_give_rows_only(self):
         for major in (16, 17):

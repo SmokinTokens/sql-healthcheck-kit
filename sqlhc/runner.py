@@ -250,18 +250,34 @@ def run_check(conn, chk, db, full_text=False, major=None):
         if any(r[i] == part["value"] for r in rows):
             skipped = part["error"]
             rows = [r for r in rows if r[i] != part["value"]]
-    if dropped[0]:
-        # Rows were seen but could not be parsed: report it, never hide it.
-        bad = f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"
-        return {"rows": rows, "error": bad + "; " + skipped if skipped else bad}
+    # Rows were seen but could not be parsed: report it, never hide it. Opt-in
+    # detailed gaps are filtered first so a marker cannot become a real finding.
+    bad = (f"{dropped[0]} output line(s) could not be parsed (odd characters in a name?)"
+           if dropped[0] else None)
     unj = chk.get("unjudged")
+    if bad and not (unj and unj.get("details")):
+        return {"rows": rows, "error": bad + "; " + skipped if skipped else bad}
     if unj is not None:
         i = chk["cols"].index(unj["col"])
         if any(r[i] == unj["value"] for r in rows):
             # The check could not assess this server (S35: release not in the date table).
             # That is a coverage gap, not a finding: store it as a check error, so the report
             # is never clean, no impact line asserts a problem, and compare reads it as unknown.
+            if unj.get("details"):
+                # Keep measured rows beside an explicit gap. The SQL supplies the affected
+                # object and cause; missing metadata alone never proves a rights failure.
+                gaps = [r for r in rows if r[i] == unj["value"]]
+                measured = [r for r in rows if r[i] != unj["value"]]
+                detail = "; ".join(r[0] + ": " + r[-1] for r in gaps)
+                error = unj["error"] + "; " + detail
+                if skipped:
+                    error += "; " + skipped
+                if bad:
+                    error += "; " + bad
+                return {"rows": measured, "error": error}
             return {"error": unj["error"]}
+    if bad:
+        return {"rows": rows, "error": bad + "; " + skipped if skipped else bad}
     return {"rows": rows, "error": skipped} if skipped else {"rows": rows}
 
 

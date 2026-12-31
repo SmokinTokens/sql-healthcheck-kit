@@ -16,6 +16,7 @@ def check():
 
 def run(c2=(0, 0), cc=(0, 0), skip=(), extra=(), metadata=None):
     with closing(sqlite3.connect(':memory:')) as con:
+        con.create_function('SERVERPROPERTY', 1, lambda p: None)
         con.execute("ATTACH DATABASE ':memory:' AS sys")
         con.execute('CREATE TABLE sys.configurations (name TEXT, value INTEGER, value_in_use INTEGER, '
                     'is_dynamic INTEGER, minimum INTEGER, maximum INTEGER)')
@@ -73,7 +74,9 @@ def test_bad_metadata_never_passes_clean():
     for kwargs in cases:
         rows = run(**kwargs)
         assert any(r[1] == 'unknown' for r in rows), kwargs
-        assert run_check(Conn(rows), check(), 'master') == {'error': check()['unjudged']['error']}, kwargs
+        got = run_check(Conn(rows), check(), 'master')
+        assert got['error'].startswith(check()['unjudged']['error']), kwargs
+        assert got['rows'] == [r for r in rows if r[1] != 'unknown'], kwargs
 
 
 def test_catalog_compare_advice_and_documentation():
