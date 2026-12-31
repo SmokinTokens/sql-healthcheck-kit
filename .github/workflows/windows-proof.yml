@@ -1,0 +1,405 @@
+# One test of sqlhc/win_sqlcmd.py on a real Windows machine with a throwaway LocalDB.
+# How to start it, how to read it and how to undo it: docs/windows-proof-run.md
+name: Windows proof
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-proof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    name: offline tests on Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      # The lab proofs hash file bytes, and a downloaded zip has LF line ends.
+      - name: Keep line ends as they are in the repository
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - name: Install test runner
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check pytest==9.0.2
+      # Left out: tests that start bash, or a fake sqlcmd that is a "#!" script. Windows cannot start those.
+      # Also the tests of sqlhc.label: it saves its list only where Unix file rights keep it private.
+      - name: Run offline tests
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1' # some tests read a file without naming its encoding
+        run: >-
+          python -m pytest -q tests
+          --ignore=tests/test_load_driver.py
+          --ignore=tests/test_label.py
+          --deselect=tests/test_gosqlcmd_detect.py::GoDetectTests
+          --deselect=tests/test_lab_endspace.py::VerifyTests::test_the_case_plants_the_name_collects_as_the_reader_and_checks
+          --deselect=tests/test_win_sqlcmd.py::RunTests
+          --deselect=tests/test_win_sqlcmd.py::LayoutTests
+          --deselect=tests/test_win_sqlcmd.py::StartTests
+          --deselect=tests/test_win_sqlcmd.py::EncodingTests
+          --deselect=tests/test_win_sqlcmd.py::MainTests::test_uses_the_windows_class_and_says_not_proven
+          -k "not (run_lab_syntax or sa_read_charset or seed_and_wiring_guard_scope or baseline_seed_and_main_collection)"
+
+  proof:
+    name: real run on Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep line ends as they are in the repository
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      # One step on purpose: the password stays in this one process and its children. It is not
+      # in a file, a step output, GITHUB_ENV or an argument.
+      - name: Run the kit against a throwaway LocalDB
+        shell: pwsh
+        run: |
+          # Errors that are expected, per major version of SQL Server. Any other check error ends red.
+          $s72old = 'not on this version: ADR Cleaner Thread Count and ADR Preallocation Factor need SQL Server 2019 or later'
+          $s74old = 'not on this version: tempdb metadata memory-optimized needs SQL Server 2019 or later, and backup compression algorithm SQL Server 2022 or later'
+          $s72part = 'partly judged: ADR Cleaner Thread Count is not on this version of SQL Server; only ADR Preallocation Factor was judged'
+          $s74part = 'partly judged: backup compression algorithm is not on this version of SQL Server; only tempdb metadata memory-optimized was judged'
+          # LocalDB is Express. In 17.0.4025.3 sys.configurations has no row there for 'tempdb metadata memory-optimized'
+          # and 'common criteria compliance enabled', also for an administrator. So S74 and S76 each judge one of their two options on it.
+          $s74express = 'not judged: required sys.configurations rows are missing or invalid; edition or build differences are possible; login permissions are not diagnosed; tempdb metadata memory-optimized: not in this edition: tempdb metadata memory-optimized is absent on SQL Server Express 17.0.4025.3 (EngineEdition 4); that option is not judged; no feature use measured'
+          $s76express = 'not judged: required sys.configurations rows are missing or invalid; edition or build differences are possible; login permissions are not diagnosed; common criteria compliance enabled: not in this edition: common criteria compliance enabled is absent on SQL Server Express 17.0.4025.3 (EngineEdition 4); that option is not judged; no feature use measured'
+          $s59closed = 'not judged: database settings are NULL or invalid, or database coverage is incomplete; AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not diagnosed. If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION; {0}: NULL settings with AUTO_CLOSE ON: consistent with a database closed by AUTO_CLOSE; closure itself not measured; delayed durability or target recovery time unknown'
+          $expected = @{
+            '13' = @{ S72 = $s72old; S74 = $s74old }
+            '14' = @{ S72 = $s72old; S74 = $s74old }
+            '15' = @{ S72 = $s72part; S74 = $s74part }
+            '17' = @{ S74 = $s74express; S76 = $s76express }
+          }
+          # Green needs a PASS for each of these, so a part that did not run cannot look good.
+          $need = 'sqlcmd', 'test server', 'reader login', 'refusal without password', 'test names', 'closed database',
+            'byte order mark', 'real run', 'names', 'command lines', 'leftovers', 'password search', 'clean up'
+
+          $pw = 'Aa1' + [System.Security.Cryptography.RandomNumberGenerator]::GetHexString(32)
+          $keep = Join-Path $env:RUNNER_TEMP 'windows-proof'
+          $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+          $run = Join-Path $env:RUNNER_TEMP "sqlhc-run-$id"
+          $inst = "sqlhc-$id"; $server = "(localdb)\$inst"; $db = "sqlhc_names_$id"
+          $ownInst = $false; $ownLogin = $false; $ownDb = $false
+          $trust = @(); $kitTrust = @()
+          $record = [System.Collections.Generic.List[string]]::new()
+          $results = [ordered]@{}
+          $leak = $false
+
+          function Clean($text) {
+            if ("$text".Contains($pw)) { $script:leak = $true; return '(left out: this line holds the password)' }
+            "$text"
+          }
+          function Show($lines) { foreach ($l in @($lines)) { Write-Host "  $(Clean $l)" } }
+          function Fact($name, $value) { $t = Clean "${name}: $value"; $record.Add("- $t"); Write-Host $t }
+          function Result($name, $ok, $text) {
+            $word = if ($ok) { 'PASS' } else { 'FAIL' }
+            # A second result for the same name cannot turn a FAIL into a PASS.
+            if ($results[$name] -notlike 'FAIL*') { $results[$name] = Clean "$word $text" }
+            Write-Host (Clean "== ${name}: $word $text")
+          }
+          function Native($file, $arguments) {
+            # 99: PowerShell keeps the old exit code when a program does not start.
+            $global:LASTEXITCODE = 99
+            & $file @arguments 2>&1 | ForEach-Object { "$_" }
+          }
+          function Sql($arguments) { Native $sqlcmd (@('-S', $server) + $trust + $arguments) }
+
+          try {
+            New-Item -ItemType Directory -Path $run, $keep | Out-Null
+            Fact 'Kit commit' (git rev-parse HEAD)
+            Fact 'Windows' "$([Environment]::OSVersion.VersionString), language $((Get-Culture).Name)"
+            Fact 'Machine image' "$env:ImageOS $env:ImageVersion"
+            Fact 'Code page' (Native 'chcp.com' @())
+            Fact 'Python' (Native 'python' @('--version'))
+            Fact 'PowerShell' $PSVersionTable.PSVersion
+
+            # SQL Server cannot start on a disk with sectors above 4 KB, and some of these machines have one.
+            $sector = Native 'fsutil' @('fsinfo', 'sectorinfo', $env:SystemDrive)
+            $sizes = @($sector | Select-String 'PhysicalBytesPerSectorFor(Atomicity|Performance)\s*:\s*(\d+)' |
+              ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
+            $size = ($sizes | Measure-Object -Maximum).Maximum
+            Fact 'Disk sector size' $(if ($sizes) { $size } else { 'not known' })
+            if ($size -gt 4096) {
+              throw 'NOT TESTED: the disk of this machine has sectors above 4 KB, so SQL Server cannot start. Run the job again to get another machine.'
+            }
+
+            Write-Host '--- sheet steps 1 and 2: find the ODBC sqlcmd'
+            $sqlcmd = $null
+            $found = @(Native 'where.exe' @('sqlcmd') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+            $found += @(Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\Client SDK\ODBC\*\Tools\Binn\SQLCMD.EXE" `
+              -ErrorAction SilentlyContinue | ForEach-Object FullName)
+            foreach ($f in $found | Select-Object -Unique) {
+              $said = Native $f @('--version'); $code = $LASTEXITCODE
+              $odbc = $code -gt 0 -and ($said -match '^Sqlcmd:.*(Unknown Option|Syntax error|does not have an associated argument)')
+              $version = (Native $f @('-?') | Select-String 'version' | Select-Object -First 1)
+              Fact 'sqlcmd found' "$f, $version, ODBC: $([bool]$odbc), --version exit $code, says: $(@($said)[0])"
+              if ($odbc -and -not $sqlcmd) { $sqlcmd = $f }
+            }
+            Result 'sqlcmd' ([bool]$sqlcmd) "used: $sqlcmd"
+            if (-not $sqlcmd) { throw 'no ODBC sqlcmd that the kit knows' }
+
+            Write-Host '--- the test server'
+            Show (Native 'sqllocaldb' @('versions'))
+            Show (Native 'sqllocaldb' @('create', $inst))
+            if ($LASTEXITCODE -eq 0) { $ownInst = $true }
+            $up = $false
+            foreach ($try in 1..3) {
+              Show (Native 'sqllocaldb' @('start', $inst))
+              foreach ($t in @(), @('-C')) {
+                $trust = $t
+                $said = Sql @('-E', '-b', '-l', '60', '-Q', 'SELECT 1')
+                if ($LASTEXITCODE -eq 0) { $up = $true; break }
+                Show $said
+              }
+              if ($up) { break }
+            }
+            if ($trust) { $kitTrust = @('--trust-cert') }
+            if (-not $up) {
+              $log = "$env:LOCALAPPDATA\Microsoft\Microsoft SQL Server Local DB\Instances\$inst\error.log"
+              Show (Get-Content $log -Tail 30 -ErrorAction SilentlyContinue)
+              Result 'test server' $false 'did not start or did not answer'
+              throw 'NOT TESTED: no test server. This says nothing about the kit.'
+            }
+            $facts = "SET NOCOUNT ON; SELECT CONCAT(CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)), ', ', CAST(SERVERPROPERTY('Edition') AS varchar(60)), ', Windows login only: ', CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS varchar(5)))"
+            Fact 'SQL Server' (Sql @('-E', '-b', '-W', '-h', '-1', '-Q', $facts))
+            Result 'test server' $true "LocalDB, certificate trusted without a check: $([bool]$trust)"
+
+            Write-Host '--- sheet step 3: the reader login'
+            $count = "SET NOCOUNT ON; SELECT (SELECT COUNT(*) FROM sys.server_principals WHERE name = 'hc_reader') + (SELECT COUNT(*) FROM msdb.sys.database_principals WHERE name = 'hc_reader')"
+            $n = "$(Sql @('-E', '-b', '-W', '-h', '-1', '-Q', $count))".Trim()
+            if ($LASTEXITCODE -ne 0 -or $n -ne '0') { throw "hc_reader count before the test: $n" }
+            $env:HC_PW = $pw
+            Show (Sql @('-E', '-b', '-i', (Join-Path 'sql' 'grant-reader.sql')))
+            $code = $LASTEXITCODE
+            Remove-Item Env:HC_PW
+            if ($code -eq 0) { $ownLogin = $true }
+            # The kit logs in without -X1, because this sqlcmd ignores SQLCMDPASSWORD with it. The second login
+            # only records whether that is still so.
+            $env:SQLCMDPASSWORD = $pw
+            $who = @('-U', 'hc_reader', '-b', '-W', '-h', '-1', '-Q', 'SET NOCOUNT ON; SELECT SUSER_SNAME()')
+            $plain = "$(Sql $who)".Trim()
+            $x1 = "$(Sql (@('-X1') + $who))".Trim()
+            Remove-Item Env:SQLCMDPASSWORD
+            Fact 'Login with -X1' $x1
+            Result 'reader login' ($code -eq 0 -and $plain -eq 'hc_reader') "script exit $code; login without -X1: $plain"
+            if ($code -ne 0) { throw 'grant-reader.sql failed' }
+
+            Write-Host '--- sheet step 4: no password set'
+            $kit = @('-m', 'sqlhc.win_sqlcmd', '--server', $server, '--user', 'hc_reader', '--sqlcmd', $sqlcmd) + $kitTrust
+            $none = Join-Path $run 'out-none'
+            $said = Native 'python' ($kit + @('--out', $none)); $code = $LASTEXITCODE
+            Show $said
+            Result 'refusal without password' ($code -eq 1 -and "$said".Contains('SQLCMDPASSWORD is not set') -and
+              -not (Test-Path $none)) "exit $code"
+
+            Write-Host '--- sheet step 5: names with letters outside ASCII'
+            Show (Sql @('-E', '-b', '-Q', "CREATE DATABASE [$db]"))
+            if ($LASTEXITCODE -eq 0) { $ownDb = $true }
+            # LocalDB makes databases with AUTO_CLOSE on. A closed database shows NULL settings, and S59 must say so.
+            @'
+          import json, sys, time
+          from sqlhc import checks, runner, win_sqlcmd
+          conn = win_sqlcmd.WindowsSqlcmd(sys.argv[1], user="hc_reader", trust_cert=sys.argv[3] == "1", sqlcmd=sys.argv[2])
+          s59 = next(c for c in checks.SERVER_CHECKS if c["id"] == "S59")
+          for _ in range(20):  # the server closes the database a moment after the last user left it
+              got = runner.run_check(conn, s59, "master")
+              if got.get("error"):
+                  break
+              time.sleep(2)
+          print(json.dumps(got))
+          '@ | Set-Content (Join-Path $run 's59.py') -Encoding ascii
+            $env:SQLCMDPASSWORD = $pw
+            $env:PYTHONPATH = (Get-Location).Path
+            $said = Native 'python' @((Join-Path $run 's59.py'), $server, $sqlcmd, $(if ($trust) { '1' } else { '0' }))
+            $code = $LASTEXITCODE
+            Remove-Item Env:PYTHONPATH, Env:SQLCMDPASSWORD
+            Show $said
+            $s59 = $null
+            if ($code -eq 0) { $s59 = "$($said | Select-Object -Last 1)" | ConvertFrom-Json -AsHashtable }
+            Result 'closed database' ($s59 -and $s59.error -ceq ($s59closed -f $db) -and @($s59.rows).Count -eq 0) "exit $code; S59: $($s59.error)"
+            Show (Sql @('-E', '-b', '-Q', "ALTER DATABASE [$db] SET AUTO_CLOSE OFF"))
+            if ($LASTEXITCODE -ne 0) { throw 'AUTO_CLOSE could not be switched off' }
+            @'
+          DECLARE @t nvarchar(60) = N'K' + NCHAR(252) + N'che_' + NCHAR(24215);
+          DECLARE @s nvarchar(max) = N'CREATE TABLE dbo.[' + @t + N'] (a int); ALTER TABLE dbo.[' + @t
+            + N'] WITH NOCHECK ADD CONSTRAINT [CK_' + @t + N'] CHECK (a > 0);';
+          EXEC (@s);
+          GO
+          '@ | Set-Content (Join-Path $run 'names-test.sql') -Encoding ascii
+            Show (Sql @('-E', '-b', '-d', $db, '-i', (Join-Path $run 'names-test.sql')))
+            Result 'test names' ($ownDb -and $LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+
+            Write-Host '--- the byte order mark, seen in the bytes that the kit gets'
+            @'
+          import json, subprocess, sys
+          from sqlhc import win_sqlcmd
+          outputs, real = [], subprocess.run
+          def run(cmd, **kw):
+              r = real(cmd, **kw)
+              if "-i" in cmd:
+                  outputs.append((r.returncode, r.stdout))
+              return r
+          subprocess.run = run
+          conn = win_sqlcmd.WindowsSqlcmd(sys.argv[1], user="hc_reader", trust_cert=sys.argv[3] == "1", sqlcmd=sys.argv[2])
+          for sql in ("SELECT 1", "SELECT name FROM sys.databases", "SELECT name FROM sys.databases WHERE name = 'x'",
+                      win_sqlcmd.ENCODING_SQL, "SELECT 'a', N'b', 3"):
+              conn.encoding_ok = True  # send each query, also when the first answer is refused
+              code, out, err = conn.query(sql)
+              print("kit:", code, ascii(err[:200]))
+          for code, out in outputs:
+              print("raw:", code, ascii(out[:40]), "...", ascii(out[-40:]))
+          good = [out for code, out in outputs if code == 0]
+          print("counts:", len(good), sum(out.startswith((b"\xef\xbb\xbf", b"\xff\xfe")) for out in good))
+          '@ | Set-Content (Join-Path $run 'raw.py') -Encoding ascii
+            $env:SQLCMDPASSWORD = $pw
+            $env:PYTHONPATH = (Get-Location).Path
+            $raw = Native 'python' @((Join-Path $run 'raw.py'), $server, $sqlcmd, $(if ($trust) { '1' } else { '0' }))
+            $rawCode = $LASTEXITCODE
+            Remove-Item Env:PYTHONPATH
+            Show $raw
+            $samples = 0; $marked = 0
+            if ("$($raw | Select-Object -Last 1)" -match '^counts: (\d+) (\d+)$') { $samples = [int]$Matches[1]; $marked = [int]$Matches[2] }
+            # A query that failed has no bytes to judge, so fewer than five answers prove nothing.
+            $complete = $rawCode -eq 0 -and $samples -eq 5
+
+            Write-Host '--- sheet step 6: the real run, with a look at the command lines'
+            $stop = [System.Threading.ManualResetEventSlim]::new($false)
+            $watch = Start-ThreadJob -ArgumentList $pw, $stop -ScriptBlock {
+              param($p, $stop)
+              $seen = 0; $hidden = 0; $bad = 0
+              while (-not $stop.IsSet) {
+                foreach ($x in Get-CimInstance Win32_Process -Filter "Name='sqlcmd.exe'") {
+                  if (-not $x.CommandLine) { $hidden++; continue }
+                  $seen++; if ($x.CommandLine.Contains($p)) { $bad++ }
+                }
+              }
+              "$seen $hidden $bad"
+            }
+            $out = Join-Path $run 'out-win'
+            $said = Native 'python' ($kit + @('--out', $out)); $code = $LASTEXITCODE
+            Remove-Item Env:SQLCMDPASSWORD
+            $stop.Set()
+            Show $said
+            $seen, $hidden, $bad = "$(Receive-Job $watch -Wait)" -split ' '
+            Result 'command lines' ([int]$seen -gt 0 -and $bad -eq '0') `
+              "sqlcmd seen $seen times, not readable $hidden, with the password $bad. Samples only"
+
+            $json = Join-Path $out 'results.json'
+            $report = (Test-Path $json) -and (Test-Path (Join-Path $out 'report.md')) -and (Test-Path (Join-Path $out 'report.html'))
+            $refused = if ($report) { @(Select-String -Path $json -SimpleMatch 'starts with U+FEFF').Count } else { 0 }
+            $mark = if (-not $complete) { 'NOT KNOWN' } elseif ($marked -eq $samples) { 'ALWAYS' }
+              elseif ($marked -gt 0 -or $refused -gt 0) { 'SOME' } elseif ($report) { 'NEVER' } else { 'NOT KNOWN' }
+            Result 'byte order mark' ($mark -eq 'NEVER') `
+              "MARK: $mark (a mark in $marked of $samples good answers, 5 needed, exit $rawCode; $refused refused in the report)"
+            if (-not $report) { Result 'real run' $false "exit $code, no report"; throw 'the kit made no report' }
+
+            $data = Get-Content $json -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+            $major = "$($data.results.server.S01.rows[0][0])".Split('.')[0]
+            $allowed = if ($expected.ContainsKey($major)) { $expected[$major] } else { @{} }
+            $errors = 0; $new = 0
+            foreach ($c in $data.results.server.Keys) {
+              $e = $data.results.server[$c].error
+              if (-not $e) { continue }
+              $errors++
+              if ($allowed[$c] -ceq $e) { Fact 'Expected check error' "${c}: $e" } else { $new++; Fact 'NEW check error' "${c}: $e" }
+            }
+            foreach ($d in $data.results.db.Keys) {
+              foreach ($c in $data.results.db[$d].Keys) {
+                $e = $data.results.db[$d][$c].error
+                if ($e) { $errors++; $new++; Fact 'NEW check error' "$d/${c}: $e" }
+              }
+            }
+            if ($new -gt 0) {
+              # The rows behind S59, S74 and S76, for the cause. They do not change the verdict.
+              $rows = "SET NOCOUNT ON; SELECT CONCAT(name, ' value ', ISNULL(CAST(value AS varchar(20)), 'NULL'), ' in use ', ISNULL(CAST(value_in_use AS varchar(20)), 'NULL'), ' min ', CAST(minimum AS varchar(20)), ' max ', CAST(maximum AS varchar(20)), ' dynamic ', CAST(is_dynamic AS varchar(5)), ';') FROM sys.configurations WHERE name IN ('c2 audit mode', 'common criteria compliance enabled', 'tempdb metadata memory-optimized', 'backup compression algorithm') ORDER BY name"
+              $dbs = "SET NOCOUNT ON; SELECT CONCAT('id ', database_id, ' state ', state, ' auto close ', is_auto_close_on, ' durability ', ISNULL(CAST(delayed_durability AS varchar(20)), 'NULL'), ' recovery target ', ISNULL(CAST(target_recovery_time_in_seconds AS varchar(20)), 'NULL'), ';') FROM sys.databases WHERE database_id > 4"
+              $env:SQLCMDPASSWORD = $pw
+              foreach ($as in @{ who = 'administrator'; login = @('-E') }, @{ who = 'reader'; login = @('-U', 'hc_reader') }) {
+                Fact "Settings rows, as $($as.who)" (Sql ($as.login + @('-b', '-W', '-h', '-1', '-Q', $rows)))
+                Fact "Database rows, as $($as.who)" (Sql ($as.login + @('-b', '-W', '-h', '-1', '-Q', $dbs)))
+              }
+              Remove-Item Env:SQLCMDPASSWORD
+            }
+            # The kit's own count also holds checks that are missing from the file.
+            $last = "$($said | Select-Object -Last 1)" | ConvertFrom-Json
+            $only = $data.dbs.Count -eq 1 -and $data.dbs[0] -ceq $db -and -not $data.skipped_dbs -and -not $data.restricted_dbs
+            Result 'real run' ($new -eq 0 -and $last.errors -eq $errors -and $code -eq [int]($errors -gt 0) -and $only) `
+              "exit $code, check errors $($last.errors), not on the list $new, only our database: $only"
+
+            $t = 'K' + [char]252 + 'che_' + [char]24215
+            $row = @($data.results.db[$db].D04.rows | Where-Object { $_[0] -ceq "dbo.$t" -and $_[1] -ceq "CK_$t" })
+            Result 'names' ($row.Count -eq 1) "check D04 gave the table and the constraint back exactly: $($row.Count -eq 1)"
+
+            Write-Host '--- sheet step 7: leftovers'
+            $left = @(Get-ChildItem $env:TEMP -Filter 'sqlhc-*')
+            Result 'leftovers' ($left.Count -eq 0) "$($left.Count) sqlhc-* folders in TEMP"
+          }
+          catch {
+            Result 'run stopped' $false $_.Exception.Message
+          }
+          finally {
+            Write-Host '--- sheet step 9: clean up only what this run made'
+            Remove-Item Env:HC_PW, Env:SQLCMDPASSWORD, Env:PYTHONPATH -ErrorAction SilentlyContinue
+            try {
+              $files = @(Get-ChildItem $run -Recurse -File)
+              $hits = @($files | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch $pw -Quiet })
+              if ($files) { Result 'password search' ($hits.Count -eq 0) "$($files.Count) files, $($hits.Count) with the password" }
+              if ($hits.Count -eq 0 -and (Test-Path (Join-Path $run 'out-win'))) {
+                Copy-Item (Join-Path $run 'out-win' '*') $keep
+              }
+              $codes = @()
+              if ($ownLogin) {
+                Show (Sql @('-E', '-b', '-i', (Join-Path 'sql' 'remove-reader.sql'))); $codes += $LASTEXITCODE
+                $n = "$(Sql @('-E', '-b', '-W', '-h', '-1', '-Q', $count))".Trim(); $codes += $LASTEXITCODE
+                if ($n -ne '0') { $codes += 98 }
+              }
+              if ($ownDb) { Show (Sql @('-E', '-b', '-Q', "DROP DATABASE [$db]")); $codes += $LASTEXITCODE }
+              if ($ownInst) {
+                Show (Native 'sqllocaldb' @('stop', $inst)); $codes += $LASTEXITCODE
+                Show (Native 'sqllocaldb' @('delete', $inst)); $codes += $LASTEXITCODE
+              }
+              Remove-Item -Recurse -LiteralPath $run
+              Result 'clean up' (-not ($codes -ne 0)) "made and removed: login $ownLogin, database $ownDb, server $ownInst; exit codes: $codes"
+            }
+            catch { Result 'clean up' $false $_.Exception.Message }
+          }
+
+          if ($leak) { Result 'password search' $false 'a program printed the password; the line was left out' }
+          $missing = @($need | Where-Object { $results[$_] -notlike 'PASS*' })
+          $green = $missing.Count -eq 0 -and -not ($results.Values -like 'FAIL*')
+          $lines = @('# Windows proof run', '') + $record + @('', '| Part | Result |', '|---|---|')
+          foreach ($k in $need + @($results.Keys | Where-Object { $_ -notin $need })) {
+            $v = if ($results[$k]) { $results[$k] } else { 'NOT SHOWN' }
+            $lines += "| $k | $($v.Replace('|', '\|')) |"
+          }
+          $lines += '', 'Not covered: a domain login, a remote server, SQL Server Agent, another Windows language, Windows PowerShell 5.1, a compare with a run from Linux.'
+          $lines | Set-Content (Join-Path $keep 'record.md') -Encoding utf8
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          Write-Host "missing or failed: $($missing -join ', ')"
+          exit $(if ($green) { 0 } else { 1 })
+      - name: Keep the record and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-proof
+          path: ${{ runner.temp }}/windows-proof
+          retention-days: 14
