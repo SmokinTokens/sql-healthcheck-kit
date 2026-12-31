@@ -227,12 +227,12 @@ def put_labels(data, names, chosen=()):
     for name in chosen:
         if name not in present:
             raise LabelError(f"--database: no user database has exactly this name in results.json: {show(name)}")
-    for old in [n for n in dbs if n not in present]:  # v0.3.0 cut the spaces at the ends of a name
-        same = [n for n in present if n.strip() == old]
-        if len(same) > 1:
-            raise LabelError(f"old list: a name in it fits more than one database in results.json: {show(old)}")
-        if same and same[0] not in dbs:
-            dbs[same[0]] = dbs.pop(old)
+    for name in present:  # v0.3.0 cut the spaces at the ends of a name, so its list can hold the shorter one
+        short = name.strip()
+        if name not in dbs and name not in chosen and not names["all_databases"] and short in dbs and short not in present:
+            raise LabelError(f'old list: it has a label for "{show(short)}", but results.json has "{show(name)}", with '
+                             "spaces around it. A label never moves to another name: give this name a label of its own "
+                             "with --database and the spaces, or use --all-databases")
     lost = [c for c in unnamed(data, present) if names["all_databases"] or MISSING[c] in dbs]
     if lost:  # a hidden database, or one that is really called NULL: its file or table name would stay
         raise LabelError(f"results.json: check {lost[0]} has a row without a database name, so the tool cannot put a "
