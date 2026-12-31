@@ -55,6 +55,12 @@ class GetTheKitTests(unittest.TestCase):
             self.assertTrue(found, what)
             self.assertEqual(set(found), {__version__}, what)
 
+    def test_other_pages_name_the_version_of_this_kit(self):
+        for page, what in (("docs/windows.md", r"git clone --branch v(\S+)"),
+                           (".github/ISSUE_TEMPLATE/check-idea.yml", r'placeholder: "(\d+\.\d+\.\d+)"'),
+                           (".github/ISSUE_TEMPLATE/check-problem.yml", r'placeholder: "(\d+\.\d+\.\d+)"')):
+            self.assertEqual(re.findall(what, read(page)), [__version__], page)
+
 
 class TestedOnTests(unittest.TestCase):
     def setUp(self):
