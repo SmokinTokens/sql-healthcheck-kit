@@ -239,10 +239,13 @@ jobs:
             $env:SQLCMDPASSWORD = $pw
             $env:PYTHONPATH = (Get-Location).Path
             $raw = Native 'python' @((Join-Path $run 'raw.py'), $server, $sqlcmd, $(if ($trust) { '1' } else { '0' }))
+            $rawCode = $LASTEXITCODE
             Remove-Item Env:PYTHONPATH
             Show $raw
             $samples = 0; $marked = 0
             if ("$($raw | Select-Object -Last 1)" -match '^counts: (\d+) (\d+)$') { $samples = [int]$Matches[1]; $marked = [int]$Matches[2] }
+            # A query that failed has no bytes to judge, so fewer than five answers prove nothing.
+            $complete = $rawCode -eq 0 -and $samples -eq 5
 
             Write-Host '--- sheet step 6: the real run, with a look at the command lines'
             $stop = [System.Threading.ManualResetEventSlim]::new($false)
@@ -269,9 +272,10 @@ jobs:
             $json = Join-Path $out 'results.json'
             $report = (Test-Path $json) -and (Test-Path (Join-Path $out 'report.md')) -and (Test-Path (Join-Path $out 'report.html'))
             $refused = if ($report) { @(Select-String -Path $json -SimpleMatch 'starts with U+FEFF').Count } else { 0 }
-            $mark = if ($samples -eq 0) { 'NOT KNOWN' } elseif ($marked -eq $samples) { 'ALWAYS' }
+            $mark = if (-not $complete) { 'NOT KNOWN' } elseif ($marked -eq $samples) { 'ALWAYS' }
               elseif ($marked -gt 0 -or $refused -gt 0) { 'SOME' } elseif ($report) { 'NEVER' } else { 'NOT KNOWN' }
-            Result 'byte order mark' ($mark -eq 'NEVER') "MARK: $mark ($marked of $samples raw answers, $refused refused in the report)"
+            Result 'byte order mark' ($mark -eq 'NEVER') `
+              "MARK: $mark (a mark in $marked of $samples good answers, 5 needed, exit $rawCode; $refused refused in the report)"
             if (-not $report) { Result 'real run' $false "exit $code, no report"; throw 'the kit made no report' }
 
             $data = Get-Content $json -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable

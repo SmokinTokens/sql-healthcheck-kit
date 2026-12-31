@@ -86,6 +86,7 @@ Read `record.md`, also shown on the page of the run. The job `real run on Window
 | Green, `MARK: NEVER` | The kit works on the versions in the record, inside the limits above | Keep the record. Then change the docs in a separate pull request |
 | `NOT TESTED` | No test server, so nothing is known about the kit | `gh run rerun RUN_ID --failed`. After three times, stop and read the log |
 | `MARK: ALWAYS` or `MARK: SOME` | This sqlcmd writes a byte order mark | Do not make the code drop it: a name can start with the same character |
+| `MARK: NOT KNOWN` | Fewer than five good answers, or no report | Not a pass. Read the `kit:` and `raw:` lines in the log |
 | `reader login` FAIL, good without `-X1` only | This sqlcmd ignores `SQLCMDPASSWORD` with `-X1` | The design for SQL logins does not work here |
 | `reader login` FAIL in both | LocalDB refuses the SQL login | Look at `Windows login only` in the record. This is about the test server, not the kit |
 | `NEW check error` | A check failed that is not on the list in the workflow | Find the cause. Add it to the list only if it is right for that version |
