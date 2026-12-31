@@ -1259,7 +1259,7 @@
    "result_sha256": "95aea646809ba4e8445eb12fea2d6ab37890106836c17e41bb7595e71add9529",
    "sources": {
     "lab/assert-alerts.py": "38522a7a34d88bf866dc683064a76176d33a525f9193e0268fb53778dd58cb99",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1318,7 +1318,7 @@
    "result_sha256": "328b650f7920d1c7a57ccfa081c9ab735708332570bb0b07c03a0faf7035b943",
    "sources": {
     "lab/assert-version.py": "0f90183c3c1b995eedc92ad756e044f5c0fcae9d0f9e80ef0ea5da4f92d97a48",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1377,7 +1377,7 @@
    "result_sha256": "5bd99cc8a680b78d45bba8f70b45455bfb24b8210bcaa1ee8b47c4d7ecdd6a7d",
    "sources": {
     "lab/assert-ifi.py": "31808ab4a1677038439b21f234314c8ad62d3800df5101859cdbcff18f42f0d4",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1436,7 +1436,7 @@
    "result_sha256": "8078e3ad73a26cccae3b1292541a6cb78d2f1593ed0996ff1597944e8bd080c8",
    "sources": {
     "lab/assert-maxdop.py": "3164e87117558fe093d15f47b134f224cb3bebd6a68f4f3c56b580d4f0371c26",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1495,7 +1495,7 @@
    "result_sha256": "cfcd0734f637ace0e86e6966613bdd71d97c9ebd1a6784bdeefd86a2824395dd",
    "sources": {
     "lab/assert-tempdb.py": "9c32fdd9cda5de7ce0c7259c9ec403b309b93be36f7113dacc891ba502cacb67",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1554,7 +1554,7 @@
    "result_sha256": "328b650f7920d1c7a57ccfa081c9ab735708332570bb0b07c03a0faf7035b943",
    "sources": {
     "lab/assert-lpim.py": "2eba842747346cff4039b8096c912878e1464c57c180ff262a5ca93209462701",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1613,7 +1613,7 @@
    "result_sha256": "bfb539037116f6917b6e23087a3ddf74bff7dea52ac3e91eef0a07ecdaf3aad7",
    "sources": {
     "lab/assert-ctfp.py": "cf5a074d2e5885d2d3151419af090281287bd189e94b67e392e3b11c5ff4d837",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1672,7 +1672,7 @@
    "result_sha256": "e949ace9385543a7d18bdb82c1c7e61259cdbf9c2d54ce2ede453dd7523ec41c",
    "sources": {
     "lab/assert-dbstate.py": "912247f14d575057a71fab8e0d2c9af57e3790b8122e54699aa38004e227dca5",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1731,7 +1731,7 @@
    "result_sha256": "5e254a4ea41baa5db4c3c166b4194e406d695880be43743b76bde9396601b0e3",
    "sources": {
     "lab/assert-public.py": "f768c8f22ed1cbb85d408b2108f0a692408ef1413223814f35acb5a503736b98",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1790,7 +1790,7 @@
    "result_sha256": "6c5895d81d4346c8fcb56e43961e67573848e7eeae8140c3c3eae4766e6e7b42",
    "sources": {
     "lab/assert-linked.py": "583c1face35a41dffeaad986b6fb377dad9a477519fd7c0ddc0a03d7f3e7431f",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1849,7 +1849,7 @@
    "result_sha256": "328b650f7920d1c7a57ccfa081c9ab735708332570bb0b07c03a0faf7035b943",
    "sources": {
     "lab/assert-audits.py": "a0872c6d898eb121928315e771ef65721359e3a22278db6ee95af817f9c93f91",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1908,7 +1908,7 @@
    "result_sha256": "3702e587605bd95f7ea49223c51c86c50c175f52b74d231c8c3cb59a80db97a5",
    "sources": {
     "lab/assert-growth.py": "dbd415a9401e878f643f4e9b880622a11a13338452ce5893dabf2887eda70c86",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -1967,7 +1967,7 @@
    "result_sha256": "de9c89c48d373b3d426036320ce5a3ea7e659975645e7292c6b233a1548b65b6",
    "sources": {
     "lab/assert-contained.py": "7ad877a78f087e995d2e70e5887a53e4819a6ac5e36a4d819f207869fa2a5bec",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2026,7 +2026,7 @@
    "result_sha256": "91d401f0de3e87ee71f77b0f1ee6d85f80506026908de9d318484e46bd34c594",
    "sources": {
     "lab/assert-dtrace.py": "e13645c2a97bb675b04ea5cc520de01eba91cbd31b421b318ff5fb10c613acc5",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2085,7 +2085,7 @@
    "result_sha256": "ad86ad4bf664393e6191dc2e31a93caca4a1bd756bde64ebcdceba44af22779b",
    "sources": {
     "lab/assert-xdbchain.py": "ddf39f6655d9ea2c794ead9623a708913d08cb58c9f74c30e8b29621792565c6",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2144,7 +2144,7 @@
    "result_sha256": "328b650f7920d1c7a57ccfa081c9ab735708332570bb0b07c03a0faf7035b943",
    "sources": {
     "lab/assert-plancache.py": "b8d1ca350120f22a2859fb31e32d8ce9ee98654dcd9f5717ca4e27b2a681aed5",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2203,7 +2203,7 @@
    "result_sha256": "91fc16e2a358d89551d0ad99cd3642b4724dc2efd0f3d85587ba54cae2a1164f",
    "sources": {
     "lab/assert-bcdefault.py": "facf810f9926ba187d62556561f8dd52b6545e1eb3bbc475b62ce8cba147f80d",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2262,7 +2262,7 @@
    "result_sha256": "e65d5bd7a98e6e9f944d3bda11dd81ebdb26f5bb05b0ab38691a65910440afc9",
    "sources": {
     "lab/assert-legacyopts.py": "7b9ab8f470df44286fc37c37297cfc19cd8030fb2beb417897f44bd5944daaf7",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2321,7 +2321,7 @@
    "result_sha256": "2496660ffb45db5bb79689e74bf2a35a6497c76dfe7562ac33d93a14bbf9a0ca",
    "sources": {
     "lab/assert-surface2.py": "33858ce3e1d9bb52b8409c02bb4fedf32cc811d72d7333d2c6ebfec93acb1d66",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2380,7 +2380,7 @@
    "result_sha256": "bfa776ca6b1acbd7f40fc0b8212c2df5438d38768a333cd33ae57902d951cbc5",
    "sources": {
     "lab/assert-fillfactor.py": "76ffc1257fc4439f26a3afeeab46fd5495af02e52ce353a4ce99b1973398c662",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2439,7 +2439,7 @@
    "result_sha256": "e393eef1e7b0348c4f3ec2a76cbe7fd73bd687de44bcad253fb2b101c2044de4",
    "sources": {
     "lab/assert-durability.py": "fc800ab33bb12f7d55d22ad642d6477923d0ab7c872c9ff7da8cc9c1c326f8fd",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2498,7 +2498,7 @@
    "result_sha256": "b7d04892282149f0b54084f55e00257c565886898e7ba610223eb024f431a278",
    "sources": {
     "lab/assert-versioning.py": "bcac2bd1ae710ff316c28be701c62df548cfd7f584904be402607ec95a879569",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2557,7 +2557,7 @@
    "result_sha256": "02cb9d4c44a5be3f411592b62d4187c51233688c4ae8ed9a57a0dad8d1a5b131",
    "sources": {
     "lab/assert-cdc.py": "c46ef292f8bf851938a692b30c700b82a6dd00d363f291bc370f467e9e6376c2",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2616,7 +2616,7 @@
    "result_sha256": "da86f6d528467bcad5f3fa6130b5da7a42e1e3691aa18c22c18d6f5e35893db2",
    "sources": {
     "lab/assert-asyncstats.py": "c6012fcd180371c67ac80c5312d811a30570fa4be0d8419ed4ead9839399cb6f",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2675,7 +2675,7 @@
    "result_sha256": "d284d156703a9d7536198db53b8aa49a99f9b4f51f7c6083db10489f8a03dec8",
    "sources": {
     "lab/assert-autostats.py": "a493898b6b309d62c02e1aa665f040fe220d0ce7b5f8fe0dc0f914aedb12bf14",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2734,7 +2734,7 @@
    "result_sha256": "0ac2e1c5423142edadf4cd090fcdad316be77c8e68f2b60273baeac0ee77e319",
    "sources": {
     "lab/assert-tuning.py": "0d8cac8cccb21c0bef6f5a94524a0447569423559287c92bdb63f3eff1f6ff6b",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2793,7 +2793,7 @@
    "result_sha256": "2c6fa91333971505e27a5dccbebbda6f7ecbb6064d722d9d2d1cf1bdabde2c68",
    "sources": {
     "lab/assert-bpt.py": "cb856f56314099ea67af545189719bdd05dfc57456131a2846b86f30f8337af1",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2852,7 +2852,7 @@
    "result_sha256": "0df329bad7a6c73dc92c7b17e8a5fba068ad797eee70ac56b00bcb84c4984ccc",
    "sources": {
     "lab/assert-minmem.py": "f43a0ab7c3cddf448d615942162a768690079968d7c0f88f4677df157a0928d6",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2911,7 +2911,7 @@
    "result_sha256": "c0824bd43e15613b5167e43e3daf2c68324d488e40b0e28506be2af6c8eadd2f",
    "sources": {
     "lab/assert-useropts.py": "54781476b1502db2c73f6a72b5861e32cda670c5b47fe90004ed9a4d09e55882",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -2970,7 +2970,7 @@
    "result_sha256": "e6e629eaf95bd652f4b62d59a2961909577fd65e2a50f137832f72662206ae2d",
    "sources": {
     "lab/assert-datelang.py": "215086f7c52ede68c7b4c598614614db80e27dad37bef9be8309f11c35084bf8",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3029,7 +3029,7 @@
    "result_sha256": "02b976cf087b85fa30d267d1e911f1f3c56875546f371cd2c15d62c42d51ae67",
    "sources": {
     "lab/assert-loginacc.py": "9b13a81f82453367d38ef52e244fe4455d6817d871663e4b651f28dacddc758f",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3088,7 +3088,7 @@
    "result_sha256": "9c8fdaa8751b1da79cb961d8d6d38e618fabdf0aca8a2a3c3c94a10c8fc30431",
    "sources": {
     "lab/assert-mediarepl.py": "9f80a3615d99b011385c621d0dad3babf7ddd8428918fa494b212d82cb9012e3",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3147,7 +3147,7 @@
    "result_sha256": "6c1965f9cbe59c71c1e3fee17404e9efa0152b7f362650414df3b5a5b81d0995",
    "sources": {
     "lab/assert-numaph.py": "c49419674df8804b9ecf3d7ea4a954f3d6dbf3f1c4e34b16aab7439f3fff58d3",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3206,7 +3206,7 @@
    "result_sha256": "db2797662c11c56ed464b7003b69f45f981b0d73fccc11b7c4e0c56d659e7fa4",
    "sources": {
     "lab/assert-adr.py": "c120c84002f681920c2e5dfad1550ec73d67033426e4203c4fff29fe6100efc8",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3265,7 +3265,7 @@
    "result_sha256": "08a90da0dd35eb5f028f756b9ea01ccb1cb67396eac94ee0143a2c761e100254",
    "sources": {
     "lab/assert-polyexport.py": "fa9be6234ae91fa26b6e87d551734fa34a67a7898542f742de539d76bb955b55",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3324,7 +3324,7 @@
    "result_sha256": "8f6b93ee2ae3a76110914537e898623ceeaeb3f717a109936010ca57894fad0d",
    "sources": {
     "lab/assert-tempbackup.py": "d1ce29af8adf887f40a0a41ab0809a195e9fa054ee07b7d180d731712f2935fe",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3383,7 +3383,7 @@
    "result_sha256": "328b650f7920d1c7a57ccfa081c9ab735708332570bb0b07c03a0faf7035b943",
    "sources": {
     "lab/assert-c2criteria.py": "c62195e2069e55529bebffb84b98af4d2187b59e4ab37eb35edf48559bbf314e",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3442,7 +3442,7 @@
    "result_sha256": "5ae29e41d9805faaaad9e7aaea55a6a0575d788901f159418bf57aba8323a90b",
    "sources": {
     "lab/assert-pqc.py": "e7a3da11da7ee94adf4c7a093c724ae7e755a0a87c81f20c17309b83d9594f73",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3501,7 +3501,7 @@
    "result_sha256": "abb52f82de4cc05d933dd92d11834578bf3e6cbc03bbeb3f2bddaa51e34e66b9",
    "sources": {
     "lab/assert-pqc.py": "e7a3da11da7ee94adf4c7a093c724ae7e755a0a87c81f20c17309b83d9594f73",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
@@ -3560,7 +3560,7 @@
    "result_sha256": "d7e4d424f117499b987be5952506cd9dcadfb35cc99662ae39acb0d385b45c37",
    "sources": {
     "lab/assert-pqc.py": "e7a3da11da7ee94adf4c7a093c724ae7e755a0a87c81f20c17309b83d9594f73",
-    "lab/run-lab.sh": "66219f861c13d95bd3db7205dd18933aaa2544082d58985e3d3bb732bd136af5",
+    "lab/run-lab.sh": "f93b6d7e24c03bd96f9881b0bad764c707cae70a893220a3b1ea2141af51d249",
     "lab/seed-adr.sql": "1ba2a98a2c94919da98686ef955cf72715187c360995c14cae4178f6106d485a",
     "lab/seed-alerts.sql": "e7b8b3e699b458a17367721d8d2d862ab65a31317eb549af6042364cf95e2261",
     "lab/seed-asyncstats.sql": "3d318699c7a43deb8f633f550c5267885f30bf1265846c4c4bbe3b77b7e8df8f",
