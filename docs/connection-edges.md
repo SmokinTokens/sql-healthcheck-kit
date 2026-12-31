@@ -97,8 +97,9 @@ container, login `hc_reader` from `sql/grant-reader.sql`. 19 sqlcmd cases and 6
 collector cases. Every sqlcmd case that worked read `encrypt_option = TRUE` and
 `local_tcp_port = 14333` back from `sys.dm_exec_connections`. The collector cases
 that worked used the same server settings; their own output does not show these values. The collector ran in
-the lab with the lab-only `--docker` option. Not tested: a Windows client, a
-remote host, SQL Server Browser, SQL Server 2025, Azure SQL.
+the lab with the lab-only `--docker` option. These connection cases were not tested with
+a Windows client, a remote host, SQL Server Browser, SQL Server 2025 or Azure SQL. The checks
+themselves also ran on other versions: see [Tested on](../README.md#tested-on).
 A second lab run with `tlsprotocols = 1.2,1.3` did not accept any connection
 (manual sqlcmd probe as sa; the matrix script stopped at its readiness wait). Mandatory gave `Unable to complete login process due to delay in login response`;
 Strict gave 0x2746. The cause was not proven; issue #878 cites the Microsoft Learn
