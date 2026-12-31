@@ -78,10 +78,15 @@ jobs:
           $s74old = 'not on this version: tempdb metadata memory-optimized needs SQL Server 2019 or later, and backup compression algorithm SQL Server 2022 or later'
           $s72part = 'partly judged: ADR Cleaner Thread Count is not on this version of SQL Server; only ADR Preallocation Factor was judged'
           $s74part = 'partly judged: backup compression algorithm is not on this version of SQL Server; only tempdb metadata memory-optimized was judged'
+          # LocalDB is Express. In 17.0.4025.3 sys.configurations has no row there for 'tempdb metadata memory-optimized'
+          # and 'common criteria compliance enabled', also for an administrator. So S74 and S76 cannot be judged on it.
+          $s74express = 'not judged: this login cannot read exactly one valid tempdb metadata memory-optimized and backup compression algorithm row in sys.configurations'
+          $s76express = 'not judged: this login cannot read one valid static C2 and Common Criteria option row each in sys.configurations'
           $expected = @{
             '13' = @{ S72 = $s72old; S74 = $s74old }
             '14' = @{ S72 = $s72old; S74 = $s74old }
             '15' = @{ S72 = $s72part; S74 = $s74part }
+            '17' = @{ S74 = $s74express; S76 = $s76express }
           }
           # Green needs a PASS for each of these, so a part that did not run cannot look good.
           $need = 'sqlcmd', 'test server', 'reader login', 'refusal without password', 'test names',
@@ -208,6 +213,9 @@ jobs:
             Write-Host '--- sheet step 5: names with letters outside ASCII'
             Show (Sql @('-E', '-b', '-Q', "CREATE DATABASE [$db]"))
             if ($LASTEXITCODE -eq 0) { $ownDb = $true }
+            # LocalDB makes databases with AUTO_CLOSE on. A closed database shows NULL settings, and S59 then cannot judge it.
+            Show (Sql @('-E', '-b', '-Q', "ALTER DATABASE [$db] SET AUTO_CLOSE OFF"))
+            if ($LASTEXITCODE -ne 0) { throw 'AUTO_CLOSE could not be switched off' }
             @'
           DECLARE @t nvarchar(60) = N'K' + NCHAR(252) + N'che_' + NCHAR(24215);
           DECLARE @s nvarchar(max) = N'CREATE TABLE dbo.[' + @t + N'] (a int); ALTER TABLE dbo.[' + @t

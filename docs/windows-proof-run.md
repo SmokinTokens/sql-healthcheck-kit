@@ -6,7 +6,9 @@ but stopped before the test server started: the kit did not know the answer of t
 `--version`. The second run reached the test server, but the SQL login failed: that `sqlcmd` ignores `SQLCMDPASSWORD`
 with `-X1`. The kit now leaves `-X1` out for a SQL login on Windows and gives the same protection itself. The third run made
 a full report with exact names, but it is not green: the checks S59, S74 and S76 were not judged on that LocalDB (17.0,
-Express). The cause is not known yet, so the workflow now also records the rows behind them.
+Express). The fourth run showed why. Express has no row for two of the options that S74 and S76 read, so these two stay not
+judged, and the workflow expects exactly that. For S59 the test database had `AUTO_CLOSE` on and was closed, so the
+workflow now switches that off for its own test database.
 
 The workflow file, this page and the Windows code stay on a branch. They do not go to `main` with this run.
 
