@@ -8,8 +8,7 @@ a97013a80b01f3aaac4fb17e9ef422283f15cb2f (pkg/sqlcmd/format.go, pkg/sqlcmd/sqlcm
   With -W (TrimSpaces) no padding is added. With -h -1 no header lines are printed.
 - EndResultSet: one blank line.
 - MsgRowsAffected: "(1 row affected)" or "(N rows affected)" on its own line.
-- MsgNotice (server PRINT/warnings): the message text on its own line, on stdout.
-- Errors without -r go to stdout too: "Msg N, Level L, State S, Server X, Line n".
+- MsgNotice (server PRINT/warnings) and errors: on stderr, because the runner passes -r1.
 
 Upstream's own tests assert this exact shape, for example
 pkg/sqlcmd/sqlcmd_test.go: "1" + SqlcmdEol + SqlcmdEol + "(1 row affected)" + SqlcmdEol.
@@ -58,9 +57,12 @@ class GoSqlcmdLayoutTests(unittest.TestCase):
         rows = [["CXPACKET", "12.5", "NULL"]]
         self.assertEqual(rows_of(go_output(rows), 3), rows)
 
-    def test_warning_notice_is_not_a_row(self):
+    def test_warning_line_on_stdout_is_refused(self):
+        # With -r1 no server message comes here, so the line can be a part of a name.
         out = go_output([["a", "b"]], notices=["Warning: Null value is eliminated by an aggregate or other SET operation."])
-        self.assertEqual(rows_of(out, 2), [["a", "b"]])
+        d = [0]
+        self.assertEqual(rows_of(out, 2, d), [])
+        self.assertGreater(d[0], 0)
 
     def test_windows_line_endings(self):
         # On Windows go-sqlcmd uses "\r\n" as SqlcmdEol.
@@ -75,15 +77,12 @@ class GoSqlcmdLayoutTests(unittest.TestCase):
         self.assertEqual(rows_of(out, 2, d), [])
         self.assertEqual(d[0], 2)
 
-    def test_non_warning_notice_after_count_disables_count_check(self):
-        # Known gap (same in ODBC): a non-"Warning:" message printed after the count line
-        # hides the count, so rows_of falls back to column-count parsing only. Both the
-        # message and the stranded count line are counted as dropped: the check is
-        # reported as partly unparsable, never silently clean.
+    def test_line_after_the_count_is_refused(self):
+        # The count is not the last line then, so it cannot be trusted, and no row is.
         out = go_output([["a", "b"]]) + "Some server message" + EOL
         d = [0]
-        self.assertEqual(rows_of(out, 2, d), [["a", "b"]])
-        self.assertEqual(d[0], 2)
+        self.assertEqual(rows_of(out, 2, d), [])
+        self.assertGreater(d[0], 0)
 
 
 if __name__ == "__main__":
