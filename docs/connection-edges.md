@@ -88,6 +88,9 @@ the tool stops at start-up with a clear message. A `sqlcmd` that cannot be ident
 `--version` check fails or times out) is refused for a SQL login in the same way. Windows
 authentication with Go `sqlcmd` parses cleanly in offline tests but has no live run yet.
 
+On Windows without WSL, the one `sqlcmd` that was tested is the ODBC `SQLCMD.EXE` 15.0.1300.359, with a
+SQL login and a local SQL Server 17.0 Express. See [Windows without WSL](windows.md).
+
 ## How this was tested
 
 Throwaway SQL Server 2022 container (16.0.4325.4 CU28) with `tcpport = 14333`,

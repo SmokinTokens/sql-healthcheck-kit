@@ -2,7 +2,8 @@
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGES = ("README.md", "docs/checks.md", "docs/safety.md", "docs/lab.md", "docs/compare.md")
+PAGES = ("README.md", "docs/checks.md", "docs/safety.md", "docs/lab.md", "docs/compare.md",
+         "docs/windows.md")
 
 
 def kit_docs():
