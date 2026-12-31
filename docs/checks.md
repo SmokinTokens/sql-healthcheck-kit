@@ -6,6 +6,25 @@ limits, the fix and how it was tested) have their own section below, in ID order
 Back to the [README](../README.md). See also a [sample report](sample.md), and
 [what to check first](inherited-sql-server.md) on a server that you took over.
 
+Missing settings do not by themselves prove that the login needs more rights. A missing or invalid
+`sys.configurations` row stays not judged. S74 and S76 recognize one measured case only: SQL Server
+Express 17.0.4025.3 (`EngineEdition` 4). When its `tempdb metadata memory-optimized` or
+`common criteria compliance enabled` row is absent, the error says **not in this edition**. The other
+option is still assessed when its row is valid. Missing rows on other builds or editions, unknown
+server properties, duplicate rows and invalid values stay unknown. This does not measure feature use,
+backup compression in actual backups, audit delivery or compliance. The edition-specific branches have
+synthetic offline tests; they have not yet been rerun on SQL Server with this code.
+
+S59 names each database whose durability or recovery-target settings are NULL or invalid. If NULL
+settings occur with `AUTO_CLOSE` on, it explains that this is consistent with a database closed by
+`AUTO_CLOSE`, rather than blaming the login. It does not measure closure itself or open the database to
+force settings to load. Other NULL causes and missing database coverage stay unknown. Valid findings
+remain next to the error; no incomplete check becomes clean or fixed in a comparison.
+
+Microsoft Learn: [edition features](https://learn.microsoft.com/en-us/sql/sql-server/editions-and-components-of-sql-server-2025?view=sql-server-ver17),
+[`EngineEdition` and version properties](https://learn.microsoft.com/en-us/sql/t-sql/functions/serverproperty-transact-sql?view=sql-server-ver17),
+and [`sys.databases` NULL values with `AUTO_CLOSE`](https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-databases-transact-sql?view=sql-server-ver17).
+
 ## High
 
 | ID | Check | Severity | Details |

@@ -32,7 +32,8 @@ SELECT 'unknown', 'unknown', 'unknown', 0
 WHERE ISNULL(HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION'), 0) <> 1""",
     "cols": ["object", "name", "algorithm", "key_length"], "severity": "info",
     "unjudged": {"col": "object", "value": "unknown",
-                 "error": "not judged: this login has no VIEW DEFINITION here, so keys and certificates may be hidden"},
+                 "error": "not judged: this login has no VIEW DEFINITION here, so keys and certificates may be "
+                          "hidden"},
     "note": "Public-key objects for your cryptography inventory. RSA of any length is not post-quantum. Do "
             "not drop or replace a certificate or key because of this list: TDE databases and encrypted "
             "backups need it to restore.",
@@ -1543,9 +1544,9 @@ ORDER BY 1, 2""",
         "cols": ["name", "containment", "cda_in_use", "cda_configured", "note"],
         # cda_in_use is '0' or '1' on every real row, so 'unknown' there can only be a sentinel.
         "unjudged": {"col": "cda_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the contained database authentication "
-                              "setting in sys.configurations, or cannot see every database in sys.databases "
-                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: settings metadata is missing or invalid, or database coverage is incomplete; "
+                              "this does not establish a login permission failure. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "low",
         "fix": "Change nothing until each listed database's owner says whether contained users are intended. "
                "Do not turn the server option off as a first step: Microsoft says setting it to 0 disables "
@@ -1596,8 +1597,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'default t
         "cols": ["dt_in_use", "dt_configured", "note"],
         # dt_in_use is '0' or '1' on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "dt_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the default trace enabled setting in "
-                              "sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Ask the instance owner why the default trace is off before changing it: it may have been "
                "turned off on purpose. Microsoft marks the default trace as deprecated and recommends "
@@ -1664,9 +1665,9 @@ ORDER BY 1, 2""",
         "cols": ["name", "scope", "xdb_in_use", "xdb_configured", "note"],
         # xdb_in_use is '0' or '1' on every real row, so 'unknown' there can only be a sentinel.
         "unjudged": {"col": "xdb_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the cross db ownership chaining setting in "
-                              "sys.configurations, or cannot see every database in sys.databases "
-                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: settings metadata is missing or invalid, or database coverage is incomplete; "
+                              "this does not establish a login permission failure. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "medium",
         "fix": "Change nothing until the instance owner and each listed database's owner say whether "
                "cross-database ownership chaining is needed. Do not turn it off as a first step: procedures, "
@@ -1738,9 +1739,10 @@ ORDER BY 1, 2""",
         # scan_in_use is '0' or '1' on every judged row; 'unknown' there means the option or the
         # procedure list could not be read.
         "unjudged": {"col": "scan_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the scan for startup procs setting in "
-                              "sys.configurations, or cannot be shown to see every procedure in master "
-                              "(needs VIEW ANY DEFINITION and no VIEW DEFINITION or CONTROL deny in master)"},
+                     "error": "not judged: the scan for startup procs configuration row is missing or invalid, or "
+                              "procedure visibility in master is not established; a missing row alone does not diagnose "
+                              "login permissions. If procedures are hidden, this login needs VIEW ANY DEFINITION and no "
+                              "VIEW DEFINITION or CONTROL deny in master"},
         "severity": "medium",
         "fix": "Do not unmark or drop a listed procedure at once: it may do needed work at startup (for "
                "example create a global temporary table in tempdb), and something may depend on it. Find its "
@@ -1808,8 +1810,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'optimize 
         "cols": ["optimize_in_use", "optimize_configured", "single_use_mb",
                  "plan_cache_mb", "single_use_pct", "single_use_plans", "note"],
         "unjudged": {"col": "optimize_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the optimize for ad hoc workloads setting "
-                              "in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Treat this as a question for the workload owner, not a setting to flip at once: the plan "
                "cache changes all the time, so read it again at a busy time and on another day before you "
@@ -1857,8 +1859,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'backup ch
         "cols": ["bc_in_use", "bc_configured", "note"],
         # bc_in_use is '0' or '1' on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "bc_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the backup checksum default setting in "
-                              "sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Ask the backup owner first: a job that explicitly says WITH CHECKSUM already uses "
                "checksums. This server default affects only backups that say neither CHECKSUM nor "
@@ -1922,8 +1924,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read priority boost, lightweight pooling, max "
-                              "worker threads or the affinity masks in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "Ask the server owner why each listed option was set before changing anything: some are "
                "set on purpose, for example on Microsoft Support advice or to share a host's CPUs with "
@@ -1989,8 +1991,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read Database Mail XPs or remote access in "
-                              "sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Each listed option may be on by design, so do not turn one off before you know who uses it. "
                "The concern column ranks each row. For external scripts enabled, find who calls "
@@ -2049,8 +2051,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'fill fact
         "cols": ["ff_in_use", "ff_configured", "default_value", "pending", "note"],
         # ff_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "ff_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read the fill factor setting in "
-                              "sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Ask the server owner why the server default was set before changing it: some teams set "
                "a lower default on purpose to leave room for inserts and reduce page splits. Per-index "
@@ -2113,13 +2115,15 @@ FROM sys.databases d
 WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
  AND d.target_recovery_time_in_seconds = 0
 UNION ALL
-SELECT '(not readable)', '(sys.databases)', 'unknown', 'unknown',
- CONCAT(COUNT(*), ' ONLINE user database(s) have no readable or documented delayed durability or target recovery time value (for example closed by AUTO_CLOSE)')
+SELECT d.name, '(sys.databases)', 'unknown', 'unknown',
+ CASE WHEN d.is_auto_close_on = 1
+   AND (d.delayed_durability IS NULL OR d.target_recovery_time_in_seconds IS NULL)
+  THEN 'NULL settings with AUTO_CLOSE ON: consistent with a database closed by AUTO_CLOSE; closure itself not measured; delayed durability or target recovery time unknown'
+  ELSE 'unknown: delayed durability or target recovery time is NULL or undocumented; cause not established' END
 FROM sys.databases d
 WHERE d.database_id > 4 AND d.source_database_id IS NULL AND COALESCE(d.state, -1) = 0
  AND (d.delayed_durability IS NULL OR d.delayed_durability NOT IN (0, 1, 2)
   OR d.target_recovery_time_in_seconds IS NULL OR d.target_recovery_time_in_seconds < 0)
-HAVING COUNT(*) > 0
 UNION ALL
 SELECT '(not visible to this login)', '(sys.databases)', 'unknown', 'unknown',
  CONCAT(COUNT(*), ' database(s) have files in sys.master_files but no sys.databases row this login can see; settings unknown')
@@ -2129,10 +2133,11 @@ HAVING COUNT(*) > 0
 ORDER BY 1, 2""",
         "cols": ["database", "setting", "value", "concern", "note"],
         # concern is 'medium' or 'low' on every real row, so 'unknown' there can only be a sentinel.
-        "unjudged": {"col": "concern", "value": "unknown",
-                     "error": "not judged: this login cannot read the delayed durability or target "
-                              "recovery time of every ONLINE user database in sys.databases, or cannot "
-                              "see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+        "unjudged": {"col": "concern", "value": "unknown", "details": True,
+                     "error": "not judged: database settings are NULL or invalid, or database coverage is incomplete; "
+                              "AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not "
+                              "diagnosed. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "medium",
         "fix": "Change nothing until each listed database's owner says whether the setting is intended: delayed "
                "durability and a fixed checkpoint mode can be deliberate choices for throughput. The concern "
@@ -2224,9 +2229,10 @@ ORDER BY 1, 2""",
         # value is FORCED, ON, PENDING_ON or PENDING_OFF on every real row, so 'unknown' there
         # can only be a sentinel.
         "unjudged": {"col": "value", "value": "unknown",
-                     "error": "not judged: this login cannot read the parameterization, snapshot isolation or "
-                              "read committed snapshot setting of every ONLINE user database in sys.databases, "
-                              "or cannot see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: database settings are NULL or invalid, or database coverage is incomplete; "
+                              "AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not "
+                              "diagnosed. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "low",
         "fix": "Change nothing until each listed database's owner says whether the setting is intended: all three "
                "are often deliberate, and this check only makes them visible. Never turn a listed setting off as "
@@ -2320,9 +2326,10 @@ ORDER BY 1, 2""",
         # feature is one of four fixed labels on every real row, so 'unknown' there can only be a
         # sentinel.
         "unjudged": {"col": "feature", "value": "unknown",
-                     "error": "not judged: this login cannot read the change data capture, publication, merge "
-                              "publication or distributor flag of every ONLINE user database in sys.databases, "
-                              "or cannot see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: database settings are NULL or invalid, or database coverage is incomplete; "
+                              "AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not "
+                              "diagnosed. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "low",
         "fix": "Change nothing until each listed database's owner confirms the feature is intended: change data "
                "capture and replication are usually deliberate, and this check only makes them visible. Never "
@@ -2390,9 +2397,10 @@ ORDER BY 1""",
         # value is ON or 'ON (no effect)' on every real row, so 'unknown' there can only be a
         # sentinel.
         "unjudged": {"col": "value", "value": "unknown",
-                     "error": "not judged: this login cannot read the statistics update settings of every ONLINE "
-                              "user database in sys.databases, or cannot see every database "
-                              "(needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: database settings are NULL or invalid, or database coverage is incomplete; "
+                              "AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not "
+                              "diagnosed. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "low",
         "fix": "Change nothing until each listed database's owner says whether the setting is intended: it is "
                "often deliberate, and this check only makes it visible. Never turn it off as routine cleanup. "
@@ -2459,9 +2467,10 @@ ORDER BY 1, 2""",
         "cols": ["database", "setting", "value", "concern", "note"],
         # concern is 'medium' or 'low' on every real row, so 'unknown' there can only be a sentinel.
         "unjudged": {"col": "concern", "value": "unknown",
-                     "error": "not judged: this login cannot read the auto create statistics or recursive "
-                              "triggers setting of every ONLINE user database in sys.databases, or cannot "
-                              "see every database (needs VIEW ANY DATABASE and VIEW ANY DEFINITION)"},
+                     "error": "not judged: database settings are NULL or invalid, or database coverage is incomplete; "
+                              "AUTO_CLOSE can leave closed databases with NULL settings; login permissions are not "
+                              "diagnosed. "
+                              "If a database is hidden from this login, it needs VIEW ANY DATABASE and VIEW ANY DEFINITION"},
         "severity": "medium",
         "fix": "Change nothing until each listed database's owner says whether the setting is intended; this "
                "check only makes it visible. Record the current value first. AUTO_CREATE_STATISTICS OFF "
@@ -2533,9 +2542,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read network packet size, query governor cost "
-                              "limit, query wait, min memory per query, index create memory or user "
-                              "connections in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "These options are usually changed on purpose, so ask the server owner why each listed option "
                "was set before changing anything. The concern column ranks each row. For user connections, "
@@ -2598,8 +2606,8 @@ WHERE NOT EXISTS (SELECT 1 FROM sys.configurations c2 WHERE c2.name = 'blocked p
         "cols": ["bpt_in_use", "bpt_configured", "default_value", "concern", "pending", "note"],
         # bpt_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "bpt_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read a documented blocked process threshold "
-                              "value in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "Ask the server owner why the threshold was set before changing it: blocked process reports "
                "are usually turned on on purpose, so a monitoring tool, an Extended Events session, a trace "
@@ -2690,8 +2698,8 @@ ORDER BY 1""",
                  "max_memory_configured", "concern", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read documented min server memory, max server "
-                              "memory and cursor threshold values in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "These options are usually set on purpose, so ask the server owner why each listed option was "
                "set before changing anything. The concern column ranks each row. Min server memory equal to or "
@@ -2805,8 +2813,8 @@ ORDER BY 1""",
                  "options_in_use", "options_configured", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read documented user options and remote query "
-                              "timeout values in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "These options are often set on purpose, so ask the server owner why each listed option was set "
                "before changing anything. The concern column ranks each row. User options not 0 (medium): it "
@@ -2894,8 +2902,8 @@ ORDER BY 1""",
                  "language_configured", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented default language and two "
-                              "digit year cutoff value in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "These options are often set on purpose, so ask the server owner why each listed option was set "
                "before changing anything, and find which applications send date strings. Two digit year cutoff: "
@@ -2995,8 +3003,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented remote login timeout, access "
-                              "check cache bucket count and access check cache quota value in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "These options are usually left at their defaults, so ask the server owner why each listed option "
                "was set before changing anything. Remote login timeout 0: logins this server makes to linked "
@@ -3080,8 +3088,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented max text repl size and media "
-                              "retention value in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "These options are usually left at their defaults (max text repl size 65536 bytes, media retention "
                "0 days), so ask the server owner why each listed option was set before changing anything. Media "
@@ -3173,8 +3181,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented automatic soft-NUMA disabled and "
-                              "PH timeout value in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "These options are usually left at their defaults (automatic soft-NUMA disabled 0, PH timeout 60 "
                "seconds), so ask the server owner why each listed option was set before changing anything. "
@@ -3294,8 +3302,8 @@ ORDER BY 1""",
                                "need SQL Server 2019 or later"},
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented ADR Cleaner Thread Count and "
-                              "ADR Preallocation Factor value in sys.configurations"},
+                     "error": "not judged: settings metadata is missing or invalid, or database coverage is incomplete; "
+                              "this does not establish a login permission failure"},
         "severity": "low",
         "fix": "These options are usually left at their defaults (ADR Cleaner Thread Count 1, ADR Preallocation "
                "Factor 4), so ask the server owner why each listed option was set before changing anything. Both "
@@ -3388,8 +3396,8 @@ ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one documented allow polybase export value (and "
-                              "at most one hadoop connectivity value) in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "medium",
         "fix": "Both options are 0 by default and may be on by design, so ask the server owner why each listed "
                "option was set before changing anything, and do not turn one off only because it is listed. The "
@@ -3413,6 +3421,10 @@ ORDER BY 1""",
                "formats, permissions or exported data.",
     },
     {
+        # Missing-row edition diagnosis is limited to Express (EngineEdition 4),
+        # ProductVersion 17.0.4025.3. Other builds/editions remain unknown.
+        # https://learn.microsoft.com/en-us/sql/t-sql/functions/serverproperty-transact-sql
+        # https://learn.microsoft.com/en-us/sql/sql-server/editions-and-components-of-sql-server-2025
         "id": "S74", "title": "Tempdb memory-optimized metadata or backup compression algorithm advisory",
         "area": "Configuration",
         # Read only these two options; require exactly one valid row for each, including total row counts.
@@ -3435,6 +3447,7 @@ FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, C
   CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
  FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') t
 WHERE (t.iu <> 0 OR t.cfg <> 0)
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') = 1
  AND t.iu BETWEEN t.lo AND t.hi AND t.cfg BETWEEN t.lo AND t.hi AND t.dyn IN (0, 1)
 UNION ALL
 SELECT 'backup compression algorithm', CAST(b.iu AS varchar(20)), CAST(b.cfg AS varchar(20)),
@@ -3454,15 +3467,19 @@ FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg, C
   CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
  FROM sys.configurations WHERE name = 'backup compression algorithm') b
 WHERE (b.iu <> 0 OR b.cfg <> 0)
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') = 1
  AND b.iu BETWEEN b.lo AND b.hi AND b.cfg BETWEEN b.lo AND b.hi AND b.dyn IN (0, 1)
 UNION ALL
 SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
  'unknown: tempdb metadata memory-optimized or backup compression algorithm has no single valid sys.configurations row (NULL, outside its own minimum/maximum, or is_dynamic not 0 or 1)'
-WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') <> 1
+WHERE (((SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') <> 1
  OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized'
   AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
   AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
-  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1
+  AND CAST(is_dynamic AS int) IN (0, 1)) <> 1)
+ AND NOT (COALESCE(CAST(SERVERPROPERTY('EngineEdition') AS int), 0) = 4
+ AND COALESCE(CAST(SERVERPROPERTY('ProductVersion') AS varchar(128)), '') = '17.0.4025.3'
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') = 0))
  OR (((SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 1
  OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm'
   AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
@@ -3470,6 +3487,12 @@ WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata mem
   AND CAST(is_dynamic AS int) IN (0, 1)) <> 1)
  AND (COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) <> 15
   OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'backup compression algorithm') <> 0))
+UNION ALL
+SELECT 'tempdb metadata memory-optimized', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'not in this edition: tempdb metadata memory-optimized is absent on SQL Server Express 17.0.4025.3 (EngineEdition 4); that option is not judged; no feature use measured'
+WHERE COALESCE(CAST(SERVERPROPERTY('EngineEdition') AS int), 0) = 4
+ AND COALESCE(CAST(SERVERPROPERTY('ProductVersion') AS varchar(128)), '') = '17.0.4025.3'
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'tempdb metadata memory-optimized') = 0
 UNION ALL
 SELECT '(sys.configurations)', 'absent', 'absent', 'absent', 'absent', 'absent', 'not on this version'
 WHERE COALESCE(CAST(SERVERPROPERTY('ProductMajorVersion') AS int), 0) = 15
@@ -3481,9 +3504,9 @@ ORDER BY 1""",
         "absent_on": {"majors": [13, 14],
                       "error": "not on this version: tempdb metadata memory-optimized needs SQL Server 2019 "
                                "or later, and backup compression algorithm SQL Server 2022 or later"},
-        "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read exactly one valid tempdb metadata memory-optimized "
-                              "and backup compression algorithm row in sys.configurations"},
+        "unjudged": {"col": "value_in_use", "value": "unknown", "details": True,
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "cols": ["option", "value_in_use", "configured", "in_use_detail", "configured_detail", "pending", "note"],
         "severity": "low",
         "fix": "Ask the owner why each option was selected; do not disable solely because it is listed. "
@@ -3579,8 +3602,8 @@ ORDER BY 1""",
                  "pending", "note"],
         # value_in_use is an integer on every real row, so 'unknown' there can only be the sentinel.
         "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one valid openrowset auto_create_statistics value "
-                              "(and at most one column encryption enclave type value) in sys.configurations"},
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         "severity": "low",
         "fix": "Both settings may be deliberate, so ask the server owner why each listed option was set before "
                "changing anything, and do not change one only because it is listed. column encryption enclave "
@@ -3606,6 +3629,10 @@ ORDER BY 1""",
         # Both options are static. No trace files, login statistics or user data are read.
         # https://learn.microsoft.com/sql/database-engine/configure-windows/c2-audit-mode-server-configuration-option
         # https://learn.microsoft.com/sql/database-engine/configure-windows/common-criteria-compliance-enabled-server-configuration-option
+        # Missing-row edition diagnosis is limited to Express (EngineEdition 4),
+        # ProductVersion 17.0.4025.3. Other builds/editions remain unknown.
+        # https://learn.microsoft.com/en-us/sql/t-sql/functions/serverproperty-transact-sql
+        # https://learn.microsoft.com/en-us/sql/sql-server/editions-and-components-of-sql-server-2025
         "id": "S76", "title": "C2 audit mode or Common Criteria enabled or pending",
         "area": "Security",
         "sql": """SELECT 'c2 audit mode', CAST(c.iu AS varchar(20)), CAST(c.cfg AS varchar(20)), '0', 'medium',
@@ -3617,6 +3644,7 @@ FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg,
  CAST(is_dynamic AS int) AS dyn, CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
  FROM sys.configurations WHERE name = 'c2 audit mode') c
 WHERE (c.iu <> 0 OR c.cfg <> 0)
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'c2 audit mode') = 1
  AND c.iu BETWEEN c.lo AND c.hi AND c.cfg BETWEEN c.lo AND c.hi AND c.dyn = 0
 UNION ALL
 SELECT 'common criteria compliance enabled', CAST(c.iu AS varchar(20)), CAST(c.cfg AS varchar(20)), '0', 'low',
@@ -3628,21 +3656,35 @@ FROM (SELECT CAST(value_in_use AS bigint) AS iu, CAST(value AS bigint) AS cfg,
  CAST(is_dynamic AS int) AS dyn, CAST(minimum AS bigint) AS lo, CAST(maximum AS bigint) AS hi
  FROM sys.configurations WHERE name = 'common criteria compliance enabled') c
 WHERE (c.iu <> 0 OR c.cfg <> 0)
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') = 1
  AND c.iu BETWEEN c.lo AND c.hi AND c.cfg BETWEEN c.lo AND c.hi AND c.dyn = 0
 UNION ALL
 SELECT '(sys.configurations)', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
  'unknown: no single valid row for each C2 and Common Criteria option, values outside their own minimum and maximum, or invalid static metadata'
-WHERE (SELECT COUNT(*) FROM sys.configurations WHERE name = 'c2 audit mode') <> 1
- OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') <> 1
- OR (SELECT COUNT(*) FROM sys.configurations
-     WHERE name IN ('c2 audit mode', 'common criteria compliance enabled')
-      AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
-      AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
-      AND CAST(is_dynamic AS int) = 0) <> 2
+WHERE (((SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) = 0) <> 1)
+ AND NOT (COALESCE(CAST(SERVERPROPERTY('EngineEdition') AS int), 0) = 4
+ AND COALESCE(CAST(SERVERPROPERTY('ProductVersion') AS varchar(128)), '') = '17.0.4025.3'
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') = 0))
+ OR ((SELECT COUNT(*) FROM sys.configurations WHERE name = 'c2 audit mode') <> 1
+ OR (SELECT COUNT(*) FROM sys.configurations WHERE name = 'c2 audit mode'
+  AND CAST(value_in_use AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(value AS bigint) BETWEEN CAST(minimum AS bigint) AND CAST(maximum AS bigint)
+  AND CAST(is_dynamic AS int) = 0) <> 1)
+UNION ALL
+SELECT 'common criteria compliance enabled', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
+ 'not in this edition: common criteria compliance enabled is absent on SQL Server Express 17.0.4025.3 (EngineEdition 4); that option is not judged; no feature use measured'
+WHERE COALESCE(CAST(SERVERPROPERTY('EngineEdition') AS int), 0) = 4
+ AND COALESCE(CAST(SERVERPROPERTY('ProductVersion') AS varchar(128)), '') = '17.0.4025.3'
+ AND (SELECT COUNT(*) FROM sys.configurations WHERE name = 'common criteria compliance enabled') = 0
 ORDER BY 1""",
         "cols": ["option", "value_in_use", "configured", "default_value", "concern", "pending", "note"],
-        "unjudged": {"col": "value_in_use", "value": "unknown",
-                     "error": "not judged: this login cannot read one valid static C2 and Common Criteria option row each in sys.configurations"},
+        "unjudged": {"col": "value_in_use", "value": "unknown", "details": True,
+                     "error": "not judged: required sys.configurations rows are missing or invalid; edition or build "
+                              "differences are possible; login permissions are not diagnosed"},
         # Reports and comparisons split S76 by exact option identity: C2 medium,
         # Common Criteria low. Check-level errors retain the medium fallback.
         "severity": "medium",

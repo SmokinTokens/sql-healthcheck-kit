@@ -95,7 +95,9 @@ def test_malformed_catalog_rows_are_not_judged_even_with_valid_duplicate():
     for kw in cases:
         rows = run(**kw)
         assert any(r[1] == 'unknown' for r in rows), kw
-        assert run_check(Conn(rows), check(), 'master') == {'error': check()['unjudged']['error']}, kw
+        got = run_check(Conn(rows), check(), 'master')
+        assert got['error'].startswith(check()['unjudged']['error']), kw
+        assert got['rows'] == [r for r in rows if r[1] != 'unknown'], kw
     assert run(temp=(2, 2), temp_range=(0, 2))[0][1:3] == ['2', '2']
     assert run(extra=[('backup compression default', 1, 1, 1, 0, 1),
                       (TEMP + ' lookalike', 1, 1, 0, 0, 1)]) == []

@@ -44,11 +44,11 @@ def run(dbs=(), hidden=(), system=SYSTEM):
         con.execute("ATTACH DATABASE ':memory:' AS sys")
         con.execute("CREATE TABLE sys.databases (name TEXT, database_id INTEGER, state INTEGER, "
                     "source_database_id INTEGER, delayed_durability INTEGER, "
-                    "target_recovery_time_in_seconds INTEGER)")
+                    "target_recovery_time_in_seconds INTEGER, is_auto_close_on INTEGER)")
         con.execute("CREATE TABLE sys.master_files (database_id INTEGER, file_id INTEGER)")
         rows = list(system) + list(dbs)
         for r in rows:
-            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?)", r)
+            con.execute("INSERT INTO sys.databases VALUES (?, ?, ?, ?, ?, ?, ?)", (*r, 0))
         for dbid in [r[1] for r in rows] + list(hidden):
             for fid in (1, 2):
                 con.execute("INSERT INTO sys.master_files VALUES (?, ?)", (dbid, fid))
@@ -120,8 +120,9 @@ class S59CheckTests(unittest.TestCase):
     def test_unreadable_online_value_is_unknown(self):
         for dd, trt in ((None, 60), (0, None), (3, 60), (-1, 60), (0, -5)):
             rows = run([db("Closed", 5, dd, trt), db("DurForced", 6, 2)])
-            self.assertEqual(rows[0][:4], ["(not readable)", "(sys.databases)", "unknown", "unknown"], (dd, trt))
-            self.assertTrue(rows[0][4].startswith("1 ONLINE user database(s)"), rows[0])
+            unknown = next(r for r in rows if r[3] == "unknown")
+            self.assertEqual(unknown[:4], ["Closed", "(sys.databases)", "unknown", "unknown"], (dd, trt))
+            self.assertIn("cause not established", unknown[4])
             self.assertIn(["DurForced", DD, "FORCED", "medium", NOTE_FORCED], rows)
 
     def test_hidden_database_is_unknown(self):
@@ -131,7 +132,9 @@ class S59CheckTests(unittest.TestCase):
 
     def test_unknown_row_becomes_check_error(self):
         for rows in (run(LAB, hidden=(40,)), run([db("Closed", 5, None, None)])):
-            self.assertEqual(run_check(Conn(rows), S59, "master"), {"error": S59["unjudged"]["error"]})
+            got = run_check(Conn(rows), S59, "master")
+            self.assertTrue(got["error"].startswith(S59["unjudged"]["error"]))
+            self.assertEqual(got["rows"], [r for r in rows if r[3] != "unknown"])
         rows = run(LAB)
         self.assertEqual(run_check(Conn(rows), S59, "master"), {"rows": rows})
 
