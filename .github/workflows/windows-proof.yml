@@ -298,6 +298,17 @@ jobs:
                 if ($e) { $errors++; $new++; Fact 'NEW check error' "$d/${c}: $e" }
               }
             }
+            if ($new -gt 0) {
+              # The rows behind S59, S74 and S76, for the cause. They do not change the verdict.
+              $rows = "SET NOCOUNT ON; SELECT CONCAT(name, ' value ', ISNULL(CAST(value AS varchar(20)), 'NULL'), ' in use ', ISNULL(CAST(value_in_use AS varchar(20)), 'NULL'), ' min ', CAST(minimum AS varchar(20)), ' max ', CAST(maximum AS varchar(20)), ' dynamic ', CAST(is_dynamic AS varchar(5)), ';') FROM sys.configurations WHERE name IN ('c2 audit mode', 'common criteria compliance enabled', 'tempdb metadata memory-optimized', 'backup compression algorithm') ORDER BY name"
+              $dbs = "SET NOCOUNT ON; SELECT CONCAT('id ', database_id, ' state ', state, ' auto close ', is_auto_close_on, ' durability ', ISNULL(CAST(delayed_durability AS varchar(20)), 'NULL'), ' recovery target ', ISNULL(CAST(target_recovery_time_in_seconds AS varchar(20)), 'NULL'), ';') FROM sys.databases WHERE database_id > 4"
+              $env:SQLCMDPASSWORD = $pw
+              foreach ($as in @{ who = 'administrator'; login = @('-E') }, @{ who = 'reader'; login = @('-U', 'hc_reader') }) {
+                Fact "Settings rows, as $($as.who)" (Sql ($as.login + @('-b', '-W', '-h', '-1', '-Q', $rows)))
+                Fact "Database rows, as $($as.who)" (Sql ($as.login + @('-b', '-W', '-h', '-1', '-Q', $dbs)))
+              }
+              Remove-Item Env:SQLCMDPASSWORD
+            }
             # The kit's own count also holds checks that are missing from the file.
             $last = "$($said | Select-Object -Last 1)" | ConvertFrom-Json
             $only = $data.dbs.Count -eq 1 -and $data.dbs[0] -ceq $db -and -not $data.skipped_dbs -and -not $data.restricted_dbs

@@ -4,8 +4,9 @@
 `python -m sqlhc.win_sqlcmd` on a real Windows machine. The first run, on 2026-12-30, passed the offline tests on Windows,
 but stopped before the test server started: the kit did not know the answer of that `sqlcmd` (15.0.1300.359) to
 `--version`. The second run reached the test server, but the SQL login failed: that `sqlcmd` ignores `SQLCMDPASSWORD`
-with `-X1`. The kit now leaves `-X1` out for a SQL login on Windows and gives the same protection itself. No complete run
-exists yet.
+with `-X1`. The kit now leaves `-X1` out for a SQL login on Windows and gives the same protection itself. The third run made
+a full report with exact names, but it is not green: the checks S59, S74 and S76 were not judged on that LocalDB (17.0,
+Express). The cause is not known yet, so the workflow now also records the rows behind them.
 
 The workflow file, this page and the Windows code stay on a branch. They do not go to `main` with this run.
 
