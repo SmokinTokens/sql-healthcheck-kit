@@ -1284,8 +1284,11 @@ the `recovery interval` option or actual recovery times.
 Lab proof 33 (`lab/seed-durability.sql`, `lab/assert-durability.py`) plants DurForced (FORCED),
 DurAllowed (ALLOWED), LegacyCkpt (target `0`) and the DurControl control (defaults) in the throwaway
 container, with no server option change and no `RECONFIGURE`. The assert reads every database's
-settings as sa and checks that every column of the reader's rows matches; the not-judged branches
-have offline tests only.
+settings as sa and checks that every column of the reader's rows matches; it does not cover the
+not-judged branches. On 2027-01-01 two of these gave the expected answers in one lab run each on SQL
+Server 2017, 2019, 2022 and 2025 (Linux containers): a database closed by `AUTO_CLOSE`, and databases
+that the login cannot see. That run has no recorded lab proof. Undocumented values have offline tests
+only.
 
 The sample report shows the lab result: S59 lists `DurAllowed`, `DurForced` and `LegacyCkpt` only.
 

@@ -84,12 +84,13 @@ All lab runs used Microsoft's Linux containers, with one build each of 2017, 201
 | 2017 (CU31) | 81 of 84; S43, S72 and S74 could not be tested in that run |
 
 - **The 2017, 2019 and 2025 results are our own report.** They come from runs that we did on 28 December
-  2026. The output of those runs is not in this repository, so you cannot check it here. Only the 2022 lab
-  proofs are recorded.
+  2026 and 1 January 2027. The output of those runs is not in this repository, so you cannot check it
+  here. Only the 2022 lab proofs are recorded.
 - S72 and S74 changed after that run. A second run of S43, S72 and S74 gave the expected answers on all
   four versions.
-- The queries of S59, S74 and S76 changed again on 30 December 2026. Since then they ran on 2022 and in the
-  two Windows runs below, but not on 2017, 2019 or 2025.
+- The queries of S59, S74 and S76 changed again on 30 December 2026. A third run, on 1 January 2027,
+  tested only these three and gave the expected answers on all four versions. They also ran in the two
+  Windows runs below.
 - **On 2017 and 2019, expect exit code 1.** S72, S74 and S75 read settings that are missing there, so the
   report lists them as check errors. On 2019, S72 and S74 still judge the one setting that exists.
 - On 2017, 2019 and 2025 the lab had no problem to find for S12, S14, S21, S24, S25, S31, S34, S36, S39,
