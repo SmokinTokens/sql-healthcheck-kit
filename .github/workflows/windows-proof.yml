@@ -229,10 +229,10 @@ jobs:
             if ($trust) { $kitTrust = '--trust-cert' }
             if (-not $up) { Result 'test server' $false 'did not answer'; throw 'NOT TESTED: no test server. This says nothing about the kit.' }
             $facts = "SET NOCOUNT ON; SELECT CONCAT(CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)), ', ', CAST(SERVERPROPERTY('Edition') AS varchar(60)), ', engine edition ', CAST(SERVERPROPERTY('EngineEdition') AS varchar(5)), ', Windows login only: ', CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS varchar(5)))"
-            $said = "$(Sql @('-W', '-h', '-1', '-Q', $facts))".Trim()
+            $said = "$(Sql @('-W', '-h', '-1', '-Q', $facts))".Trim(); $code = $LASTEXITCODE
             Fact 'SQL Server' $said
-            Result 'test server' ($said -match '^16\.[\d.]+, Developer Edition \(64-bit\), engine edition 3, Windows login only: 1$') `
-              "$said; certificate trusted without a check: $([bool]$trust)"
+            Result 'test server' ($code -eq 0 -and $said -match '^16\.[\d.]+, Developer Edition \(64-bit\), engine edition 3, Windows login only: 1$') `
+              "exit $code, $said; certificate trusted without a check: $([bool]$trust)"
 
             Write-Host '--- SQL Server Agent'
             if ("$((Get-Service -Name 'SQLSERVERAGENT').Status)" -ne 'Running') { Start-Service -Name 'SQLSERVERAGENT' -ErrorAction Continue }
@@ -243,10 +243,10 @@ jobs:
           WHILE @n < 30 AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE program_name LIKE N'SQLAgent%')
           BEGIN WAITFOR DELAY '00:00:02'; SET @n += 1; END;
           SELECT CONCAT('sessions ', COUNT(*)) FROM sys.dm_exec_sessions WHERE program_name LIKE N'SQLAgent%';
-          '@
+          '@; $code = $LASTEXITCODE
             $s = Get-Service -Name 'SQLSERVERAGENT'
-            Result 'agent service' ("$($s.Status) $($s.StartType)" -eq 'Running Automatic' -and "$said" -match 'sessions [1-9]') `
-              "service $($s.Status), start $($s.StartType), $said"
+            Result 'agent service' ($code -eq 0 -and "$($s.Status) $($s.StartType)" -eq 'Running Automatic' -and "$said" -match 'sessions [1-9]') `
+              "service $($s.Status), start $($s.StartType), $said, exit $code"
 
             Write-Host '--- a separate Windows user without administrator rights'
             if ($reader -notmatch '^[A-Za-z0-9-]+\\hc[0-9a-f]{12}$') { throw "the computer name does not fit in the SQL of this test: $reader" }
