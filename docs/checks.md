@@ -4,7 +4,8 @@ Every check the kit runs. The first tables list them by severity. Checks with mo
 limits, the fix and how it was tested) have their own section below, in ID order.
 
 Back to the [README](../README.md). See also a [sample report](sample.md), and
-[what to check first](inherited-sql-server.md) on a server that you took over.
+[what to check first](inherited-sql-server.md) on a server that you took over, and
+[what to check before you leave SQL Server 2017](sql-server-2017-end-of-support.md).
 
 Missing settings do not by themselves prove that the login needs more rights. A missing or invalid
 `sys.configurations` row stays not judged. S74 and S76 recognize one measured case only: SQL Server
