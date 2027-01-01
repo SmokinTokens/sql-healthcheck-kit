@@ -77,6 +77,9 @@ def utf8_console():
     the output stays. Without a console there is nothing to set, and there each answer was
     wrong, so the kit refuses it.
 
+    Gives "utf-8", "none" without a console, or "refused" when Windows did not set the page.
+    After "refused" no query may be sent: its answer could hold changed names.
+
     All programs in one window share the code page. While the block runs, they see UTF-8. A
     program that sets another page then can spoil the answer of a running query, also in a way
     that no check sees ("?" for a letter). Two runs that end in the wrong order can leave the
@@ -84,13 +87,16 @@ def utf8_console():
     """
     k = _kernel32()
     old = k.GetConsoleOutputCP() if k else 0  # 0: no console
+    state = "none"
     if old:
-        k.SetConsoleOutputCP(65001)
+        state = "utf-8" if k.SetConsoleOutputCP(65001) and k.GetConsoleOutputCP() == 65001 else "refused"
     try:
-        yield
+        yield state
     finally:
         if old:
             k.SetConsoleOutputCP(old)
+            if k.GetConsoleOutputCP() != old:
+                print(f"note: this window did not get its old code page back; to set it, type: chcp {old}", file=sys.stderr)
 
 
 def find(sqlcmd):
@@ -232,11 +238,15 @@ class WindowsSqlcmd(runner.Sqlcmd):
         self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SQLCMD", "OSQL"))}
         if not windows_auth:
             self.env["SQLCMDPASSWORD"] = os.environ["SQLCMDPASSWORD"]
-        self.encoding_ok = False
+        self.encoding_ok, self.console = False, None
 
     def query(self, sql, db="master"):
         # Set again for each query: another program in the window can change it between two.
-        with utf8_console():
+        with utf8_console() as state:
+            if state == "refused":
+                return 1, "", "Windows did not set this console window to UTF-8, so names cannot be trusted; no query sent"
+            if state != self.console:  # the test text was right for another console only
+                self.encoding_ok, self.console = False, state
             return self._query(sql, db)
 
     def _query(self, sql, db):
