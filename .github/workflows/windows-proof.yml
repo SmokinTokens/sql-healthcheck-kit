@@ -64,8 +64,8 @@ jobs:
         shell: pwsh
         run: |
           foreach ($f in @('sqlhc/label.py', $env:LABEL_PY), @('sqlhc/win_private.py', $env:WIN_PRIVATE_PY)) {
-            $is = "$(git hash-object --no-filters $f[0])"
-            if ($is -cne $f[1]) { throw "NOT TESTED: $($f[0]) is $is, not the file of commit $env:LABEL_COMMIT" }
+            $is = "$(git hash-object --no-filters $f[0])"; $code = $LASTEXITCODE
+            if ($code -ne 0 -or $is -cne $f[1]) { throw "NOT TESTED: git exit $code, $($f[0]) is $is, not the file of commit $env:LABEL_COMMIT" }
           }
           "label files as in commit $env:LABEL_COMMIT"
           # These tests start Windows PowerShell 5.1. It cannot load its own modules with the PSModulePath of PowerShell 7,
@@ -699,7 +699,9 @@ jobs:
 
             Part 'label: run as administrator' { LabelRun 'label: run as administrator' (Join-Path $first 'new') $false }
             Part 'label: rights, made by the administrator' {
-              $me = [regex]::Match("$(Native (Join-Path $env:SystemRoot 'System32\whoami.exe') @('/user', '/fo', 'csv', '/nh'))", 'S-1-5-21-[\d-]+').Value
+              $said = "$(Native (Join-Path $env:SystemRoot 'System32\whoami.exe') @('/user', '/fo', 'csv', '/nh'))"; $code = $LASTEXITCODE
+              $me = [regex]::Match($said, 'S-1-5-21-[\d-]+').Value
+              if ($code -ne 0 -or -not $me) { throw "whoami exit $code, says: $said" }
               LabelRights 'label: rights, made by the administrator' $list $me
             }
             Part 'label: other user' {
@@ -755,18 +757,29 @@ jobs:
           finally {
             Write-Host '--- clean up only what this run made'
             Remove-Item Env:HC_PW -ErrorAction SilentlyContinue
+            # The search, the copy of the report and the clean up are apart, so a fault in one does not stop the next one.
+            # A file that cannot be read counts as a fault, not as a file without the password.
+            function Search($files) {
+              foreach ($f in $files) {
+                try { if (Select-String -LiteralPath $f.FullName -SimpleMatch $pw -Quiet) { 'password' } } catch { 'not readable' }
+              }
+            }
             try {
-              $all = @(Get-ChildItem $run -Recurse -File)
-              $hits = @($all | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch $pw -Quiet })
-              if ($all) { Result 'password search' ($hits.Count -eq 0) "$($all.Count) files, $($hits.Count) with the password" }
-              if ($hits.Count -eq 0 -and (Test-Path (Join-Path $mine 'out-win'))) {
-                Copy-Item (Join-Path $mine 'out-win' '*') $keep
+              $all = @(Get-ChildItem $run -Recurse -File); $found = @(Search $all)
+              if ($all) {
+                Result 'password search' ($found.Count -eq 0) ("$($all.Count) files, $(@($found -eq 'password').Count) with the password, " +
+                  "$(@($found -eq 'not readable').Count) not readable")
               }
+            }
+            catch { Result 'password search' $false "stopped: $($_.Exception.Message)" }
+            try {
+              # Only the report of the kit is kept, and only after a look at each of its files.
+              $all = @(if (Test-Path -LiteralPath $out) { Get-ChildItem $out -Recurse -File })
+              if ($all -and @(Search $all).Count -eq 0) { Copy-Item (Join-Path $out '*') $keep }
+            }
+            catch { Result 'copy of the report' $false $_.Exception.Message }
+            try {
               $codes = @()
-              if ($ownDisk) {
-                "select vdisk file=`"$disk`"", 'detach vdisk' | Set-Content (Join-Path $run 'detach.txt') -Encoding ascii
-                Show (Native 'diskpart.exe' @('/s', (Join-Path $run 'detach.txt'))); $codes += $LASTEXITCODE
-              }
               if ($ownAgent) {
                 Show (SqlFile 'agent-remove.sql' @"
           USE msdb;
@@ -796,6 +809,10 @@ jobs:
               if ($ownUser) {
                 Remove-LocalUser -Name $short
                 if (Get-LocalUser -Name $short -ErrorAction SilentlyContinue) { $codes += 96 }
+              }
+              if ($ownDisk) {
+                "select vdisk file=`"$disk`"", 'detach vdisk' | Set-Content (Join-Path $run 'detach.txt') -Encoding ascii
+                Show (Native 'diskpart.exe' @('/s', (Join-Path $run 'detach.txt'))); $codes += $LASTEXITCODE
               }
               Remove-Item -Recurse -Force -LiteralPath $run, $media
               Result 'clean up' (-not ($codes -ne 0)) ("made and removed: Windows user $ownUser, its login $ownLogin, database $ownDb, Agent parts $ownAgent, disk file $ownDisk; " +

@@ -172,7 +172,7 @@ are complete.
 | You see | It means | Do |
 |---|---|---|
 | Green | The kit works on the versions in the record, inside the limits above | Keep the record. Then change the docs in a separate pull request |
-| `NOT TESTED` | No test server, so nothing is known about the kit | `gh run rerun RUN_ID --failed`. After three times, stop and read the log |
+| `NOT TESTED` | This part did not run, and the text says why. Other parts keep their own result. At `run stopped` there was no test server, so nothing is known about the health check | `gh run rerun RUN_ID --failed`. After three times, stop and read the log |
 | `media` FAIL | A file is not the one we know. Nothing was started | Find out why before you change a hash. A new hash needs a new look at the file |
 | `setup` FAIL | SQL Server did not install | Read the setup summary in the log. This is not about the kit |
 | `agent service` or `agent jobs` FAIL | Agent did not start or did not run the jobs | This is about the test server. The Agent checks prove nothing then |
@@ -188,6 +188,7 @@ are complete.
 | `label: other user` FAIL | Read the two answers first. `read` at the list: another user can read the real names. `refused` at the control file: the test shows nothing | For the first one: serious, do not release the label tool for Windows |
 | `label: FAT32 drive` or `label: network share` with `NOT TESTED` | The machine did not make the drive, or has no such share | This is about the machine, not the tool |
 | `Run the label tests that need real Windows, as administrator` is red | A test failed or was skipped | Read the test name in the log of the other job |
+| `password search` FAIL with files that are not readable | Those files were not searched. The report is kept only if all its own files were searched and are clean | Find out which part left such a file |
 | `password search` or `command lines` FAIL with the password | Serious | Do not release. The password opened only this machine, which is gone |
 | Only `offline tests on Windows` is red | A test does not fit Windows, or the kit has a fault there | Read each failed test before you say which one |
 
