@@ -71,6 +71,13 @@ how to read them and what to remove before you share them.
 
 - Windows has no `/dev/stdin`, so the SQL of each check goes to `sqlcmd` in a short-lived file in a new
   temporary folder. The file holds only the kit's own SQL: no password and no data from the server.
+- While it runs, it sets the output code page of the console window to UTF-8 (65001), and it puts the old
+  one back at the end, also after an error. Without a console it sets nothing. All programs in one window
+  share the code page, so do not start other programs in that window during a run. A program that changes
+  the code page while a query runs can spoil that answer. The tool refuses bytes that are not UTF-8, but
+  a letter that the other code page does not have can arrive as `?`, which the tool cannot see. If two
+  runs share a window and end in the wrong order, or if the process is killed, the window can stay in
+  UTF-8. `chcp` shows the code page and sets it.
 - With a SQL login, `sqlcmd` runs without `-X1`, because `SQLCMD.EXE` 15.0.1300.359 ignores
   `SQLCMDPASSWORD` with it. The tool gives the same protection itself: it gives `sqlcmd` no `SQLCMD*` or
   `OSQL*` setting except the password, and it refuses SQL with a line that `sqlcmd` would run as its own

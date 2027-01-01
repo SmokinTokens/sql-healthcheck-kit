@@ -11,7 +11,13 @@ holds only the kit's own SQL: never a password and never server data.
 
 This is a separate entry point with the same options as python3 -m sqlhc. runner.py does
 not know it, so the Linux and macOS path cannot change.
+
+The output code page of the console window is set to UTF-8 (65001) while the kit runs, and
+the old one is put back after it. It belongs to the window, not to this program: see
+utf8_console() and docs/windows.md.
 """
+import contextlib
+import ctypes
 import os
 import re
 import shutil
@@ -45,6 +51,42 @@ _NO_VALUE = re.compile(r"^Sqlcmd: Error: '-' or '/' does not have an associated 
 
 def on_windows():
     return os.name == "nt"
+
+
+def _kernel32():
+    """The two console calls of Windows, or None where there are none."""
+    load = getattr(ctypes, "WinDLL", None)
+    if load is None:
+        return None
+    k = load("kernel32", use_last_error=True)
+    k.GetConsoleOutputCP.argtypes, k.GetConsoleOutputCP.restype = [], ctypes.c_uint
+    k.SetConsoleOutputCP.argtypes, k.SetConsoleOutputCP.restype = [ctypes.c_uint], ctypes.c_int
+    return k
+
+
+@contextlib.contextmanager
+def utf8_console():
+    """Set the output code page of the console to UTF-8 for this block, then put the old one back.
+
+    A run on Windows refused the first query of a new console: its output was not valid UTF-8
+    although -f o:65001 was given. The console code page is the likely cause, not a proven one,
+    so every check of the output stays. Without a console there is nothing to set: each sqlcmd
+    then gets a console of its own, which this cannot reach.
+
+    All programs in one window share the code page. While the block runs, they see UTF-8. A
+    program that sets another page then can spoil the answer of a running query, also in a way
+    that no check sees ("?" for a letter). Two runs that end in the wrong order can leave the
+    window in UTF-8. A killed process puts nothing back.
+    """
+    k = _kernel32()
+    old = k.GetConsoleOutputCP() if k else 0  # 0: no console
+    if old:
+        k.SetConsoleOutputCP(65001)
+    try:
+        yield
+    finally:
+        if old:
+            k.SetConsoleOutputCP(old)
 
 
 def find(sqlcmd):
@@ -189,6 +231,11 @@ class WindowsSqlcmd(runner.Sqlcmd):
         self.encoding_ok = False
 
     def query(self, sql, db="master"):
+        # Set again for each query: another program in the window can change it between two.
+        with utf8_console():
+            return self._query(sql, db)
+
+    def _query(self, sql, db):
         runner.guard(sql)
         if not runner.DB_NAME_OK.match(db):
             return 1, "", f"database name refused: {db!r}"
@@ -212,7 +259,8 @@ def main(argv=None):
         raise SystemExit("on Windows the kit needs Python %d.%d or newer" % MIN_PYTHON)
     print(NOTICE, file=sys.stderr)
     runner.Sqlcmd = WindowsSqlcmd
-    return runner.main(argv)
+    with utf8_console():
+        return runner.main(argv)
 
 
 if __name__ == "__main__":
