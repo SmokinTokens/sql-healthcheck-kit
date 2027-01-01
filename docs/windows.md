@@ -200,9 +200,10 @@ names the database and `AUTO_CLOSE`. The script then switched `AUTO_CLOSE` off f
 
 ### The label tool
 
-Two runs on 31 December 2026, on English Windows Server 2025 with Python 3.13 and a local NTFS drive. The first
-run used an invented report, the second one the report of the SQL Server 2022 Developer run above. An automated
-script ran the tool as an administrator and as a Windows user without administrator rights:
+Tested on 31 December 2026, on English Windows Server 2025 with Python 3.13 and a local drive. The first run used
+an invented report and did not record the file system of the drive. A later run used the report of the SQL Server
+2022 Developer test above, and its drive was NTFS. An automated script ran the tool as an administrator and as a
+Windows user without administrator rights:
 
 - The list had the three entries that this page names, and no more. Windows itself was asked.
 - Another Windows user without administrator rights could not read the list of the administrator, also
