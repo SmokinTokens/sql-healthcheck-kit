@@ -196,7 +196,9 @@ The tool then stops and asks you to choose that database with `--database` and t
   certificates;
 - job names, query text, and drive or mount point names;
 - the instance name, which can be part of the service name in S36 and S47;
-- the text under "Check errors", which can hold any name, also the server name.
+- the text under "Check errors", which can hold any name, also the server name. One exception: the error of
+  S59 lists databases, and they get their labels there too. If the tool cannot tell for sure where a name
+  ends, it leaves the databases and causes out of that error and says so.
 
 It prints where a labelled name is still in the files, for example in query text. It also
 looks for the name without the spaces at its start and end, but it cannot find a short form or another
