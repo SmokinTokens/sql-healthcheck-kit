@@ -282,10 +282,10 @@ class PageTests(unittest.TestCase):
         flat = " ".join(part.split())
         self.assertIn("python -m sqlhc.label report-myserver --out ", part)
         self.assertIn("```powershell", part)
-        for fact in ("has not run on real Windows yet", "FAT32", "network", "icacls", "another drive", "copy",
+        for fact in ("was tested in one Windows setup only", "FAT32", "network", "icacls", "another drive", "copy",
                      "administrator", "OneDrive"):
             self.assertIn(fact, flat)
-        self.assertIn("has not run on real Windows yet", label.WINDOWS_NOTE)
+        self.assertIn("tested in one setup only", label.WINDOWS_NOTE)
         self.assertIn("The label tool", page.split("**Not covered:**")[1])
         self.assertNotIn("is not for Windows", page)
 

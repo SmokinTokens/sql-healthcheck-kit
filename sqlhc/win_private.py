@@ -1,6 +1,7 @@
 """A new file on Windows that only this user, administrators and the system can read.
 
-NOT YET RUN ON REAL WINDOWS. The tests run on Linux with fake answers; see docs/windows.md.
+TESTED IN ONE SETUP ONLY, on 31 December 2026: English Windows Server 2025, Python 3.13, a local
+NTFS drive. Most tests run on Linux with fake answers of Windows. See docs/windows.md.
 
 sqlhc/label.py uses it for the list with the real names. Windows has no Unix file mode, so the
 file gets an access list of its own. That list is set in the call that makes the file, so there
