@@ -182,6 +182,13 @@ Use this kit when you may not install code on a server (a client's box, a locked
 production server, an audit) and want a short, read-only report you can hand to a
 non-DBA. Use the First Responder Kit for deeper tuning and troubleshooting.
 
+## Want us to read the results for you?
+
+You run the kit yourself. If you would like a written review of its results, ask Smokin' Tokens at
+<https://smokintokens.codes/services/>. We never connect to your server. Scope, data handling and
+cost are agreed before any work starts. Never send passwords, connection strings, results or
+database data with your request.
+
 ## Tests
 
 ```sh
