@@ -69,8 +69,9 @@ how to read them and what to remove before you share them.
 
 ## Put labels on names
 
-**This tool has not run on real Windows yet.** Its Windows part was tested on Linux with fake answers of
-Windows. Check the rights of the list yourself, as shown below, or use the tool in WSL.
+**This tool was tested in one Windows setup only.** Read
+[what was tested](#the-label-tool). Check the rights of the list yourself, as shown below, or use the
+tool in WSL.
 
 The label tool replaces database names before you share a report.
 [The guide for your DBA](run-the-collector.md#put-labels-on-names-optional-tool) explains its options and
@@ -165,6 +166,25 @@ names the database and `AUTO_CLOSE`. The script then switched `AUTO_CLOSE` off f
 - SQL Server other than 17.0 Express.
 - Windows 10 or 11, a Windows user without administrator rights, and a server with many databases.
 - The `-C` and `--trust-cert` options, and a comparison of two runs.
-- The label tool: it has not run on real Windows yet.
 - Whether each check finds a problem there. The only planted problem was one untrusted constraint
   (check D04).
+
+### The label tool
+
+One run on 31 December 2026, on English Windows Server 2025 with Python 3.13 and a local NTFS drive. The
+report in this run was invented. An automated script ran the tool as an administrator and as a Windows user
+without administrator rights:
+
+- The list had the three entries that this page names, and no more. Windows itself was asked.
+- Another Windows user without administrator rights could not read the list of the administrator, also
+  not after a move on the same drive.
+- An existing file was refused and not opened.
+- The tool refused a FAT32 drive, a network share and a hidden stream of a file, and left nothing behind.
+- An interruption, started by the test program, left no file behind.
+
+**Not covered:**
+
+- Windows 10 or 11, or another Windows language.
+- A list on a second NTFS drive.
+- Ctrl+C typed in a real console window.
+- A normal window of a user who is also an administrator.

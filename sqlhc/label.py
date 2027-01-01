@@ -41,7 +41,7 @@ UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs; in 
 MISSING = {"S06": "NULL", "S13": "NULL", "S14": "?", "S48": "NULL"}
 # From 3.13 on, os.mkdir(mode=0o700) makes a private folder on Windows too; before that the mode is ignored.
 WINDOWS_PYTHON = (3, 13)
-WINDOWS_NOTE = ("  Note: this tool has not run on real Windows yet. Look at the rights of the list with icacls, "
+WINDOWS_NOTE = ("  Note: on Windows this tool was tested in one setup only. Look at the rights of the list with icacls, "
                 "as docs/windows.md shows.")
 # The collector stores what S59 could not judge as one text: START; NAME: CAUSE; NAME: CAUSE. These are its causes.
 S59_START = next(c for c in SERVER_CHECKS if c["id"] == "S59")["unjudged"]["error"] + "; "
