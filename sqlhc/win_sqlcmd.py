@@ -96,7 +96,9 @@ def utf8_console():
         if old:
             k.SetConsoleOutputCP(old)
             if k.GetConsoleOutputCP() != old:
-                print(f"note: this window did not get its old code page back; to set it, type: chcp {old}", file=sys.stderr)
+                # A closed error output must not hide the result or the first error.
+                with contextlib.suppress(OSError, ValueError):
+                    print(f"note: this window did not get its old code page back; to set it, type: chcp {old}", file=sys.stderr)
 
 
 def find(sqlcmd):

@@ -605,6 +605,27 @@ class ConsoleTests(unittest.TestCase):
             pass
         self.assertEqual(said.getvalue(), "")
 
+    def test_a_refusal_counts_also_when_the_page_is_utf8_already(self):
+        conn = self.start(65001)
+        self.console.refuses = (65001,)
+        self.assertEqual(conn.query("SELECT 1")[:2], (1, ""))
+        self.assertEqual(self.seen, [])
+
+    def test_a_note_that_cannot_be_written_hides_nothing(self):
+        for broken in (BrokenPipeError("closed"), ValueError("closed file")):
+            for end in (None, OSError("x"), KeyboardInterrupt()):
+                self.start()
+                self.console.refuses = (437,)
+                with mock.patch.object(win_sqlcmd.sys, "stderr", mock.Mock(**{"write.side_effect": broken})):
+                    try:
+                        with win_sqlcmd.utf8_console():
+                            if end:
+                                raise end
+                        self.assertIsNone(end)
+                    except (OSError, KeyboardInterrupt) as e:
+                        self.assertIs(e, end)
+                mock.patch.stopall()
+
     def test_no_console_is_not_an_error(self):
         conn = self.start(0)
         self.assertEqual(conn.query("SELECT 1")[0], 0)
