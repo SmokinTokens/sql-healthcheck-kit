@@ -3,6 +3,7 @@
 These tests run on Linux with fake answers of Windows. They prove what the tool does with an answer.
 They do not prove what a real Windows answers: only RealWindowsTests does, and it is skipped elsewhere.
 """
+import dis
 import json
 import ntpath
 import os
@@ -153,7 +154,8 @@ class PrivatePlaceTests(WindowsCase):
         undo = {n for n, text in enumerate(self.source(), label.save.__code__.co_firstlineno)
                 if "except BaseException" in text or "_undo(" in text or text.strip() == "raise"
                 or "raise LabelError" in text}
-        lines = {n for _, _, n in label.save.__code__.co_lines() if n} - undo - {label.save.__code__.co_firstlineno}
+        # dis, not code.co_lines(): that one is new in Python 3.10.
+        lines = {n for _, n in dis.findlinestarts(label.save.__code__) if n} - undo - {label.save.__code__.co_firstlineno}
         for line in sorted(lines):
             with self.subTest(line=line):
                 if self.ctrl_c_at(line):
