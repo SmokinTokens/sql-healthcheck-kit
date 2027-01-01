@@ -600,14 +600,16 @@ jobs:
 
             Write-Host '--- the real run as the Windows user, with a look at the command lines'
             $stop = [System.Threading.ManualResetEventSlim]::new($false)
-            $watch = Start-ThreadJob -ArgumentList $pw, $stop, "`"$sqlcmd`" --version" -ScriptBlock {
+            # Python puts quotes around a program path only when it holds a space or a tab.
+            $ask = if ($sqlcmd -match '[ \t]') { "`"$sqlcmd`" --version" } else { "$sqlcmd --version" }
+            $watch = Start-ThreadJob -ArgumentList $pw, $stop, $ask -ScriptBlock {
               param($p, $stop, $ask)
               $seen = 0; $hidden = 0; $bad = 0; $sqlLogin = 0; $version = 0; $first = ''
               while (-not $stop.IsSet) {
                 foreach ($x in Get-CimInstance Win32_Process -Filter "Name='sqlcmd.exe'") {
                   if (-not $x.CommandLine) { $hidden++; continue }
                   if ($x.CommandLine.Contains($p)) { $bad++ }
-                  # The kit asks once which sqlcmd this is. That call connects to nothing, so it has no login option.
+                  # The kit asks which sqlcmd this is. That call connects to nothing, so it has no login option.
                   if ($x.CommandLine.Trim() -eq $ask) { $version++; continue }
                   $seen++
                   if ($x.CommandLine -cnotmatch '\s-E(\s|$)' -or $x.CommandLine -cmatch '\s-U') {
@@ -622,9 +624,10 @@ jobs:
             $code = $LASTEXITCODE
             $stop.Set()
             Show $said
-            $w = Receive-Job $watch -Wait
-            Result 'command lines' ($w -and $w.seen -gt 0 -and $w.bad -eq 0 -and $w.sqlLogin -eq 0) `
-              ("sqlcmd seen $($w.seen) times with a query, $($w.version) times with --version only, not readable $($w.hidden), " +
+            # Exactly one result: PowerShell compares a list item by item, so one clean item could hide a bad one.
+            $all = @(Receive-Job $watch -Wait); $w = $all[0]
+            Result 'command lines' ($all.Count -eq 1 -and $w.seen -gt 0 -and $w.bad -eq 0 -and $w.sqlLogin -eq 0) `
+              ("results $($all.Count), 1 needed; sqlcmd seen $($w.seen) times with a query, $($w.version) times with --version only, not readable $($w.hidden), " +
                "with the password $($w.bad), not with a Windows login $($w.sqlLogin) $($w.first). Samples only")
 
             $json = Join-Path $out 'results.json'
