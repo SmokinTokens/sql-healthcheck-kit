@@ -157,6 +157,8 @@ It does **not** show:
 - **Stand-ins on Linux.** The real PowerShell block ran with stand-ins for Windows, setup and `sqlcmd`, once for each planted
   fault. This shows how the workflow judges. **It does not show that Windows, setup, Agent or the Windows login work.** An
   earlier rehearsal passed, and the real run then failed.
+- **The console calls of the fix have not run on a real console.** Under Wine a new console had no code page, so only the
+  path without a console ran there. The tests on Linux use a stand-in for the two calls.
 - **The label tool under Wine**, a Windows look-alike on Linux, with Python 3.13 for Windows. The calls to Windows have the
   right form there. Wine does not keep the protection of the list, so it cannot show that the list is private.
 - **A real SQL Server 2022 Developer with Agent, in a Linux container.** The SQL of the workflow ran there: rights, jobs,
