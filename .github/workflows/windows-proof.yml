@@ -1,5 +1,5 @@
-# One test of sqlhc/win_sqlcmd.py on a real Windows machine with a throwaway SQL Server 2022 Developer,
-# SQL Server Agent and a Windows login.
+# One test of sqlhc/win_sqlcmd.py and sqlhc/label.py on a real Windows machine with a throwaway SQL Server 2022
+# Developer, SQL Server Agent and a Windows login.
 # How to start it, how to read it and how to undo it: docs/windows-proof-run.md
 name: Windows proof
 
@@ -10,6 +10,12 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The label tool that this run is about: the commit, and the git hash of its two files there. Other files stop the run.
+  LABEL_COMMIT: 5cd67315f9d7bb3d48cc8ea636bf00af11fca856
+  LABEL_PY: 977daab1ca442c9121c3eb22d791e7108d2c7b8f
+  WIN_PRIVATE_PY: 88bcbdab53e09b6dbd2f1c32b0040b80ae0f673a
 
 jobs:
   offline-tests:
@@ -34,7 +40,8 @@ jobs:
         shell: pwsh
         run: python -m pip install --disable-pip-version-check pytest==9.0.2
       # Left out: tests that start bash, or a fake sqlcmd that is a "#!" script. Windows cannot start those.
-      # Also the tests of sqlhc.label: it saves its list only where Unix file rights keep it private.
+      # Also tests/test_label.py: it looks at Unix mode bits, symbolic links and names that differ only in case.
+      # RealWindowsTests has a step of its own below, because a skipped test must be red there.
       - name: Run offline tests
         shell: pwsh
         env:
@@ -50,7 +57,29 @@ jobs:
           --deselect=tests/test_win_sqlcmd.py::StartTests
           --deselect=tests/test_win_sqlcmd.py::EncodingTests
           --deselect=tests/test_win_sqlcmd.py::MainTests::test_uses_the_windows_class_and_says_not_proven
+          --deselect=tests/test_label_windows.py::RealWindowsTests
           -k "not (run_lab_syntax or sa_read_charset or seed_and_wiring_guard_scope or baseline_seed_and_main_collection)"
+      - name: Run the label tests that need real Windows, as administrator
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          foreach ($f in @('sqlhc/label.py', $env:LABEL_PY), @('sqlhc/win_private.py', $env:WIN_PRIVATE_PY)) {
+            $is = "$(git hash-object --no-filters $f[0])"
+            if ($is -cne $f[1]) { throw "NOT TESTED: $($f[0]) is $is, not the file of commit $env:LABEL_COMMIT" }
+          }
+          "label files as in commit $env:LABEL_COMMIT"
+          # These tests start Windows PowerShell 5.1. It cannot load its own modules with the PSModulePath of PowerShell 7,
+          # and Python passes that on (Microsoft: about_PSModulePath).
+          Remove-Item Env:PSModulePath
+          $global:LASTEXITCODE = 99
+          $said = @(python tests/test_label_windows.py -v RealWindowsTests 2>&1 | ForEach-Object { "$_" })
+          $code = $LASTEXITCODE
+          $said
+          # With a skipped test the last line is "OK (skipped=...)", and the exit code is 0 too.
+          if ($code -ne 0 -or $said -cnotcontains 'OK' -or -not ($said -cmatch '^Ran 3 tests in ')) {
+            "FAIL: not all 3 tests passed, exit $code"
+            exit 1
+          }
 
   proof:
     name: real run on Windows
@@ -81,7 +110,10 @@ jobs:
           $need = 'media', 'setup', 'sqlcmd', 'test server', 'agent service', 'windows user', 'same rights', 'reader login',
             'refusal of an administrator', 'test names', 'agent jobs', 'byte order mark', 'real run', 'names', 'failed job',
             'job without schedule', 'operator', 'agent running', 'agent stopped', 'command lines', 'leftovers',
-            'password search', 'clean up'
+            'password search', 'clean up', 'label: files', 'label: real Windows tests as the Windows user',
+            'label: run as administrator', 'label: rights, made by the administrator', 'label: other user',
+            'label: other user after a move', 'label: run as the Windows user', 'label: rights, made by the Windows user',
+            'label: FAT32 drive', 'label: network share', 'label: hidden stream'
           # Microsoft's own files. The .exe also has a signature of Microsoft. The .box has none, so only its hash protects it.
           $from = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25'
           $files = [ordered]@{
@@ -99,6 +131,8 @@ jobs:
           $media = Join-Path $env:RUNNER_TEMP "sqlhc-media-$id"
           $server = 'localhost'; $db = "sqlhc_names_$id"
           $short = "hc$id"; $reader = "$env:COMPUTERNAME\$short"
+          $out = Join-Path $mine 'out-win'  # the report of the kit
+          $disk = Join-Path $media 'proof.vhd'; $ownDisk = $false; $labelOk = $false
           $ownUser = $false; $ownAcl = $false; $ownSqlLogin = $false; $ownLogin = $false; $ownDb = $false; $ownAgent = $false
           $user = $null; $cred = $null; $sqlcmd = $null
           $trust = @(); $kitTrust = ''
@@ -135,7 +169,8 @@ jobs:
             $global:LASTEXITCODE = 99
             $o = Join-Path $mine 'stdout.txt'; $e = Join-Path $mine 'stderr.txt'
             $settings = @{ TEMP = "$mine"; TMP = "$mine"; USERPROFILE = "$mine"; APPDATA = "$mine"; LOCALAPPDATA = "$mine"
-              USERNAME = $short; PYTHONPATH = (Get-Location).Path }
+              USERNAME = $short; PYTHONPATH = (Get-Location).Path
+              PSModulePath = $null }  # removes it: Windows PowerShell cannot use the one of PowerShell 7
             $p = Start-Process -FilePath $file -ArgumentList $arguments -Credential $cred -WorkingDirectory (Get-Location).Path `
               -Environment $settings -RedirectStandardOutput $o -RedirectStandardError $e -Wait -PassThru
             $global:LASTEXITCODE = $p.ExitCode
@@ -151,6 +186,34 @@ jobs:
             Fact 'Code page' (Native 'chcp.com' @())
             Fact 'Python' (Native 'python' @('--version'))
             Fact 'PowerShell' $PSVersionTable.PSVersion
+
+            $other = @()
+            foreach ($f in @('sqlhc/label.py', $env:LABEL_PY), @('sqlhc/win_private.py', $env:WIN_PRIVATE_PY)) {
+              $is = "$(Native 'git' @('hash-object', '--no-filters', $f[0]))"
+              if ($LASTEXITCODE -ne 0 -or $is -cne $f[1]) { $other += "$($f[0]) is $is" }
+            }
+            $labelOk = $other.Count -eq 0
+            Result 'label: files' $labelOk "commit $env:LABEL_COMMIT; different: $($other.Count) $other"
+            if (-not $labelOk) { throw 'NOT TESTED: the label tool here is not the one that this run is about.' }
+
+            Write-Host '--- a separate Windows user without administrator rights'
+            if ($reader -notmatch '^[A-Za-z0-9-]+\\hc[0-9a-f]{12}$') { throw "the computer name does not fit in the SQL of this test: $reader" }
+            $secret = ConvertTo-SecureString $pw -AsPlainText -Force
+            $user = New-LocalUser -Name $short -Password $secret -Description 'sql-healthcheck-kit test, temporary'
+            $ownUser = $true
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user  # Users
+            $cred = [pscredential]::new($reader, $secret)
+            $sid = "$($user.SID)"
+            $ownAcl = $true
+            $codes = @()
+            Show (Native 'icacls.exe' @((Get-Location).Path, '/grant', "*${sid}:(OI)(CI)RX", '/T', '/Q')); $codes += $LASTEXITCODE
+            Show (Native 'icacls.exe' @($run, '/grant', "*${sid}:(OI)(CI)RX", '/Q')); $codes += $LASTEXITCODE
+            Show (Native 'icacls.exe' @($mine, '/grant', "*${sid}:(OI)(CI)M", '/Q')); $codes += $LASTEXITCODE
+            $said = "$(AsReader (Join-Path $env:SystemRoot 'System32\whoami.exe') '/groups')"; $code = $LASTEXITCODE
+            # S-1-5-32-545 is Users, S-1-5-32-544 is Administrators.
+            $plainUser = $said.Contains('S-1-5-32-545') -and -not $said.Contains('S-1-5-32-544')
+            Result 'windows user' ($code -eq 0 -and $plainUser -and -not ($codes -ne 0)) `
+              "whoami exit $code, in Users and not in Administrators: $plainUser, folder rights: $codes"
 
             # SQL Server cannot start on a disk with sectors above 4 KB, and some of these machines have one.
             $sector = Native 'fsutil' @('fsinfo', 'sectorinfo', $env:SystemDrive)
@@ -247,25 +310,6 @@ jobs:
             $s = Get-Service -Name 'SQLSERVERAGENT'
             Result 'agent service' ($code -eq 0 -and "$($s.Status) $($s.StartType)" -eq 'Running Automatic' -and "$said" -match 'sessions [1-9]') `
               "service $($s.Status), start $($s.StartType), $said, exit $code"
-
-            Write-Host '--- a separate Windows user without administrator rights'
-            if ($reader -notmatch '^[A-Za-z0-9-]+\\hc[0-9a-f]{12}$') { throw "the computer name does not fit in the SQL of this test: $reader" }
-            $secret = ConvertTo-SecureString $pw -AsPlainText -Force
-            $user = New-LocalUser -Name $short -Password $secret -Description 'sql-healthcheck-kit test, temporary'
-            $ownUser = $true
-            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user  # Users
-            $cred = [pscredential]::new($reader, $secret)
-            $sid = "$($user.SID)"
-            $ownAcl = $true
-            $codes = @()
-            Show (Native 'icacls.exe' @((Get-Location).Path, '/grant', "*${sid}:(OI)(CI)RX", '/T', '/Q')); $codes += $LASTEXITCODE
-            Show (Native 'icacls.exe' @($run, '/grant', "*${sid}:(OI)(CI)RX", '/Q')); $codes += $LASTEXITCODE
-            Show (Native 'icacls.exe' @($mine, '/grant', "*${sid}:(OI)(CI)M", '/Q')); $codes += $LASTEXITCODE
-            $said = "$(AsReader (Join-Path $env:SystemRoot 'System32\whoami.exe') '/groups')"; $code = $LASTEXITCODE
-            # S-1-5-32-545 is Users, S-1-5-32-544 is Administrators.
-            $plainUser = $said.Contains('S-1-5-32-545') -and -not $said.Contains('S-1-5-32-544')
-            Result 'windows user' ($code -eq 0 -and $plainUser -and -not ($codes -ne 0)) `
-              "whoami exit $code, in Users and not in Administrators: $plainUser, folder rights: $codes"
 
             Write-Host '--- the rights of grant-reader.sql, and the same rights for the Windows user'
             function Rights($name) {
@@ -460,7 +504,6 @@ jobs:
               }
               "$seen $hidden $bad $sqlLogin"
             }
-            $out = Join-Path $mine 'out-win'
             $said = AsReader 'python' "-m sqlhc.win_sqlcmd --server $server --windows-auth --sqlcmd `"$sqlcmd`" --out `"$out`" $kitTrust"
             $code = $LASTEXITCODE
             $stop.Set()
@@ -548,14 +591,166 @@ jobs:
             Result 'agent stopped' ($code -eq 0 -and -not $s47.error -and $have -ceq ('SQL Server Agent (MSSQLSERVER), Stopped, Automatic, ' +
               'reported state is not Running: scheduled jobs (backups, maintenance) and alerts may not run until it is')) "exit $code; S47: $have $($s47.error)"
 
-            # PLACE FOR THE LABEL TOOL: steps that run sqlhc.label on $json come here, and their part names go into $need.
-
             Write-Host '--- leftovers'
             $left = @(Get-ChildItem $env:TEMP, $mine -Filter 'sqlhc-*' -Directory | Where-Object { $_.FullName -notin $run, $media })
             Result 'leftovers' ($left.Count -eq 0) "$($left.Count) sqlhc-* folders in TEMP"
           }
           catch {
             Result 'run stopped' $false $_.Exception.Message
+          }
+
+          # The label tool. Its own try, and one for each part: it also runs when the SQL Server part stopped, and a fault here
+          # hides no other result.
+          try {
+            Write-Host '--- the label tool'
+            if (-not $labelOk) { throw 'NOT TESTED: other files' }
+            if (-not $cred) { throw 'NOT TESTED: there is no separate Windows user' }
+            function Part($name, $body) { try { & $body } catch { Result $name $false "stopped: $($_.Exception.Message)" } }
+            function Json($file) { Get-Content -LiteralPath $file -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable }
+            function LabelRun($name, $new, $asReader) {
+              $said = if ($asReader) { AsReader 'python' "-m sqlhc.label `"$source`" --out `"$new`" --all-databases" }
+                else { Native 'python' @('-m', 'sqlhc.label', $source, '--out', $new, '--all-databases') }
+              $code = $LASTEXITCODE
+              Show $said
+              if ($code -ne 0) { Result $name $false "exit $code, says: $said"; return }
+              $files = @(Get-ChildItem -LiteralPath $new -Name | Sort-Object) -join ' '
+              $before = @((Json (Join-Path $source 'results.json')).dbs); $after = @((Json (Join-Path $new 'results.json')).dbs)
+              $names = (Json "$new-labels-DO-NOT-SEND.json").databases
+              $real = @($before | Where-Object { -not $names.Contains($_) }).Count + @($after | Where-Object { $_ -cnotmatch '^DB\d+$' }).Count
+              Result $name ($files -ceq 'report.html report.md results.json' -and $before.Count -gt 0 -and
+                $after.Count -eq $before.Count -and $real -eq 0) "exit $code; $files; databases $($before.Count), without a label $real"
+            }
+            # What Windows itself says about the list. Nothing here comes from the label tool.
+            function LabelRights($name, $list, $owner) {
+              $k = [System.Security.Principal.SecurityIdentifier]
+              $a = Get-Acl -LiteralPath $list
+              Fact "Rights of the list ($name)" $a.Sddl
+              $is = $a.GetOwner($k).Value
+              $have = @($a.GetAccessRules($true, $true, $k) | ForEach-Object {
+                "$($_.IdentityReference.Value) $($_.AccessControlType) $($_.FileSystemRights), inherited $($_.IsInherited)" } | Sort-Object) -join '; '
+              # S-1-5-18 is the system, S-1-5-32-544 is Administrators.
+              $want = @('S-1-5-18', 'S-1-5-32-544', $owner | ForEach-Object { "$_ Allow FullControl, inherited False" } | Sort-Object) -join '; '
+              $said = @(Native 'icacls.exe' @($list)); $code = $LASTEXITCODE
+              Show $said
+              # The command from docs/windows.md: three entries, each with (F) and without (I).
+              $all = @($said -match ':\(').Count; $full = @($said -match ':\(F\)\s*$').Count
+              Result $name ($is -ceq $owner -and $a.AreAccessRulesProtected -and $have -ceq $want -and $code -eq 0 -and $all -eq 3 -and $full -eq 3) `
+                "owner $is, wanted $owner; protected $($a.AreAccessRulesProtected); $have; icacls exit $code, entries $all, with only (F) $full"
+            }
+            function LabelRefuses($name, $list, $text) {
+              $new = Join-Path $run "refused-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+              $said = Native 'python' @('-m', 'sqlhc.label', $source, '--out', $new, '--all-databases', '--list', $list)
+              $code = $LASTEXITCODE
+              Show $said
+              $left = [int][System.IO.File]::Exists($list) + [int][System.IO.Directory]::Exists($new)
+              Result $name ($code -eq 2 -and "$said".Contains($text) -and $left -eq 0) "exit $code, left behind $left, says: $said"
+            }
+
+            $source = $out
+            if (-not (Test-Path -LiteralPath (Join-Path $out 'results.json'))) {
+              # So the answer about the label tool is not lost. The run is red anyway, because "real run" has no PASS.
+              $source = Join-Path $run 'invented'
+              New-Item -ItemType Directory -Path $source | Out-Null
+              @'
+          import json, sys
+          sys.path.insert(0, "tests")
+          from test_label import run
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(run(), f)
+          '@ | Set-Content (Join-Path $run 'invented.py') -Encoding ascii
+              Show (Native 'python' @((Join-Path $run 'invented.py'), (Join-Path $source 'results.json')))
+            }
+            Fact 'Report for the label tool' $(if ($source -eq $out) { 'the report of this run' } else { 'invented, because this run made no report' })
+
+            Part 'label: real Windows tests as the Windows user' {
+              Fact 'Python as the Windows user' (AsReader 'python' '--version')
+              $said = @(AsReader 'python' 'tests/test_label_windows.py -v RealWindowsTests'); $code = $LASTEXITCODE
+              Show $said
+              foreach ($l in $said -cmatch '^test_') { Fact 'Test as the Windows user' $l }
+              # With a skipped test the line is "OK (skipped=...)", and the exit code is 0 too.
+              Result 'label: real Windows tests as the Windows user' ($code -eq 0 -and $said -ccontains 'OK' -and
+                @($said -cmatch '^Ran 3 tests in ').Count -eq 1) "exit $code; $(@($said -cmatch '^(Ran |OK|FAILED)') -join ', ')"
+            }
+
+            # The separate user can read everything in $run. So the list of the administrator is closed only by its own rights.
+            $first = Join-Path $run 'label-admin'; $moved = Join-Path $run 'label-moved'
+            $list = Join-Path $first 'new-labels-DO-NOT-SEND.json'; $movedList = Join-Path $moved 'list.json'; $copy = Join-Path $moved 'copy.json'
+            New-Item -ItemType Directory -Path $first, $moved | Out-Null
+            'control' | Set-Content (Join-Path $first 'control.txt') -Encoding ascii
+            'control' | Set-Content (Join-Path $moved 'control.txt') -Encoding ascii
+            @'
+          import subprocess, sys
+          for path in sys.argv[1:]:
+              try:
+                  with open(path, "rb") as f:
+                      said = "read %d" % len(f.read())
+              except OSError as e:
+                  said = "refused %s" % e.errno
+              print(said, "icacls", subprocess.run(["icacls.exe", path], capture_output=True).returncode)
+          '@ | Set-Content (Join-Path $run 'reads.py') -Encoding ascii
+            # One line for each file. 13 is "permission denied" in Python. A file that is not there gives 2, and that proves nothing.
+            function Reads($files) {
+              $quoted = @((Join-Path $run 'reads.py')) + $files | ForEach-Object { '"' + $_ + '"' }
+              $said = @(AsReader 'python' ($quoted -join ' '))
+              if ($LASTEXITCODE -ne 0 -or $said.Count -ne $files.Count) { throw "the look at the files failed: $said" }
+              $said
+            }
+            $mayRead = '^read [1-9]\d* icacls 0$'; $mayNot = '^refused 13 icacls [1-9]\d*$'
+
+            Part 'label: run as administrator' { LabelRun 'label: run as administrator' (Join-Path $first 'new') $false }
+            Part 'label: rights, made by the administrator' {
+              $me = [regex]::Match("$(Native (Join-Path $env:SystemRoot 'System32\whoami.exe') @('/user', '/fo', 'csv', '/nh'))", 'S-1-5-21-[\d-]+').Value
+              LabelRights 'label: rights, made by the administrator' $list $me
+            }
+            Part 'label: other user' {
+              $control, $it = Reads @((Join-Path $first 'control.txt'), $list)
+              Result 'label: other user' ($control -cmatch $mayRead -and $it -cmatch $mayNot) "control file: $control; list: $it"
+            }
+            Part 'label: other user after a move' {
+              $was = (Get-Acl -LiteralPath $list).Sddl
+              Copy-Item -LiteralPath $list -Destination $copy
+              Move-Item -LiteralPath $list -Destination $movedList
+              $same = (Get-Acl -LiteralPath $movedList).Sddl -ceq $was
+              $control, $it, $second = Reads @((Join-Path $moved 'control.txt'), $movedList, $copy)
+              Fact 'A copy of the list in that folder, for the other user' $second
+              Result 'label: other user after a move' ($control -cmatch $mayRead -and $it -cmatch $mayNot -and $same) `
+                "control file: $control; list: $it; same rights as before: $same"
+            }
+
+            Part 'label: run as the Windows user' { LabelRun 'label: run as the Windows user' (Join-Path $mine 'label-new') $true }
+            Part 'label: rights, made by the Windows user' {
+              LabelRights 'label: rights, made by the Windows user' (Join-Path $mine 'label-new-labels-DO-NOT-SEND.json') $sid
+            }
+
+            Part 'label: FAT32 drive' {
+              if (Test-Path -LiteralPath 'X:\') { throw 'NOT TESTED: this machine has a drive X: before the run' }
+              @"
+          create vdisk file="$disk" maximum=256 type=expandable
+          select vdisk file="$disk"
+          attach vdisk
+          create partition primary
+          format fs=fat32 quick label=PROOF
+          assign letter=X
+          "@ | Set-Content (Join-Path $run 'disk.txt') -Encoding ascii
+              Show (Native 'diskpart.exe' @('/s', (Join-Path $run 'disk.txt'))); $code = $LASTEXITCODE
+              $script:ownDisk = Test-Path -LiteralPath $disk
+              $is = if ($code -eq 0) { "$((Get-Volume -DriveLetter X).FileSystem)" } else { 'no drive' }
+              if ($is -ne 'FAT32') { throw "NOT TESTED: no FAT32 drive, diskpart exit $code, $is" }
+              LabelRefuses 'label: FAT32 drive' 'X:\list.json' 'this drive has no access rights'
+            }
+            Part 'label: network share' {
+              $share = $run -replace '^([A-Za-z]):', '\\localhost\$1$$'
+              if (-not (Test-Path -LiteralPath $share)) { throw "NOT TESTED: $share cannot be reached" }
+              LabelRefuses 'label: network share' (Join-Path $share 'share-list.json') 'it is not on a local drive'
+            }
+            Part 'label: hidden stream' {
+              $notes = Join-Path $run 'notes.txt'
+              'notes' | Set-Content $notes -Encoding ascii
+              LabelRefuses 'label: hidden stream' "${notes}:list.json" '--list: use an ordinary path'
+            }
+          }
+          catch {
+            Result 'label: stopped' $false $_.Exception.Message
           }
           finally {
             Write-Host '--- clean up only what this run made'
@@ -568,6 +763,10 @@ jobs:
                 Copy-Item (Join-Path $mine 'out-win' '*') $keep
               }
               $codes = @()
+              if ($ownDisk) {
+                "select vdisk file=`"$disk`"", 'detach vdisk' | Set-Content (Join-Path $run 'detach.txt') -Encoding ascii
+                Show (Native 'diskpart.exe' @('/s', (Join-Path $run 'detach.txt'))); $codes += $LASTEXITCODE
+              }
               if ($ownAgent) {
                 Show (SqlFile 'agent-remove.sql' @"
           USE msdb;
@@ -599,7 +798,7 @@ jobs:
                 if (Get-LocalUser -Name $short -ErrorAction SilentlyContinue) { $codes += 96 }
               }
               Remove-Item -Recurse -Force -LiteralPath $run, $media
-              Result 'clean up' (-not ($codes -ne 0)) ("made and removed: Windows user $ownUser, its login $ownLogin, database $ownDb, Agent parts $ownAgent; " +
+              Result 'clean up' (-not ($codes -ne 0)) ("made and removed: Windows user $ownUser, its login $ownLogin, database $ownDb, Agent parts $ownAgent, disk file $ownDisk; " +
                 "exit codes: $codes. SQL Server and the Windows profile folder of that user stay until GitHub deletes the machine")
             }
             catch { Result 'clean up' $false $_.Exception.Message }
@@ -608,12 +807,13 @@ jobs:
           if ($leak) { Result 'password search' $false 'a program printed the password; the line was left out' }
           $missing = @($need | Where-Object { $results[$_] -notlike 'PASS*' })
           $green = $missing.Count -eq 0 -and -not ($results.Values -like 'FAIL*')
-          $lines = @('# Windows proof run: SQL Server Agent and a Windows login', '') + $record + @('', '| Part | Result |', '|---|---|')
+          $lines = @('# Windows proof run: SQL Server Agent, a Windows login and the label tool', '') + $record + @('', '| Part | Result |', '|---|---|')
           foreach ($k in $need + @($results.Keys | Where-Object { $_ -notin $need })) {
             $v = if ($results[$k]) { $results[$k] } else { 'NOT SHOWN' }
             $lines += "| $k | $($v.Replace('|', '\|')) |"
           }
-          $lines += '', 'Not covered: a domain login, a remote server, another Windows language, Windows PowerShell 5.1, updates for SQL Server 2022, a compare with a run from Linux.'
+          $lines += '', 'Not covered: a domain login, a remote server, another Windows language, Windows PowerShell 5.1, updates for SQL Server 2022, a compare with a run from Linux.',
+            'Not covered for the label tool: a list on a second NTFS drive, Python older than 3.13, a real Ctrl+C in a console, a normal window of a user who is an administrator, Windows 10 or 11.'
           $lines | Set-Content (Join-Path $keep 'record.md') -Encoding utf8
           $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
           Write-Host "missing or failed: $($missing -join ', ')"
