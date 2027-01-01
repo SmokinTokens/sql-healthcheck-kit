@@ -1,13 +1,17 @@
 # Windows proof run: SQL Server Agent, a Windows login and the label tool
 
-This page and `.github/workflows/windows-proof.yml` prepare one run of `python -m sqlhc.win_sqlcmd` on a GitHub Windows
-machine. **This run has not happened yet.**
+This page and `.github/workflows/windows-proof.yml` prepare a run of `python -m sqlhc.win_sqlcmd` on a GitHub Windows
+machine.
 
 An earlier run, on 30 December 2026, was green for one setup: a SQL login on LocalDB (SQL Server 17.0 Express). See
 [what was tested](windows.md#what-was-tested). This run is for a setup that is closer to a company server: a full SQL Server
 2022 with SQL Server Agent, and a Windows login without administrator rights.
 
-The same run tries `python -m sqlhc.label`, which has not run on real Windows before. See [The label tool](#the-label-tool).
+The first run of this page, on 31 December 2026, was red: the kit refused its first query with `sqlcmd output is not valid
+UTF-8` and made no report. Its label tool parts passed, with an invented report. **The run with the fix has not happened
+yet.** See [The first query of a new console](#the-first-query-of-a-new-console).
+
+The same run tries `python -m sqlhc.label` again. See [The label tool](#the-label-tool).
 
 The workflow file and this page stay on a branch. They do not go to `main`.
 
@@ -68,11 +72,30 @@ All names are invented. No mail is sent, and no Database Mail is set up.
 | Agent is stopped at the end | S47 | `Stopped`, `Automatic` and the note for that |
 | A table and a constraint with letters outside ASCII | D04 | Both names, exactly |
 
+## The first query of a new console
+
+The likely cause of the red run, **not a proven one**: the first `sqlcmd` of a new console writes in the old code page of
+that console, although `-f o:65001` is given. The fix in `sqlhc/win_sqlcmd.py` sets the output code page of the console to
+65001 while the kit runs, and puts the old one back. The run checks the guess before it relies on it, once as the
+administrator and once as the Windows user, each time in new consoles.
+
+| Part in the record | What happens | Must show |
+|---|---|---|
+| `console: diagnosis` | The test query of the kit 3 times in one new console, without the fix: code page as it comes, 437, 1252, 65001, and once more with no console at all. For each call the record has the raw bytes and `GetConsoleOutputCP` before and after | All calls ran. Right or wrong answers are recorded, not judged |
+| `console: old code` | The first query with `sqlhc/win_sqlcmd.py` of public `main` (`e8f89f38`), start page 437 | Refused: `not valid UTF-8` |
+| `console: new code` | The first query with the file of this branch, start page 437 | Exit 0, `sqlcmd` started in page 65001, page 437 again afterwards |
+
+If `console: old code` is red because the old file was **not** refused, the guess is wrong, or the fault needs more than a
+new console. Then the fix is not shown to help, whatever the other parts say. Read the lines of `console: diagnosis`.
+
+The fix cannot help a program that has no console: there is no code page to set, and each `sqlcmd` gets a console of its
+own. The line `three none` of the record shows what happens then.
+
 ## The label tool
 
-The label tool writes the real names to a list that only the user, the administrators and Windows itself may read. Until now
-only fake answers of Windows were tested. This run is about the files `sqlhc/label.py` and `sqlhc/win_private.py` of commit
-`5cd67315f9d7bb3d48cc8ea636bf00af11fca856`. The record names that commit. The run stops at the start when one of the two files
+The label tool writes the real names to a list that only the user, the administrators and Windows itself may read. This run
+is about the files `sqlhc/label.py` and `sqlhc/win_private.py` of commit
+`0df42fc43cbc7f594cf403aff1f340be73c20b3d`. The record names that commit. The run stops at the start when one of the two files
 is different, before it makes a user or installs anything.
 
 The steps use the report of this run. When there is no report, they use an invented one, and the record says so. The run is red
@@ -87,6 +110,7 @@ others or hide the results of SQL Server Agent.
 | `label: rights, made by the administrator`, `label: rights, made by the Windows user` | `Get-Acl` and `icacls` on the list | Owner is that user, protected, three entries with full rights, none from the folder |
 | `label: other user` | The Windows user opens the list of the administrator, and a control file next to it | He reads the control file. The list and its rights are closed to him |
 | `label: other user after a move` | The same after a move to another folder on that drive | Still closed, with the same rights. What he can do with a copy is recorded, not judged |
+| `label: drive` | `Get-Volume` for the file of each list: the administrator's and the Windows user's | NTFS for both |
 | `label: FAT32 drive` | `--list` on a small FAT32 disk file, mounted as `X:` | Exit 2 with the reason, nothing left behind |
 | `label: network share` | `--list` on `\\localhost\C$\...` | Exit 2 with the reason, nothing left behind |
 | `label: hidden stream` | `--list notes.txt:list.json` | Exit 2 with the reason, nothing left behind |
@@ -105,6 +129,7 @@ For the versions in the record only:
 - The kit makes a full report with a Windows login that has no administrator rights, on a full SQL Server 2022 Developer.
 - The rights of `sql/grant-reader.sql` are enough for that, also for the Agent tables.
 - The four Agent checks above show what was planted, and leave out the cases that are in order.
+- The old code is refused on the first query of a new console in code page 437, and the new code is not, in the same run.
 - The label tool works for an administrator and for a user without administrator rights, with Python 3.13 on Windows Server
   2025. Its list is closed to another normal user, also after a move on the same drive.
 - The label tool refuses a list on FAT32, on a share and in a hidden stream, and leaves nothing behind.
@@ -143,8 +168,8 @@ It does **not** show:
 1. If `main` has changed since this branch was made, bring it in first, so that the result is about that code. A new test that
    starts bash or needs Unix file rights must also go on the list of left-out tests in the workflow.
 2. Run `python3 -m pytest -q tests`. All tests must pass.
-3. Read the difference to `main`. It must hold only the workflow, this page and, until it is on `main`, the label tool of the
-   commit above. All of it becomes public with the push.
+3. Read the difference to `main`. It must hold only the workflow, this page, the console fix with its test and its lines in
+   `docs/windows.md`, and, until it is on `main`, the label tool of the commit above. All of it becomes public with the push.
 4. Read the license terms above.
 
 ## Start it once
@@ -180,6 +205,9 @@ are complete.
 | `same rights` FAIL | `sql/grant-reader.sql` and the grants in the workflow differ | Read the lines `Right that only one of them has`. Correct the workflow |
 | `failed job`, `job without schedule`, `operator`, `agent running` or `agent stopped` FAIL | A check does not show what was planted | Maybe a fault in the kit. Compare the rows in `results.json` with the table above |
 | `NEW check error` | A check gave an error | Find the cause first: the record has the settings as both users see them. Put it on the list only if it is right for this version |
+| `console: old code` FAIL | The old file was not refused, or was not the expected file | See [The first query of a new console](#the-first-query-of-a-new-console). Do not merge the fix as the answer to the red run |
+| `console: new code` FAIL | The first query is still refused, or the old code page did not come back | The fix is not enough. Read the bytes and the code pages in the record |
+| `console: diagnosis` FAIL | A call did not run, or a start page was not set | Read the `console:` and `probe failed:` lines |
 | `MARK: ALWAYS` or `MARK: SOME` | This sqlcmd writes a byte order mark | Do not make the code drop it: a name can start with the same character |
 | `MARK: NOT KNOWN` | Fewer than five good answers, or no report | Not a pass. Read the `kit:` and `raw:` lines in the log |
 | `command lines` FAIL with 0 seen | The look at the processes proved nothing | Not a pass. Find out why no process was seen |

@@ -13,9 +13,12 @@ permissions:
 
 env:
   # The label tool that this run is about: the commit, and the git hash of its two files there. Other files stop the run.
-  LABEL_COMMIT: 5cd67315f9d7bb3d48cc8ea636bf00af11fca856
-  LABEL_PY: 977daab1ca442c9121c3eb22d791e7108d2c7b8f
-  WIN_PRIVATE_PY: 88bcbdab53e09b6dbd2f1c32b0040b80ae0f673a
+  LABEL_COMMIT: 0df42fc43cbc7f594cf403aff1f340be73c20b3d
+  LABEL_PY: 88bf08954eead0f0fea6f45021a701e8161c3bb7
+  WIN_PRIVATE_PY: 8ebaca00e4d35b1ca83ef9ff127993f03bb96f33
+  # The sqlhc/win_sqlcmd.py that a run on Windows refused: a commit of public main, and the git hash of the file there.
+  OLD_COMMIT: e8f89f38ab44cbba99a28a03043888175986f4c6
+  OLD_WIN_SQLCMD: 938a89d707077135c444cb460eee5930c0f2dbab
 
 jobs:
   offline-tests:
@@ -94,6 +97,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: 0  # the run also needs the old file of OLD_COMMIT
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
@@ -108,12 +112,13 @@ jobs:
           $expected = @{}
           # Green needs a PASS for each of these, so a part that did not run cannot look good.
           $need = 'media', 'setup', 'sqlcmd', 'test server', 'agent service', 'windows user', 'same rights', 'reader login',
-            'refusal of an administrator', 'test names', 'agent jobs', 'byte order mark', 'real run', 'names', 'failed job',
+            'refusal of an administrator', 'test names', 'agent jobs', 'console: diagnosis', 'console: old code',
+            'console: new code', 'byte order mark', 'real run', 'names', 'failed job',
             'job without schedule', 'operator', 'agent running', 'agent stopped', 'command lines', 'leftovers',
             'password search', 'copy of the report', 'clean up', 'label: files', 'label: real Windows tests as the Windows user',
             'label: run as administrator', 'label: rights, made by the administrator', 'label: other user',
             'label: other user after a move', 'label: run as the Windows user', 'label: rights, made by the Windows user',
-            'label: FAT32 drive', 'label: network share', 'label: hidden stream'
+            'label: drive', 'label: FAT32 drive', 'label: network share', 'label: hidden stream'
           # Microsoft's own files. The .exe also has a signature of Microsoft. The .box has none, so only its hash protects it.
           $from = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25'
           $files = [ordered]@{
@@ -458,6 +463,107 @@ jobs:
             # 0 = failed, 1 = succeeded. The second job shows that Agent can run a job, so the failure is the planned one.
             Result 'agent jobs' ($code -eq 0 -and $ended -ceq "ended proof_fails_$id 0, ended proof_works_$id 1") "exit $code; $ended"
 
+            # A run refused the first query of a new console: not valid UTF-8. The likely cause is the console code page.
+            # "three" sends the kit's test query 3 times in one new console, without the fix, and shows whether that is
+            # so. "old" and "new" are the first query of the kit with the file of OLD_COMMIT and with the present one.
+            Write-Host '--- the first query of a new console, without and with the fix'
+            try {
+              $old = Join-Path $run 'old'; $zip = Join-Path $run 'old.zip'
+              Show (Native 'git' @('archive', '--format=zip', '-o', $zip, $env:OLD_COMMIT, 'sqlhc'))
+              if ($LASTEXITCODE -ne 0) { throw "git archive of $env:OLD_COMMIT exit $LASTEXITCODE" }
+              Expand-Archive -LiteralPath $zip -DestinationPath $old
+              $is = "$(Native 'git' @('hash-object', '--no-filters', (Join-Path $old 'sqlhc' 'win_sqlcmd.py')))"
+              $oldFile = $LASTEXITCODE -eq 0 -and $is -ceq $env:OLD_WIN_SQLCMD
+              @'
+          import contextlib, ctypes, subprocess, sys
+
+          def child(folder, server, sqlcmd, trust, mode, page):
+              sys.path.insert(0, folder)
+              from sqlhc import win_sqlcmd
+              kernel = ctypes.WinDLL("kernel32")
+              if page.isdigit():  # the start page, set as chcp sets it
+                  kernel.SetConsoleCP(int(page))
+                  kernel.SetConsoleOutputCP(int(page))
+              calls, real = [], subprocess.run
+              def run(cmd, **kw):
+                  before = kernel.GetConsoleOutputCP()
+                  r = real(cmd, **kw)
+                  if "-i" in cmd:
+                      calls.append((r.returncode, before, kernel.GetConsoleOutputCP(), r.stdout))
+                  return r
+              subprocess.run = run
+              conn = win_sqlcmd.WindowsSqlcmd(server, windows_auth=True, trust_cert=trust == "1", sqlcmd=sqlcmd)
+              if mode == "three":
+                  win_sqlcmd.utf8_console = contextlib.nullcontext  # without the fix
+                  conn.encoding_ok = True  # send each query, also when an answer is refused
+                  for _ in range(3):
+                      conn.query(win_sqlcmd.ENCODING_SQL)
+                  want = win_sqlcmd.ENCODING_TEXT.encode() + b"\r\n"
+                  for n, (code, before, after, out) in enumerate(calls, 1):
+                      print("console: three", page, n, "exit", code, "page", before, after,
+                            "right" if out.startswith(want) else "wrong", ascii(out[:40]))
+              else:
+                  code, _, err = conn.query("SELECT 1")
+                  print("console:", mode, page, "kit", code, "page-after", kernel.GetConsoleOutputCP(), ascii(err[:100]))
+                  for code, before, after, out in calls:
+                      print("console: bytes", mode, page, "exit", code, "page", before, after, ascii(out[:40]))
+
+          if sys.argv[1] == "child":
+              child(*sys.argv[2:])
+          else:
+              new, old, server, sqlcmd, trust = sys.argv[1:]
+              cases = [("three", p) for p in ("as-is", "437", "1252", "65001", "none")] + [("old", "437"), ("new", "437")]
+              for mode, page in cases:
+                  # DETACHED_PROCESS: no console at all. CREATE_NEW_CONSOLE: a console of its own.
+                  flags = 0x00000008 if page == "none" else 0x00000010
+                  r = subprocess.run([sys.executable, __file__, "child", old if mode == "old" else new, server, sqlcmd,
+                                      trust, mode, page], creationflags=flags, stdin=subprocess.DEVNULL, capture_output=True,
+                                     timeout=120)
+                  sys.stdout.write(r.stdout.decode("ascii", "replace").replace("\r", ""))
+                  print("console: exit", mode, page, r.returncode)
+                  if r.returncode:
+                      print("probe failed:", mode, page, ascii(r.stderr[-300:]))
+          '@ | Set-Content (Join-Path $run 'console.py') -Encoding ascii
+              $flag = if ($trust) { '1' } else { '0' }
+              $probe = @((Join-Path $run 'console.py'), (Get-Location).Path, $old, $server, $sqlcmd, $flag)
+              $line = (@($probe[0..2] | ForEach-Object { "`"$_`"" }) + @($server, "`"$sqlcmd`"", $flag)) -join ' '
+              $whole = $true; $refused = $true; $passes = $true; $diag = @(); $was = @(); $now = @()
+              foreach ($whom in 'administrator', 'Windows user') {
+                $said = @(if ($whom -eq 'administrator') { Native 'python' $probe } else { AsReader 'python' $line })
+                $code = $LASTEXITCODE
+                Show $said
+                $told = @($said -cmatch '^console: ')
+                foreach ($l in $told) { Fact "As $whom" $l }
+                # Each judgement needs the exit code of its own case too, not only the text.
+                if ($code -ne 0) { $whole = $false; $refused = $false; $passes = $false }
+                $three = @($told -cmatch '^console: three \S+ [123] exit 0 page \d+ \d+ (right|wrong) ')
+                foreach ($p in 'as-is', '437', '1252', '65001', 'none') {
+                  $of = @($three -cmatch "^console: three $p ")
+                  $start = if ($p -eq 'as-is') { '[1-9]\d*' } elseif ($p -eq 'none') { '0' } else { $p }
+                  if ($told -cnotcontains "console: exit three $p 0" -or $of.Count -ne 3 -or
+                    $of[0] -cnotmatch "^console: three $p 1 exit 0 page $start ") { $whole = $false }
+                  $diag += "$whom ${p}: $(@($of | ForEach-Object { ($_ -split ' ')[9] }) -join ' ')"
+                }
+                # The bytes lines show the code page that was set when sqlcmd started.
+                $of = @($told -cmatch '^console: old 437 ')
+                if ($told -cnotcontains 'console: exit old 437 0' -or $of.Count -ne 1 -or
+                  $of[0] -cnotmatch '^console: old 437 kit [1-9]\d* page-after \d+ .*not valid UTF-8' -or
+                  @($told -cmatch '^console: bytes old 437 exit 0 page 437 ').Count -ne 1) { $refused = $false }
+                $was += "${whom}: $($of -replace '^console: old 437 ', '')"
+                $of = @($told -cmatch '^console: new 437 ')
+                if ($told -cnotcontains 'console: exit new 437 0' -or $of.Count -ne 1 -or
+                  $of[0] -cnotmatch '^console: new 437 kit 0 page-after 437 ' -or
+                  @($told -cmatch '^console: bytes new 437 exit 0 page 65001 ').Count -ne 2) { $passes = $false }
+                $now += "${whom}: $($of -replace '^console: new 437 ', '')"
+              }
+              Result 'console: diagnosis' $whole "without the fix, calls 1 to 3: $($diag -join '; ')"
+              Result 'console: old code' ($refused -and $oldFile) "file of $env:OLD_COMMIT as expected: $oldFile; start page 437: $($was -join '; ')"
+              Result 'console: new code' $passes "start page 437: $($now -join '; ')"
+            }
+            catch {
+              foreach ($name in 'console: diagnosis', 'console: old code', 'console: new code') { Result $name $false "stopped: $($_.Exception.Message)" }
+            }
+
             Write-Host '--- the byte order mark, seen in the bytes that the kit gets'
             @'
           import subprocess, sys
@@ -722,6 +828,16 @@ jobs:
             Part 'label: run as the Windows user' { LabelRun 'label: run as the Windows user' (Join-Path $mine 'label-new') $true }
             Part 'label: rights, made by the Windows user' {
               LabelRights 'label: rights, made by the Windows user' (Join-Path $mine 'label-new-labels-DO-NOT-SEND.json') $sid
+            }
+            Part 'label: drive' {
+              # The rights above mean something only on a drive that keeps them, so the record names the file system.
+              $adminList = if (Test-Path -LiteralPath $movedList) { $movedList } else { $list }
+              $have = @(foreach ($f in $adminList, (Join-Path $mine 'label-new-labels-DO-NOT-SEND.json')) {
+                if (-not (Test-Path -LiteralPath $f)) { throw "NOT TESTED: there is no list $f" }
+                "$((Get-Volume -FilePath $f).FileSystem)"
+              })
+              Fact 'File system of the drive of each list (administrator, Windows user)' ($have -join ', ')
+              Result 'label: drive' (($have -join ', ') -ceq 'NTFS, NTFS') "administrator: $($have[0]), Windows user: $($have[1])"
             }
 
             Part 'label: FAT32 drive' {
