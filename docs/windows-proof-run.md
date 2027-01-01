@@ -189,6 +189,7 @@ are complete.
 | `label: FAT32 drive` or `label: network share` with `NOT TESTED` | The machine did not make the drive, or has no such share | This is about the machine, not the tool |
 | `Run the label tests that need real Windows, as administrator` is red | A test failed or was skipped | Read the test name in the log of the other job |
 | `password search` FAIL with files that are not readable | Those files were not searched. The report is kept only if all its own files were searched and are clean | Find out which part left such a file |
+| `copy of the report` FAIL or `NOT SHOWN` | The report of the kit is not in the download: it was not made, not searched, not clean or not copied | Read the text of this part and of `password search` |
 | `password search` or `command lines` FAIL with the password | Serious | Do not release. The password opened only this machine, which is gone |
 | Only `offline tests on Windows` is red | A test does not fit Windows, or the kit has a fault there | Read each failed test before you say which one |
 

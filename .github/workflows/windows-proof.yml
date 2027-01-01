@@ -110,7 +110,7 @@ jobs:
           $need = 'media', 'setup', 'sqlcmd', 'test server', 'agent service', 'windows user', 'same rights', 'reader login',
             'refusal of an administrator', 'test names', 'agent jobs', 'byte order mark', 'real run', 'names', 'failed job',
             'job without schedule', 'operator', 'agent running', 'agent stopped', 'command lines', 'leftovers',
-            'password search', 'clean up', 'label: files', 'label: real Windows tests as the Windows user',
+            'password search', 'copy of the report', 'clean up', 'label: files', 'label: real Windows tests as the Windows user',
             'label: run as administrator', 'label: rights, made by the administrator', 'label: other user',
             'label: other user after a move', 'label: run as the Windows user', 'label: rights, made by the Windows user',
             'label: FAT32 drive', 'label: network share', 'label: hidden stream'
@@ -775,7 +775,12 @@ jobs:
             try {
               # Only the report of the kit is kept, and only after a look at each of its files.
               $all = @(if (Test-Path -LiteralPath $out) { Get-ChildItem $out -Recurse -File })
-              if ($all -and @(Search $all).Count -eq 0) { Copy-Item (Join-Path $out '*') $keep }
+              if ($all) {
+                $found = @(Search $all)
+                if ($found.Count -eq 0) { Copy-Item (Join-Path $out '*') $keep }
+                Result 'copy of the report' ($found.Count -eq 0) ("$($all.Count) files, $(@($found -eq 'password').Count) with the password, " +
+                  "$(@($found -eq 'not readable').Count) not readable; kept: $($found.Count -eq 0)")
+              }
             }
             catch { Result 'copy of the report' $false $_.Exception.Message }
             try {
