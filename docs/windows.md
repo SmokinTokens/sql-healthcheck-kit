@@ -13,10 +13,10 @@ It is new and has run in two setups only. Read [what was tested](#what-was-teste
   file private on Windows.
 - Microsoft's ODBC `sqlcmd.exe` with English messages. The newer Go `sqlcmd` does not work with a SQL
   login.
-- The kit from the `main` branch. Release 0.3.1 and older do not have this entry point:
+- The kit, release 0.4.0 or newer. Release 0.3.1 and older do not have this entry point:
 
   ```powershell
-  git clone https://github.com/SmokinTokens/sql-healthcheck-kit
+  git clone --branch v0.4.0 https://github.com/SmokinTokens/sql-healthcheck-kit
   cd sql-healthcheck-kit
   ```
 

@@ -21,13 +21,13 @@ The reader login can still see metadata, such as query text and procedure source
 1. Get the kit. These commands are the same on Linux, macOS and WSL:
 
    ```sh
-   curl -fL -o sqlhc.zip https://github.com/SmokinTokens/sql-healthcheck-kit/archive/refs/tags/v0.3.1.zip
+   curl -fL -o sqlhc.zip https://github.com/SmokinTokens/sql-healthcheck-kit/archive/refs/tags/v0.4.0.zip
    python3 -m zipfile -e sqlhc.zip .
-   cd sql-healthcheck-kit-0.3.1
+   cd sql-healthcheck-kit-0.4.0
    python3 -m sqlhc --help      # prints the options if all is well
    ```
 
-   Or use git: `git clone --branch v0.3.1 https://github.com/SmokinTokens/sql-healthcheck-kit`, then
+   Or use git: `git clone --branch v0.4.0 https://github.com/SmokinTokens/sql-healthcheck-kit`, then
    `cd sql-healthcheck-kit`. Run every command below in this folder.
    [All releases](https://github.com/SmokinTokens/sql-healthcheck-kit/releases) are on GitHub.
 
@@ -88,6 +88,8 @@ All lab runs used Microsoft's Linux containers, with one build each of 2017, 201
   proofs are recorded.
 - S72 and S74 changed after that run. A second run of S43, S72 and S74 gave the expected answers on all
   four versions.
+- The queries of S59, S74 and S76 changed again on 30 December 2026. Since then they ran on 2022 and in the
+  two Windows runs below, but not on 2017, 2019 or 2025.
 - **On 2017 and 2019, expect exit code 1.** S72, S74 and S75 read settings that are missing there, so the
   report lists them as check errors. On 2019, S72 and S74 still judge the one setting that exists.
 - On 2017, 2019 and 2025 the lab had no problem to find for S12, S14, S21, S24, S25, S31, S34, S36, S39,
