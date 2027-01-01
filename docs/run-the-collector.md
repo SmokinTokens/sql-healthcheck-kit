@@ -19,7 +19,7 @@ step 2 cannot do those things: SQL Server itself refuses them.
 ## What you need
 
 - A Linux or macOS machine (or Windows with WSL) that can reach the SQL Server. For Windows without
-  WSL there is a [separate page](windows.md). That way is tested in one setup only.
+  WSL there is a [separate page](windows.md). That way is tested in two setups only.
 - Python 3.8 or newer: `python3 --version`.
 - Microsoft's ODBC `sqlcmd` from `mssql-tools18`: `sqlcmd -?` should print
   "SQL Server Command Line Tool". (The newer Go `sqlcmd` does not work with a SQL login: it ignores

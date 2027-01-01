@@ -180,7 +180,7 @@ Read the rest of the report too, but take your time over these:
   gave the expected answer in a second run, after a change to S72 and S74. This is our own report: the
   output of those runs is not in the repository. For some checks we had no
   planted problem to find, so there we only know that they ran. All of this was in Linux containers. One
-  later run on Windows used a local SQL Server 17.0 Express
+  later run on Windows used a local SQL Server 17.0 Express, and another one a local SQL Server 2022 Developer
   ([what was tested](windows.md#what-was-tested)). Other SQL Server versions on Windows, Azure SQL and a
   run over the network have not been tested.
 - Everything on older versions. S72, S74 and S75 read settings that are missing from some of them. On our

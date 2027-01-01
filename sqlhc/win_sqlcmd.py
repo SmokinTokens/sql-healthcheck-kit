@@ -1,10 +1,12 @@
 """Run the health check on Windows without WSL: python -m sqlhc.win_sqlcmd --server ...
 
-TESTED IN ONE SETUP ONLY, on 30 December 2026: SQL login, local server, SQL Server 17.0
-Express (LocalDB), ODBC SQLCMD.EXE 15.0.1300.359, English Windows (Windows Server 2025).
-Not covered: a domain login or --windows-auth, a remote server, SQL Server Agent, another
-Windows language, Windows PowerShell 5.1, SQL Server other than 17.0 Express. The other
-tests run on Linux with a fake sqlcmd. See docs/windows.md.
+TESTED IN TWO SETUPS ONLY, both on a local server and English Windows (Windows Server 2025):
+on 30 December 2026 a SQL login, SQL Server 17.0 Express (LocalDB), ODBC SQLCMD.EXE
+15.0.1300.359; on 31 December 2026 a Windows login without administrator rights, SQL Server
+2022 Developer (16.0.1000.6) with SQL Server Agent, ODBC SQLCMD.EXE 16.0.1000.6.
+Not covered: a domain login, a remote server, another Windows language, Windows PowerShell
+5.1, Windows 10 or 11, any other SQL Server on Windows. The other tests run on Linux with a
+fake sqlcmd. See docs/windows.md.
 
 Windows has no /dev/stdin, so the SQL goes to sqlcmd in a short-lived file. That file
 holds only the kit's own SQL: never a password and never server data.
@@ -31,8 +33,9 @@ SQL_FILE = "query.sql"
 # From 3.13 on, os.mkdir(mode=0o700) limits a new folder to this user and administrators on
 # Windows. Before that the mode is ignored, and another user could change the SQL file.
 MIN_PYTHON = (3, 13)
-NOTICE = ("note: Windows without WSL was tested in one setup only (SQL login, local SQL Server 17.0 Express, "
-          "sqlcmd 15.0.1300.359, English Windows); see docs/windows.md")
+NOTICE = ("note: Windows without WSL was tested in two setups only, both local, on English Windows (SQL login, "
+          "SQL Server 17.0 Express, sqlcmd 15.0.1300.359; Windows login, SQL Server 2022 Developer, "
+          "sqlcmd 16.0.1000.6); see docs/windows.md")
 # Printable ASCII, tab and line feed: the same bytes in every Windows code page, so the
 # code page that sqlcmd reads the file with cannot change the SQL.
 _NOT_PLAIN = re.compile(r"[^\t\n\x20-\x7e]")
@@ -68,10 +71,14 @@ def _kernel32():
 def utf8_console():
     """Set the output code page of the console to UTF-8 for this block, then put the old one back.
 
-    A run on Windows refused the first query of a new console: its output was not valid UTF-8
-    although -f o:65001 was given. The console code page is the likely cause, not a proven one,
-    so every check of the output stays. Without a console there is nothing to set: each sqlcmd
-    then gets a console of its own, which this cannot reach.
+    The first sqlcmd of a console answers in the code page that the console has at its start,
+    although -f o:65001 is given. Seen on 31 December 2026 with SQLCMD.EXE 16.0.1000.6: start
+    page 437 or 1252 gave a wrong first answer, start page 65001 a right one. Every check of
+    the output stays. Without a console there is nothing to set, and there each answer was
+    wrong, so the kit refuses it.
+
+    Gives "utf-8", "none" without a console, or "refused" when Windows did not set the page.
+    After "refused" no query may be sent: its answer could hold changed names.
 
     All programs in one window share the code page. While the block runs, they see UTF-8. A
     program that sets another page then can spoil the answer of a running query, also in a way
@@ -80,13 +87,16 @@ def utf8_console():
     """
     k = _kernel32()
     old = k.GetConsoleOutputCP() if k else 0  # 0: no console
+    state = "none"
     if old:
-        k.SetConsoleOutputCP(65001)
+        state = "utf-8" if k.SetConsoleOutputCP(65001) and k.GetConsoleOutputCP() == 65001 else "refused"
     try:
-        yield
+        yield state
     finally:
         if old:
             k.SetConsoleOutputCP(old)
+            if k.GetConsoleOutputCP() != old:
+                print(f"note: this window did not get its old code page back; to set it, type: chcp {old}", file=sys.stderr)
 
 
 def find(sqlcmd):
@@ -228,11 +238,15 @@ class WindowsSqlcmd(runner.Sqlcmd):
         self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("SQLCMD", "OSQL"))}
         if not windows_auth:
             self.env["SQLCMDPASSWORD"] = os.environ["SQLCMDPASSWORD"]
-        self.encoding_ok = False
+        self.encoding_ok, self.console = False, None
 
     def query(self, sql, db="master"):
         # Set again for each query: another program in the window can change it between two.
-        with utf8_console():
+        with utf8_console() as state:
+            if state == "refused":
+                return 1, "", "Windows did not set this console window to UTF-8, so names cannot be trusted; no query sent"
+            if state != self.console:  # the test text was right for another console only
+                self.encoding_ok, self.console = False, state
             return self._query(sql, db)
 
     def _query(self, sql, db):

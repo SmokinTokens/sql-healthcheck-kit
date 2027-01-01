@@ -8,7 +8,7 @@ Markdown, as one self-contained HTML file with severity colours, and as JSON.
 
 - **Read-only.** 84 checks, each a single `SELECT`. It never writes and never reads user table rows.
 - **Nothing to install on the server.** You need Python 3.8+ and Microsoft's `sqlcmd` on Linux or
-  macOS. On Windows, use WSL, or see [Windows without WSL](docs/windows.md) (new, tested in one setup
+  macOS. On Windows, use WSL, or see [Windows without WSL](docs/windows.md) (new, tested in two setups
   only).
 - **Least privilege.** It runs as a small reader login and refuses a login with powerful rights.
 - **Private by default.** Literals in query text are redacted, and passwords stay off the command line.
@@ -93,10 +93,11 @@ All lab runs used Microsoft's Linux containers, with one build each of 2017, 201
 - On 2017, 2019 and 2025 the lab had no problem to find for S12, S14, S21, S24, S25, S31, S34, S36, S39,
   S54, S76 and D13. The same is true for S11 on 2019 and 2025, and for S35 and S75 on 2025. These checks
   ran, but the run does not show that they find a problem there.
-- One later run was on Windows itself, without WSL: a SQL login and a local SQL Server 17.0 Express. S74
-  and S76 could judge only one of their two settings there. [What was tested](docs/windows.md#what-was-tested) has the limits.
-  This is our own report too.
-- **Not tested:** SQL Server on Windows other than that 17.0 Express, Azure SQL, other update levels, and a
+- Two later runs were on Windows itself, without WSL, each on a local server: a SQL login with SQL Server
+  17.0 Express, and a Windows login with SQL Server 2022 Developer. On Express, S74 and S76 could judge only
+  one of their two settings. [What was tested](docs/windows.md#what-was-tested) has the limits. These are our own
+  reports too.
+- **Not tested:** SQL Server on Windows other than these two, Azure SQL, other update levels, and a
   run from macOS, from WSL or over the network.
 
 ## Try it on a demo database
