@@ -481,14 +481,18 @@ class FakeConsole:
     """The two console calls of kernel32. page 0 = no console."""
     def __init__(self, page):
         self.page, self.set = page, []
+        self.refuses = ()  # pages that Windows does not set
+        self.ignores = False  # says yes and sets nothing
 
     def GetConsoleOutputCP(self):
         return self.page
 
     def SetConsoleOutputCP(self, page):
         self.set.append(page)
-        if not self.page:
+        if not self.page or page in self.refuses:
             return 0
+        if self.ignores:
+            return 1
         self.page = page
         return 1
 
@@ -550,6 +554,56 @@ class ConsoleTests(unittest.TestCase):
             conn.query("SELECT 2")
         self.assertEqual(self.seen, [65001, 65001, 65001])
         self.assertEqual(self.console.page, 437)
+
+    def test_a_refused_page_sends_no_query(self):
+        for first_works in (False, True):  # True: the test text was right before, in the same run
+            for how in ("refuses", "ignores"):
+                conn = self.start()
+                if first_works:
+                    self.assertEqual(conn.query("SELECT 1")[0], 0)
+                sent = len(self.seen)
+                setattr(self.console, how, (65001,) if how == "refuses" else True)
+                rc, out, err = conn.query("SELECT 2")
+                self.assertEqual((rc, out, len(self.seen), self.console.page), (1, "", sent, 437), (first_works, how))
+                self.assertIn("did not set this console window to UTF-8", err)
+                mock.patch.stopall()
+
+    def test_works_again_when_the_page_can_be_set_again(self):
+        conn = self.start()
+        self.console.refuses = (65001,)
+        self.assertEqual(conn.query("SELECT 1")[0], 1)
+        self.console.refuses = ()
+        self.assertEqual(conn.query("SELECT 1")[0], 0)
+        self.assertEqual(self.seen, [65001, 65001])
+
+    def test_a_console_that_goes_away_needs_the_test_text_again(self):
+        conn = self.start()
+        self.assertEqual(conn.query("SELECT 1")[0], 0)
+        self.console.page = 0
+        self.GOOD = (0, "???\n\n(1 rows affected)\n", "")
+        self.assertEqual(conn.query("SELECT 2")[0], 1)
+        self.assertEqual(len(self.seen), 3)  # the test text only, not the query
+
+    def test_an_old_page_that_does_not_come_back_is_said(self):
+        for end in (None, OSError("x")):
+            self.start()
+            self.console.refuses = (437,)
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                try:
+                    with win_sqlcmd.utf8_console():
+                        if end:
+                            raise end
+                    self.assertIsNone(end)
+                except OSError as e:
+                    self.assertIs(e, end)  # the note does not hide the first error
+            self.assertIn("chcp 437", said.getvalue())
+            mock.patch.stopall()
+        self.start()
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), win_sqlcmd.utf8_console():
+            pass
+        self.assertEqual(said.getvalue(), "")
 
     def test_no_console_is_not_an_error(self):
         conn = self.start(0)
