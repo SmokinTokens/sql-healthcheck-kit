@@ -1,0 +1,627 @@
+# One test of sqlhc/win_sqlcmd.py on a real Windows machine with a throwaway SQL Server 2022 Developer,
+# SQL Server Agent and a Windows login.
+# How to start it, how to read it and how to undo it: docs/windows-proof-run.md
+name: Windows proof
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-proof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    name: offline tests on Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      # The lab proofs hash file bytes, and a downloaded zip has LF line ends.
+      - name: Keep line ends as they are in the repository
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - name: Install test runner
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check pytest==9.0.2
+      # Left out: tests that start bash, or a fake sqlcmd that is a "#!" script. Windows cannot start those.
+      # Also the tests of sqlhc.label: it saves its list only where Unix file rights keep it private.
+      - name: Run offline tests
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1' # some tests read a file without naming its encoding
+        run: >-
+          python -m pytest -q tests
+          --ignore=tests/test_load_driver.py
+          --ignore=tests/test_label.py
+          --deselect=tests/test_gosqlcmd_detect.py::GoDetectTests
+          --deselect=tests/test_lab_endspace.py::VerifyTests::test_the_case_plants_the_name_collects_as_the_reader_and_checks
+          --deselect=tests/test_win_sqlcmd.py::RunTests
+          --deselect=tests/test_win_sqlcmd.py::LayoutTests
+          --deselect=tests/test_win_sqlcmd.py::StartTests
+          --deselect=tests/test_win_sqlcmd.py::EncodingTests
+          --deselect=tests/test_win_sqlcmd.py::MainTests::test_uses_the_windows_class_and_says_not_proven
+          -k "not (run_lab_syntax or sa_read_charset or seed_and_wiring_guard_scope or baseline_seed_and_main_collection)"
+
+  proof:
+    name: real run on Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Keep line ends as they are in the repository
+        shell: pwsh
+        run: git config --global core.autocrlf false
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      # One step on purpose: the password stays in this one process and its children. It is not
+      # in a file, a step output, GITHUB_ENV or an argument.
+      - name: Run the kit against a full SQL Server with Agent
+        shell: pwsh
+        run: |
+          # Check errors that are expected, as check id = exact text. The list is empty: no check error is known for SQL
+          # Server 2022 Developer on Windows before the first run. So any check error ends red, and a person reads it.
+          $expected = @{}
+          # Green needs a PASS for each of these, so a part that did not run cannot look good.
+          $need = 'media', 'setup', 'sqlcmd', 'test server', 'agent service', 'windows user', 'same rights', 'reader login',
+            'refusal of an administrator', 'test names', 'agent jobs', 'byte order mark', 'real run', 'names', 'failed job',
+            'job without schedule', 'operator', 'agent running', 'agent stopped', 'command lines', 'leftovers',
+            'password search', 'clean up'
+          # Microsoft's own files. The .exe also has a signature of Microsoft. The .box has none, so only its hash protects it.
+          $from = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25'
+          $files = [ordered]@{
+            'SQLServer2022-DEV-x64-ENU.exe' = 'E7EC3372D9F0CAA9AAB5B58BEE8D5FB2725AF8EC4A7E43A5094B2104C30A5A00'
+            'SQLServer2022-DEV-x64-ENU.box' = '0D79302FB87D32B3F78A6858B44570DBE0098ECECDA343F1C24D2E87FFFFF9C0'
+          }
+
+          $ProgressPreference = 'SilentlyContinue'
+          # One password for the Windows user and for the SQL login that only shows its rights. Both are gone after the run.
+          $pw = 'Aa1' + [System.Security.Cryptography.RandomNumberGenerator]::GetHexString(32)
+          $keep = Join-Path $env:RUNNER_TEMP 'windows-proof'
+          $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+          $run = Join-Path $env:RUNNER_TEMP "sqlhc-run-$id"
+          $mine = Join-Path $run 'reader'
+          $media = Join-Path $env:RUNNER_TEMP "sqlhc-media-$id"
+          $server = 'localhost'; $db = "sqlhc_names_$id"
+          $short = "hc$id"; $reader = "$env:COMPUTERNAME\$short"
+          $ownUser = $false; $ownAcl = $false; $ownSqlLogin = $false; $ownLogin = $false; $ownDb = $false; $ownAgent = $false
+          $user = $null; $cred = $null; $sqlcmd = $null
+          $trust = @(); $kitTrust = ''
+          $record = [System.Collections.Generic.List[string]]::new()
+          $results = [ordered]@{}
+          $leak = $false
+
+          function Clean($text) {
+            if ("$text".Contains($pw)) { $script:leak = $true; return '(left out: this line holds the password)' }
+            "$text"
+          }
+          function Show($lines) { foreach ($l in @($lines)) { Write-Host "  $(Clean $l)" } }
+          function Fact($name, $value) { $t = Clean "${name}: $value"; $record.Add("- $t"); Write-Host $t }
+          function Result($name, $ok, $text) {
+            $word = if ($ok) { 'PASS' } else { 'FAIL' }
+            # A second result for the same name cannot turn a FAIL into a PASS.
+            if ($results[$name] -notlike 'FAIL*') { $results[$name] = Clean "$word $text" }
+            Write-Host (Clean "== ${name}: $word $text")
+          }
+          function Native($file, $arguments) {
+            # 99: PowerShell keeps the old exit code when a program does not start.
+            $global:LASTEXITCODE = 99
+            & $file @arguments 2>&1 | ForEach-Object { "$_" }
+          }
+          function Sql($arguments) { Native $sqlcmd (@('-S', $server, '-E', '-b') + $trust + $arguments) }
+          function SqlFile($name, $text) {
+            $f = Join-Path $run $name
+            $text | Set-Content $f -Encoding ascii
+            Sql @('-W', '-h', '-1', '-i', $f)
+          }
+          # Starts a program as the separate Windows user. The password goes to Windows in the call, not on a command line.
+          # Windows allows 1024 characters for the command line here.
+          function AsReader($file, $arguments) {
+            $global:LASTEXITCODE = 99
+            $o = Join-Path $mine 'stdout.txt'; $e = Join-Path $mine 'stderr.txt'
+            $settings = @{ TEMP = "$mine"; TMP = "$mine"; USERPROFILE = "$mine"; APPDATA = "$mine"; LOCALAPPDATA = "$mine"
+              USERNAME = $short; PYTHONPATH = (Get-Location).Path }
+            $p = Start-Process -FilePath $file -ArgumentList $arguments -Credential $cred -WorkingDirectory (Get-Location).Path `
+              -Environment $settings -RedirectStandardOutput $o -RedirectStandardError $e -Wait -PassThru
+            $global:LASTEXITCODE = $p.ExitCode
+            Get-Content $e, $o -Encoding utf8
+          }
+          function SqlAsReader($arguments) { AsReader $sqlcmd "-S $server -E -b $trust $arguments" }
+
+          try {
+            New-Item -ItemType Directory -Path $run, $mine, $media, $keep | Out-Null
+            Fact 'Kit commit' (git rev-parse HEAD)
+            Fact 'Windows' "$([Environment]::OSVersion.VersionString), language $((Get-Culture).Name)"
+            Fact 'Machine image' "$env:ImageOS $env:ImageVersion"
+            Fact 'Code page' (Native 'chcp.com' @())
+            Fact 'Python' (Native 'python' @('--version'))
+            Fact 'PowerShell' $PSVersionTable.PSVersion
+
+            # SQL Server cannot start on a disk with sectors above 4 KB, and some of these machines have one.
+            $sector = Native 'fsutil' @('fsinfo', 'sectorinfo', $env:SystemDrive)
+            $sizes = @($sector | Select-String 'PhysicalBytesPerSectorFor(Atomicity|Performance)\s*:\s*(\d+)' |
+              ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
+            $size = ($sizes | Measure-Object -Maximum).Maximum
+            Fact 'Disk sector size' $(if ($sizes) { $size } else { 'not known' })
+            if ($size -gt 4096) {
+              throw 'NOT TESTED: the disk of this machine has sectors above 4 KB, so SQL Server cannot start. Run the job again to get another machine.'
+            }
+            if (Get-Service -Name 'MSSQLSERVER' -ErrorAction SilentlyContinue) {
+              throw 'NOT TESTED: this machine has a default SQL Server before the run. The run does not touch it.'
+            }
+
+            Write-Host '--- the installer'
+            foreach ($name in $files.Keys) {
+              $f = Join-Path $media $name
+              Invoke-WebRequest -Uri "$from/$name" -OutFile $f -MaximumRetryCount 3 -RetryIntervalSec 5
+              $hash = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash
+              if ($hash -ne $files[$name]) { Result 'media' $false "$name has SHA-256 $hash"; throw 'NOT TESTED: not the expected file, so it was not started.' }
+            }
+            $exe = Join-Path $media 'SQLServer2022-DEV-x64-ENU.exe'
+            function Signed($f) {
+              $s = Get-AuthenticodeSignature -LiteralPath $f
+              "$($s.Status)" -eq 'Valid' -and "$($s.SignerCertificate.Subject)" -match '(^|, )O=Microsoft Corporation(,|$)'
+            }
+            if (-not (Signed $exe)) { Result 'media' $false 'the .exe has no valid signature of Microsoft'; throw 'NOT TESTED: the installer was not started.' }
+            $p = Start-Process -FilePath $exe -ArgumentList '/qs', '/x:setup' -WorkingDirectory $media -Wait -PassThru
+            $setup = Join-Path $media 'setup' 'setup.exe'
+            if (-not (Test-Path -LiteralPath $setup)) { Result 'media' $false "unpacking gave exit $($p.ExitCode) and no setup.exe"; throw 'NOT TESTED: no installer.' }
+            if (-not (Signed $setup)) { Result 'media' $false 'setup.exe has no valid signature of Microsoft'; throw 'NOT TESTED: the installer was not started.' }
+            Result 'media' $true 'both files have the expected SHA-256; the .exe and setup.exe are signed by Microsoft'
+
+            # /IACCEPTSQLSERVERLICENSETERMS accepts the license terms "SQL Server 2022 Developer, Express, Evaluation"
+            # (aka.ms/useterms), /SUPPRESSPRIVACYSTATEMENTNOTICE agrees with the privacy notice. No /SECURITYMODE=SQL,
+            # so the server takes Windows logins only and there is no sa password.
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $setup -WorkingDirectory $media -Wait -PassThru -NoNewWindow -ArgumentList '/Q', '/ACTION=Install',
+              '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE', '/FEATURES=SQLENGINE', '/INSTANCENAME=MSSQLSERVER',
+              '/UpdateEnabled=False', '/SQLSVCACCOUNT="NT SERVICE\MSSQLSERVER"', '/AGTSVCACCOUNT="NT SERVICE\SQLSERVERAGENT"',
+              '/AGTSVCSTARTUPTYPE=Automatic', '/SQLSYSADMINACCOUNTS="BUILTIN\Administrators"'
+            $code = $p.ExitCode
+            Fact 'Setup time' "$([int]$clock.Elapsed.TotalSeconds) seconds"
+            # 3010: done, and Windows wants a restart. The next parts show if the server works without it.
+            Result 'setup' ($code -in 0, 3010) "exit $code"
+            if ($code -notin 0, 3010) {
+              Show (Get-Content "$env:ProgramFiles\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt" -TotalCount 60 -ErrorAction SilentlyContinue)
+              throw 'NOT TESTED: no test server. This says nothing about the kit.'
+            }
+
+            Write-Host '--- find the ODBC sqlcmd'
+            $found = @(Native 'where.exe' @('sqlcmd') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+            $found += @(Get-ChildItem "$env:ProgramFiles\Microsoft SQL Server\Client SDK\ODBC\*\Tools\Binn\SQLCMD.EXE" `
+              -ErrorAction SilentlyContinue | ForEach-Object FullName)
+            foreach ($f in $found | Select-Object -Unique) {
+              $said = Native $f @('--version'); $code = $LASTEXITCODE
+              $odbc = $code -gt 0 -and ($said -match '^Sqlcmd:.*(Unknown Option|Syntax error|does not have an associated argument)')
+              $version = (Native $f @('-?') | Select-String 'version' | Select-Object -First 1)
+              Fact 'sqlcmd found' "$f, $version, ODBC: $([bool]$odbc), --version exit $code, says: $(@($said)[0])"
+              if ($odbc -and -not $sqlcmd) { $sqlcmd = $f }
+            }
+            Result 'sqlcmd' ([bool]$sqlcmd) "used: $sqlcmd"
+            if (-not $sqlcmd) { throw 'no ODBC sqlcmd that the kit knows' }
+
+            Write-Host '--- the test server'
+            $up = $false
+            foreach ($try in 1..3) {
+              foreach ($t in @(), @('-C')) {
+                $trust = $t
+                $said = Sql @('-l', '60', '-Q', 'SELECT 1')
+                if ($LASTEXITCODE -eq 0) { $up = $true; break }
+                Show $said
+              }
+              if ($up) { break }
+            }
+            if ($trust) { $kitTrust = '--trust-cert' }
+            if (-not $up) { Result 'test server' $false 'did not answer'; throw 'NOT TESTED: no test server. This says nothing about the kit.' }
+            $facts = "SET NOCOUNT ON; SELECT CONCAT(CAST(SERVERPROPERTY('ProductVersion') AS varchar(30)), ', ', CAST(SERVERPROPERTY('Edition') AS varchar(60)), ', engine edition ', CAST(SERVERPROPERTY('EngineEdition') AS varchar(5)), ', Windows login only: ', CAST(SERVERPROPERTY('IsIntegratedSecurityOnly') AS varchar(5)))"
+            $said = "$(Sql @('-W', '-h', '-1', '-Q', $facts))".Trim()
+            Fact 'SQL Server' $said
+            Result 'test server' ($said -match '^16\.[\d.]+, Developer Edition \(64-bit\), engine edition 3, Windows login only: 1$') `
+              "$said; certificate trusted without a check: $([bool]$trust)"
+
+            Write-Host '--- SQL Server Agent'
+            if ("$((Get-Service -Name 'SQLSERVERAGENT').Status)" -ne 'Running') { Start-Service -Name 'SQLSERVERAGENT' -ErrorAction Continue }
+            # The service can run a moment before Agent is ready for jobs. Then it has a session on the server.
+            $said = SqlFile 'agent-ready.sql' @'
+          SET NOCOUNT ON;
+          DECLARE @n int = 0;
+          WHILE @n < 30 AND NOT EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE program_name LIKE N'SQLAgent%')
+          BEGIN WAITFOR DELAY '00:00:02'; SET @n += 1; END;
+          SELECT CONCAT('sessions ', COUNT(*)) FROM sys.dm_exec_sessions WHERE program_name LIKE N'SQLAgent%';
+          '@
+            $s = Get-Service -Name 'SQLSERVERAGENT'
+            Result 'agent service' ("$($s.Status) $($s.StartType)" -eq 'Running Automatic' -and "$said" -match 'sessions [1-9]') `
+              "service $($s.Status), start $($s.StartType), $said"
+
+            Write-Host '--- a separate Windows user without administrator rights'
+            if ($reader -notmatch '^[A-Za-z0-9-]+\\hc[0-9a-f]{12}$') { throw "the computer name does not fit in the SQL of this test: $reader" }
+            $secret = ConvertTo-SecureString $pw -AsPlainText -Force
+            $user = New-LocalUser -Name $short -Password $secret -Description 'sql-healthcheck-kit test, temporary'
+            $ownUser = $true
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user  # Users
+            $cred = [pscredential]::new($reader, $secret)
+            $sid = "$($user.SID)"
+            $ownAcl = $true
+            $codes = @()
+            Show (Native 'icacls.exe' @((Get-Location).Path, '/grant', "*${sid}:(OI)(CI)RX", '/T', '/Q')); $codes += $LASTEXITCODE
+            Show (Native 'icacls.exe' @($run, '/grant', "*${sid}:(OI)(CI)RX", '/Q')); $codes += $LASTEXITCODE
+            Show (Native 'icacls.exe' @($mine, '/grant', "*${sid}:(OI)(CI)M", '/Q')); $codes += $LASTEXITCODE
+            $said = "$(AsReader (Join-Path $env:SystemRoot 'System32\whoami.exe') '/groups')"; $code = $LASTEXITCODE
+            # S-1-5-32-545 is Users, S-1-5-32-544 is Administrators.
+            $plainUser = $said.Contains('S-1-5-32-545') -and -not $said.Contains('S-1-5-32-544')
+            Result 'windows user' ($code -eq 0 -and $plainUser -and -not ($codes -ne 0)) `
+              "whoami exit $code, in Users and not in Administrators: $plainUser, folder rights: $codes"
+
+            Write-Host '--- the rights of grant-reader.sql, and the same rights for the Windows user'
+            function Rights($name) {
+              @(SqlFile 'rights.sql' @"
+          USE msdb;
+          SET NOCOUNT ON;
+          SELECT CONCAT('server ', p.state_desc COLLATE Latin1_General_100_BIN2, ' ', p.permission_name, ' ', p.class_desc)
+          FROM sys.server_permissions p JOIN sys.server_principals s ON s.principal_id = p.grantee_principal_id WHERE s.name = N'$name'
+          UNION ALL SELECT CONCAT('server role ', r.name COLLATE Latin1_General_100_BIN2)
+          FROM sys.server_role_members m JOIN sys.server_principals s ON s.principal_id = m.member_principal_id
+          JOIN sys.server_principals r ON r.principal_id = m.role_principal_id WHERE s.name = N'$name'
+          UNION ALL SELECT CONCAT('msdb ', p.state_desc COLLATE Latin1_General_100_BIN2, ' ', p.permission_name, ' ', p.class_desc, ' ',
+           OBJECT_NAME(p.major_id), ' ', COL_NAME(p.major_id, p.minor_id))
+          FROM sys.database_permissions p JOIN sys.database_principals u ON u.principal_id = p.grantee_principal_id
+          WHERE u.sid = SUSER_SID(N'$name')
+          UNION ALL SELECT CONCAT('msdb role ', r.name COLLATE Latin1_General_100_BIN2)
+          FROM sys.database_role_members m JOIN sys.database_principals u ON u.principal_id = m.member_principal_id
+          JOIN sys.database_principals r ON r.principal_id = m.role_principal_id WHERE u.sid = SUSER_SID(N'$name')
+          UNION ALL SELECT CONCAT('user in master ', u.type_desc COLLATE Latin1_General_100_BIN2)
+          FROM master.sys.database_principals u WHERE u.sid = SUSER_SID(N'$name')
+          UNION ALL SELECT CONCAT('user in model ', u.type_desc COLLATE Latin1_General_100_BIN2)
+          FROM model.sys.database_principals u WHERE u.sid = SUSER_SID(N'$name')
+          ORDER BY 1;
+          "@ | Where-Object { $_ -and $_ -notlike 'Changed database context*' } | ForEach-Object { $_.Trim() })
+            }
+            $count = "SET NOCOUNT ON; SELECT (SELECT COUNT(*) FROM sys.server_principals WHERE name = 'hc_reader' OR name = N'$reader') + (SELECT COUNT(*) FROM msdb.sys.database_principals WHERE name = 'hc_reader' OR name = N'$reader')"
+            $n = "$(Sql @('-W', '-h', '-1', '-Q', $count))".Trim()
+            if ($LASTEXITCODE -ne 0 -or $n -ne '0') { throw "reader count before the test: $n" }
+            $env:HC_PW = $pw
+            Show (Sql @('-i', (Join-Path 'sql' 'grant-reader.sql')))
+            $code = $LASTEXITCODE
+            Remove-Item Env:HC_PW
+            if ($code -ne 0) { throw 'grant-reader.sql failed' }
+            $ownSqlLogin = $true
+            $wanted = Rights 'hc_reader'; $codes = @($LASTEXITCODE)
+            Show (Sql @('-i', (Join-Path 'sql' 'remove-reader.sql')))
+            if ($LASTEXITCODE -ne 0) { throw 'remove-reader.sql failed' }
+            $ownSqlLogin = $false
+
+            # Without a login of its own this user must not get in. If he does, the later login proves nothing.
+            $early = "$(SqlAsReader '-W -h -1 -Q "SET NOCOUNT ON; SELECT SUSER_SNAME()"')"; $earlyCode = $LASTEXITCODE
+            Show (Sql @('-Q', "CREATE LOGIN [$reader] FROM WINDOWS WITH DEFAULT_DATABASE = master"))
+            if ($LASTEXITCODE -ne 0) { throw 'the Windows login could not be made' }
+            $ownLogin = $true
+            # Written out for this test only. The comparison goes red when grant-reader.sql changes and this list does not.
+            Show (SqlFile 'windows-reader.sql' @"
+          SET NOCOUNT ON;
+          GRANT VIEW SERVER STATE TO [$reader];
+          GRANT VIEW ANY DEFINITION TO [$reader];
+          GRANT CONNECT ANY DATABASE TO [$reader];
+          GO
+          USE msdb;
+          CREATE USER [$reader] FOR LOGIN [$reader];
+          GRANT SELECT ON dbo.backupset TO [$reader];
+          GRANT SELECT (job_id, name, enabled) ON dbo.sysjobs TO [$reader];
+          GRANT SELECT (instance_id, job_id, step_id, run_status, run_date, run_time) ON dbo.sysjobhistory TO [$reader];
+          GRANT SELECT (job_id, schedule_id) ON dbo.sysjobschedules TO [$reader];
+          GRANT SELECT (schedule_id, enabled) ON dbo.sysschedules TO [$reader];
+          GRANT SELECT (id, message_id, severity, enabled, database_name, event_description_keyword) ON dbo.sysalerts TO [$reader];
+          GRANT SELECT (alert_id, operator_id, notification_method) ON dbo.sysnotifications TO [$reader];
+          GRANT SELECT (id, enabled) ON dbo.sysoperators TO [$reader];
+          GRANT SELECT (proxy_id, name, credential_id, enabled) ON dbo.sysproxies TO [$reader];
+          GRANT SELECT (proxy_id, subsystem_id) ON dbo.sysproxysubsystem TO [$reader];
+          GRANT SELECT (proxy_id, sid, flags) ON dbo.sysproxylogin TO [$reader];
+          GO
+          "@)
+            $codes += $LASTEXITCODE
+            $got = Rights $reader; $codes += $LASTEXITCODE
+            $other = @(Compare-Object $wanted $got -CaseSensitive | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+            foreach ($o in $other) { Fact 'Right that only one of them has' $o }
+            # 37 = the rights that grant-reader.sql names one by one. So two empty lists are not "the same".
+            Result 'same rights' (-not ($codes -ne 0) -and $other.Count -eq 0 -and $wanted.Count -ge 37 -and $got.Count -eq $wanted.Count) `
+              "SQL login $($wanted.Count), Windows login $($got.Count), different $($other.Count); exit codes: $codes"
+
+            $who = '-W -h -1 -Q "SET NOCOUNT ON; SELECT CONCAT(SUSER_SNAME(), CHAR(124), IS_SRVROLEMEMBER(''sysadmin''), CHAR(124), auth_scheme, CHAR(124), net_transport) FROM sys.dm_exec_connections WHERE session_id = @@SPID"'
+            $said = "$(SqlAsReader $who)".Trim(); $code = $LASTEXITCODE
+            $part = $said -split '\|'
+            Fact 'Reader' "login $($part[0]), sysadmin $($part[1]), $($part[2]) over $($part[3])"
+            Result 'reader login' ($code -eq 0 -and $part[0] -eq $reader -and $part[1] -eq '0' -and $part[2] -in 'NTLM', 'KERBEROS' -and
+              $earlyCode -ne 0 -and $early.Contains('Login failed')) "before the login was made: exit $earlyCode; after: exit $code, $($part[0]), $($part[2])"
+
+            Write-Host '--- the kit refuses the administrator of this machine'
+            $none = Join-Path $run 'out-none'
+            $said = Native 'python' (@('-m', 'sqlhc.win_sqlcmd', '--server', $server, '--windows-auth', '--sqlcmd', $sqlcmd, '--out', $none) +
+              @($kitTrust | Where-Object { $_ }))
+            $code = $LASTEXITCODE
+            Show $said
+            Result 'refusal of an administrator' ($code -eq 1 -and "$said".Contains('refusing to run: login holds sysadmin') -and
+              -not (Test-Path $none)) "exit $code"
+
+            Write-Host '--- names with letters outside ASCII'
+            Show (Sql @('-Q', "CREATE DATABASE [$db]"))
+            if ($LASTEXITCODE -eq 0) { $ownDb = $true }
+            @'
+          DECLARE @t nvarchar(60) = N'K' + NCHAR(252) + N'che_' + NCHAR(24215);
+          DECLARE @s nvarchar(max) = N'CREATE TABLE dbo.[' + @t + N'] (a int); ALTER TABLE dbo.[' + @t
+            + N'] WITH NOCHECK ADD CONSTRAINT [CK_' + @t + N'] CHECK (a > 0);';
+          EXEC (@s);
+          GO
+          '@ | Set-Content (Join-Path $run 'names-test.sql') -Encoding ascii
+            Show (Sql @('-d', $db, '-i', (Join-Path $run 'names-test.sql')))
+            Result 'test names' ($ownDb -and $LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+
+            Write-Host '--- jobs, operators and alerts for the Agent checks. All names are invented, no mail is sent.'
+            # All or nothing, so one flag is enough for the clean up. The schedule is for the year 2099, so it never starts a job.
+            Show (SqlFile 'agent-plant.sql' @"
+          USE msdb;
+          SET NOCOUNT ON;
+          BEGIN TRY
+          BEGIN TRANSACTION;
+          EXEC dbo.sp_add_job @job_name = N'proof_fails_$id', @enabled = 1, @owner_login_name = N'sa';
+          EXEC dbo.sp_add_jobstep @job_name = N'proof_fails_$id', @step_name = N'fail', @subsystem = N'TSQL', @database_name = N'master', @command = N'THROW 50000, ''planned failure of this test'', 1;';
+          EXEC dbo.sp_add_jobschedule @job_name = N'proof_fails_$id', @name = N'proof_once_$id', @enabled = 1, @freq_type = 1, @active_start_date = 20991231, @active_start_time = 0;
+          EXEC dbo.sp_add_jobserver @job_name = N'proof_fails_$id', @server_name = N'(local)';
+          EXEC dbo.sp_add_job @job_name = N'proof_works_$id', @enabled = 1, @owner_login_name = N'sa';
+          EXEC dbo.sp_add_jobstep @job_name = N'proof_works_$id', @step_name = N'work', @subsystem = N'TSQL', @database_name = N'master', @command = N'SELECT 1;';
+          EXEC dbo.sp_add_jobserver @job_name = N'proof_works_$id', @server_name = N'(local)';
+          EXEC dbo.sp_add_operator @name = N'proof_on_$id', @enabled = 1, @email_address = N'on@example.invalid';
+          EXEC dbo.sp_add_operator @name = N'proof_off_$id', @enabled = 0, @email_address = N'off@example.invalid';
+          EXEC dbo.sp_add_alert @name = N'proof_sev19_$id', @severity = 19, @enabled = 1;
+          EXEC dbo.sp_add_notification @alert_name = N'proof_sev19_$id', @operator_name = N'proof_on_$id', @notification_method = 1;
+          EXEC dbo.sp_add_alert @name = N'proof_sev20_$id', @severity = 20, @enabled = 1;
+          EXEC dbo.sp_add_notification @alert_name = N'proof_sev20_$id', @operator_name = N'proof_off_$id', @notification_method = 1;
+          COMMIT TRANSACTION;
+          END TRY
+          BEGIN CATCH
+          IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+          THROW;
+          END CATCH;
+          "@)
+            if ($LASTEXITCODE -ne 0) { Result 'agent jobs' $false 'they could not be made'; throw 'the Agent part of the test could not be prepared' }
+            $ownAgent = $true
+            $said = @(SqlFile 'agent-start.sql' @"
+          SET NOCOUNT ON;
+          EXEC msdb.dbo.sp_start_job @job_name = N'proof_fails_$id', @output_flag = 0;
+          EXEC msdb.dbo.sp_start_job @job_name = N'proof_works_$id', @output_flag = 0;
+          DECLARE @n int = 0;
+          WHILE @n < 45 AND (SELECT COUNT(*) FROM msdb.dbo.sysjobhistory h JOIN msdb.dbo.sysjobs j ON j.job_id = h.job_id
+           WHERE h.step_id = 0 AND j.name IN (N'proof_fails_$id', N'proof_works_$id')) < 2
+          BEGIN WAITFOR DELAY '00:00:02'; SET @n += 1; END;
+          SELECT CONCAT('ended ', j.name, ' ', h.run_status) FROM msdb.dbo.sysjobhistory h JOIN msdb.dbo.sysjobs j ON j.job_id = h.job_id
+          WHERE h.step_id = 0 AND j.name IN (N'proof_fails_$id', N'proof_works_$id') ORDER BY j.name;
+          "@); $code = $LASTEXITCODE
+            Show $said
+            $ended = @($said | Where-Object { $_ -like 'ended *' } | ForEach-Object { $_.Trim() }) -join ', '
+            # 0 = failed, 1 = succeeded. The second job shows that Agent can run a job, so the failure is the planned one.
+            Result 'agent jobs' ($code -eq 0 -and $ended -ceq "ended proof_fails_$id 0, ended proof_works_$id 1") "exit $code; $ended"
+
+            Write-Host '--- the byte order mark, seen in the bytes that the kit gets'
+            @'
+          import subprocess, sys
+          from sqlhc import win_sqlcmd
+          outputs, real = [], subprocess.run
+          def run(cmd, **kw):
+              r = real(cmd, **kw)
+              if "-i" in cmd:
+                  outputs.append((r.returncode, r.stdout))
+              return r
+          subprocess.run = run
+          conn = win_sqlcmd.WindowsSqlcmd(sys.argv[1], windows_auth=True, trust_cert=sys.argv[3] == "1", sqlcmd=sys.argv[2])
+          for sql in ("SELECT 1", "SELECT name FROM sys.databases", "SELECT name FROM sys.databases WHERE name = 'x'",
+                      win_sqlcmd.ENCODING_SQL, "SELECT 'a', N'b', 3"):
+              conn.encoding_ok = True  # send each query, also when the first answer is refused
+              code, out, err = conn.query(sql)
+              print("kit:", code, ascii(err[:200]))
+          for code, out in outputs:
+              print("raw:", code, ascii(out[:40]), "...", ascii(out[-40:]))
+          good = [out for code, out in outputs if code == 0]
+          print("counts:", len(good), sum(out.startswith((b"\xef\xbb\xbf", b"\xff\xfe")) for out in good))
+          '@ | Set-Content (Join-Path $run 'raw.py') -Encoding ascii
+            $rest = "$server `"$sqlcmd`" $(if ($trust) { '1' } else { '0' })"
+            $raw = AsReader 'python' "`"$(Join-Path $run 'raw.py')`" $rest"
+            $rawCode = $LASTEXITCODE
+            Show $raw
+            $samples = 0; $marked = 0
+            if ("$($raw | Select-Object -Last 1)" -match '^counts: (\d+) (\d+)$') { $samples = [int]$Matches[1]; $marked = [int]$Matches[2] }
+            # A query that failed has no bytes to judge, so fewer than five answers prove nothing.
+            $complete = $rawCode -eq 0 -and $samples -eq 5
+
+            Write-Host '--- the real run as the Windows user, with a look at the command lines'
+            $stop = [System.Threading.ManualResetEventSlim]::new($false)
+            $watch = Start-ThreadJob -ArgumentList $pw, $stop -ScriptBlock {
+              param($p, $stop)
+              $seen = 0; $hidden = 0; $bad = 0; $sqlLogin = 0
+              while (-not $stop.IsSet) {
+                foreach ($x in Get-CimInstance Win32_Process -Filter "Name='sqlcmd.exe'") {
+                  if (-not $x.CommandLine) { $hidden++; continue }
+                  $seen++
+                  if ($x.CommandLine.Contains($p)) { $bad++ }
+                  if ($x.CommandLine -cnotmatch '\s-E(\s|$)' -or $x.CommandLine -cmatch '\s-U') { $sqlLogin++ }
+                }
+              }
+              "$seen $hidden $bad $sqlLogin"
+            }
+            $out = Join-Path $mine 'out-win'
+            $said = AsReader 'python' "-m sqlhc.win_sqlcmd --server $server --windows-auth --sqlcmd `"$sqlcmd`" --out `"$out`" $kitTrust"
+            $code = $LASTEXITCODE
+            $stop.Set()
+            Show $said
+            $seen, $hidden, $bad, $sqlLogin = "$(Receive-Job $watch -Wait)" -split ' '
+            Result 'command lines' ([int]$seen -gt 0 -and $bad -eq '0' -and $sqlLogin -eq '0') `
+              "sqlcmd seen $seen times, not readable $hidden, with the password $bad, not with a Windows login $sqlLogin. Samples only"
+
+            $json = Join-Path $out 'results.json'
+            $report = (Test-Path $json) -and (Test-Path (Join-Path $out 'report.md')) -and (Test-Path (Join-Path $out 'report.html'))
+            $refused = if ($report) { @(Select-String -Path $json -SimpleMatch 'starts with U+FEFF').Count } else { 0 }
+            $mark = if (-not $complete) { 'NOT KNOWN' } elseif ($marked -eq $samples) { 'ALWAYS' }
+              elseif ($marked -gt 0 -or $refused -gt 0) { 'SOME' } elseif ($report) { 'NEVER' } else { 'NOT KNOWN' }
+            Result 'byte order mark' ($mark -eq 'NEVER') `
+              "MARK: $mark (a mark in $marked of $samples good answers, 5 needed, exit $rawCode; $refused refused in the report)"
+            if (-not $report) { Result 'real run' $false "exit $code, no report"; throw 'the kit made no report' }
+
+            $data = Get-Content $json -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+            $errors = 0; $new = 0
+            foreach ($c in $data.results.server.Keys) {
+              $e = $data.results.server[$c].error
+              if (-not $e) { continue }
+              $errors++
+              if ($expected[$c] -ceq $e) { Fact 'Expected check error' "${c}: $e" } else { $new++; Fact 'NEW check error' "${c}: $e" }
+            }
+            foreach ($d in $data.results.db.Keys) {
+              foreach ($c in $data.results.db[$d].Keys) {
+                $e = $data.results.db[$d][$c].error
+                if ($e) { $errors++; $new++; Fact 'NEW check error' "$d/${c}: $e" }
+              }
+            }
+            if ($new -gt 0) {
+              # The settings as both users see them, for the cause. A difference means rights. They do not change the verdict.
+              $f = Join-Path $run 'settings.sql'
+              @'
+          SET NOCOUNT ON;
+          SELECT CONCAT(COUNT(*), ' settings, checksum ', CHECKSUM_AGG(CHECKSUM(name, CAST(value_in_use AS int))), ';') FROM sys.configurations;
+          SELECT CONCAT('id ', database_id, ' state ', state, ' auto close ', is_auto_close_on, ';') FROM sys.databases;
+          '@ | Set-Content $f -Encoding ascii
+              Fact 'Settings, as administrator' (Sql @('-W', '-h', '-1', '-i', $f))
+              Fact 'Settings, as reader' (SqlAsReader "-W -h -1 -i `"$f`"")
+            }
+            # The kit's own count also holds checks that are missing from the file.
+            $last = "$($said | Select-Object -Last 1)" | ConvertFrom-Json
+            $only = $data.dbs.Count -eq 1 -and $data.dbs[0] -ceq $db -and -not $data.skipped_dbs -and -not $data.restricted_dbs
+            Result 'real run' ($new -eq 0 -and $last.errors -eq $errors -and $code -eq [int]($errors -gt 0) -and $only) `
+              "exit $code, check errors $($last.errors), not on the list $new, only our database: $only"
+
+            $t = 'K' + [char]252 + 'che_' + [char]24215
+            $row = @($data.results.db[$db].D04.rows | Where-Object { $_[0] -ceq "dbo.$t" -and $_[1] -ceq "CK_$t" })
+            Result 'names' ($row.Count -eq 1) "check D04 gave the table and the constraint back exactly: $($row.Count -eq 1)"
+
+            Write-Host '--- what the Agent checks must show'
+            $server1 = $data.results.server
+            $mineRows = @($server1.S24.rows | Where-Object { $_[0] -ceq "proof_fails_$id" })
+            $wrong = @($server1.S24.rows | Where-Object { $_[0] -ceq "proof_works_$id" })
+            Result 'failed job' ($mineRows.Count -eq 1 -and $mineRows[0][1] -ceq 'enabled' -and $mineRows[0][2] -ceq '1' -and
+              $mineRows[0][3] -match '^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$' -and $wrong.Count -eq 0) `
+              "S24: $(@($mineRows | ForEach-Object { $_ -join ', ' }) -join '; '); the job that worked is listed $($wrong.Count) times"
+            $mineRows = @($server1.S25.rows | Where-Object { $_[0] -ceq "proof_works_$id" })
+            $wrong = @($server1.S25.rows | Where-Object { $_[0] -ceq "proof_fails_$id" })
+            Result 'job without schedule' ($mineRows.Count -eq 1 -and $wrong.Count -eq 0) `
+              "S25: listed $($mineRows.Count) times; the job with a schedule is listed $($wrong.Count) times; rows $(@($server1.S25.rows).Count)"
+            # Severity 19 has an alert for the operator that is on, so it must be missing here. Severity 20 has one for the
+            # operator that is off.
+            $want = @('severity 20, enabled alert notifies no enabled operator, 1') +
+              @(21..25 | ForEach-Object { "severity $_, no enabled alert, 0" }) + @(823..825 | ForEach-Object { "error $_, no enabled alert, 0" })
+            $have = @($server1.S32.rows | ForEach-Object { $_ -join ', ' })
+            Result 'operator' (($have -join '; ') -ceq ($want -join '; ')) "S32: $($have -join '; ')"
+            Result 'agent running' (-not $server1.S47.error -and @($server1.S47.rows).Count -eq 0) `
+              "S47 with Agent running: $(@($server1.S47.rows).Count) rows $($server1.S47.error)"
+
+            Stop-Service -Name 'SQLSERVERAGENT'
+            @'
+          import json, sys
+          from sqlhc import checks, runner, win_sqlcmd
+          conn = win_sqlcmd.WindowsSqlcmd(sys.argv[1], windows_auth=True, trust_cert=sys.argv[3] == "1", sqlcmd=sys.argv[2])
+          print(json.dumps(runner.run_check(conn, next(c for c in checks.SERVER_CHECKS if c["id"] == "S47"), "master")))
+          '@ | Set-Content (Join-Path $run 's47.py') -Encoding ascii
+            $said = AsReader 'python' "`"$(Join-Path $run 's47.py')`" $rest"; $code = $LASTEXITCODE
+            Show $said
+            $s47 = $null
+            if ($code -eq 0) { $s47 = "$($said | Select-Object -Last 1)" | ConvertFrom-Json -AsHashtable }
+            $have = @($s47.rows | Where-Object { $_ } | ForEach-Object { $_ -join ', ' }) -join '; '
+            Result 'agent stopped' ($code -eq 0 -and -not $s47.error -and $have -ceq ('SQL Server Agent (MSSQLSERVER), Stopped, Automatic, ' +
+              'reported state is not Running: scheduled jobs (backups, maintenance) and alerts may not run until it is')) "exit $code; S47: $have $($s47.error)"
+
+            # PLACE FOR THE LABEL TOOL: steps that run sqlhc.label on $json come here, and their part names go into $need.
+
+            Write-Host '--- leftovers'
+            $left = @(Get-ChildItem $env:TEMP, $mine -Filter 'sqlhc-*' -Directory | Where-Object { $_.FullName -notin $run, $media })
+            Result 'leftovers' ($left.Count -eq 0) "$($left.Count) sqlhc-* folders in TEMP"
+          }
+          catch {
+            Result 'run stopped' $false $_.Exception.Message
+          }
+          finally {
+            Write-Host '--- clean up only what this run made'
+            Remove-Item Env:HC_PW -ErrorAction SilentlyContinue
+            try {
+              $all = @(Get-ChildItem $run -Recurse -File)
+              $hits = @($all | Where-Object { Select-String -LiteralPath $_.FullName -SimpleMatch $pw -Quiet })
+              if ($all) { Result 'password search' ($hits.Count -eq 0) "$($all.Count) files, $($hits.Count) with the password" }
+              if ($hits.Count -eq 0 -and (Test-Path (Join-Path $mine 'out-win'))) {
+                Copy-Item (Join-Path $mine 'out-win' '*') $keep
+              }
+              $codes = @()
+              if ($ownAgent) {
+                Show (SqlFile 'agent-remove.sql' @"
+          USE msdb;
+          SET NOCOUNT ON;
+          EXEC dbo.sp_delete_job @job_name = N'proof_fails_$id';
+          EXEC dbo.sp_delete_job @job_name = N'proof_works_$id';
+          EXEC dbo.sp_delete_alert @name = N'proof_sev19_$id';
+          EXEC dbo.sp_delete_alert @name = N'proof_sev20_$id';
+          EXEC dbo.sp_delete_operator @name = N'proof_on_$id';
+          EXEC dbo.sp_delete_operator @name = N'proof_off_$id';
+          "@); $codes += $LASTEXITCODE
+                $q = "SET NOCOUNT ON; SELECT (SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name LIKE '%$id') + (SELECT COUNT(*) FROM msdb.dbo.sysschedules WHERE name LIKE '%$id') + (SELECT COUNT(*) FROM msdb.dbo.sysalerts WHERE name LIKE '%$id') + (SELECT COUNT(*) FROM msdb.dbo.sysoperators WHERE name LIKE '%$id')"
+                $n = "$(Sql @('-W', '-h', '-1', '-Q', $q))".Trim(); $codes += $LASTEXITCODE
+                if ($n -ne '0') { $codes += 97 }
+              }
+              if ($ownSqlLogin) { Show (Sql @('-i', (Join-Path 'sql' 'remove-reader.sql'))); $codes += $LASTEXITCODE }
+              if ($ownLogin) {
+                Show (SqlFile 'windows-remove.sql' "USE msdb;`nIF USER_ID(N'$reader') IS NOT NULL DROP USER [$reader];`nGO`nUSE master;`nDROP LOGIN [$reader];")
+                $codes += $LASTEXITCODE
+              }
+              if ($ownSqlLogin -or $ownLogin) {
+                $n = "$(Sql @('-W', '-h', '-1', '-Q', $count))".Trim(); $codes += $LASTEXITCODE
+                if ($n -ne '0') { $codes += 98 }
+              }
+              if ($ownDb) { Show (Sql @('-Q', "DROP DATABASE [$db]")); $codes += $LASTEXITCODE }
+              if ($ownAcl) { Show (Native 'icacls.exe' @((Get-Location).Path, '/remove:g', "*$($user.SID)", '/T', '/Q')); $codes += $LASTEXITCODE }
+              if ($ownUser) {
+                Remove-LocalUser -Name $short
+                if (Get-LocalUser -Name $short -ErrorAction SilentlyContinue) { $codes += 96 }
+              }
+              Remove-Item -Recurse -Force -LiteralPath $run, $media
+              Result 'clean up' (-not ($codes -ne 0)) ("made and removed: Windows user $ownUser, its login $ownLogin, database $ownDb, Agent parts $ownAgent; " +
+                "exit codes: $codes. SQL Server and the Windows profile folder of that user stay until GitHub deletes the machine")
+            }
+            catch { Result 'clean up' $false $_.Exception.Message }
+          }
+
+          if ($leak) { Result 'password search' $false 'a program printed the password; the line was left out' }
+          $missing = @($need | Where-Object { $results[$_] -notlike 'PASS*' })
+          $green = $missing.Count -eq 0 -and -not ($results.Values -like 'FAIL*')
+          $lines = @('# Windows proof run: SQL Server Agent and a Windows login', '') + $record + @('', '| Part | Result |', '|---|---|')
+          foreach ($k in $need + @($results.Keys | Where-Object { $_ -notin $need })) {
+            $v = if ($results[$k]) { $results[$k] } else { 'NOT SHOWN' }
+            $lines += "| $k | $($v.Replace('|', '\|')) |"
+          }
+          $lines += '', 'Not covered: a domain login, a remote server, another Windows language, Windows PowerShell 5.1, updates for SQL Server 2022, a compare with a run from Linux.'
+          $lines | Set-Content (Join-Path $keep 'record.md') -Encoding utf8
+          $lines | Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          Write-Host "missing or failed: $($missing -join ', ')"
+          exit $(if ($green) { 0 } else { 1 })
+      - name: Keep the record and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-proof
+          path: ${{ runner.temp }}/windows-proof
+          retention-days: 14
