@@ -576,11 +576,14 @@ jobs:
               return r
           subprocess.run = run
           conn = win_sqlcmd.WindowsSqlcmd(sys.argv[1], windows_auth=True, trust_cert=sys.argv[3] == "1", sqlcmd=sys.argv[2])
-          for sql in ("SELECT 1", "SELECT name FROM sys.databases", "SELECT name FROM sys.databases WHERE name = 'x'",
-                      win_sqlcmd.ENCODING_SQL, "SELECT 'a', N'b', 3"):
-              conn.encoding_ok = True  # send each query, also when the first answer is refused
-              code, out, err = conn.query(sql)
-              print("kit:", code, ascii(err[:200]))
+          # _query(): query() sends a test text of its own first, and stops when that answer is refused. Here each of the
+          # five queries must be sent, once. The real run below uses query().
+          with win_sqlcmd.utf8_console():
+              for sql in ("SELECT 1", "SELECT name FROM sys.databases", "SELECT name FROM sys.databases WHERE name = 'x'",
+                          win_sqlcmd.ENCODING_SQL, "SELECT 'a', N'b', 3"):
+                  conn.encoding_ok = True
+                  code, out, err = conn._query(sql, "master")
+                  print("kit:", code, ascii(err[:200]))
           for code, out in outputs:
               print("raw:", code, ascii(out[:40]), "...", ascii(out[-40:]))
           good = [out for code, out in outputs if code == 0]
@@ -597,26 +600,32 @@ jobs:
 
             Write-Host '--- the real run as the Windows user, with a look at the command lines'
             $stop = [System.Threading.ManualResetEventSlim]::new($false)
-            $watch = Start-ThreadJob -ArgumentList $pw, $stop -ScriptBlock {
-              param($p, $stop)
-              $seen = 0; $hidden = 0; $bad = 0; $sqlLogin = 0
+            $watch = Start-ThreadJob -ArgumentList $pw, $stop, "`"$sqlcmd`" --version" -ScriptBlock {
+              param($p, $stop, $ask)
+              $seen = 0; $hidden = 0; $bad = 0; $sqlLogin = 0; $version = 0; $first = ''
               while (-not $stop.IsSet) {
                 foreach ($x in Get-CimInstance Win32_Process -Filter "Name='sqlcmd.exe'") {
                   if (-not $x.CommandLine) { $hidden++; continue }
-                  $seen++
                   if ($x.CommandLine.Contains($p)) { $bad++ }
-                  if ($x.CommandLine -cnotmatch '\s-E(\s|$)' -or $x.CommandLine -cmatch '\s-U') { $sqlLogin++ }
+                  # The kit asks once which sqlcmd this is. That call connects to nothing, so it has no login option.
+                  if ($x.CommandLine.Trim() -eq $ask) { $version++; continue }
+                  $seen++
+                  if ($x.CommandLine -cnotmatch '\s-E(\s|$)' -or $x.CommandLine -cmatch '\s-U') {
+                    $sqlLogin++
+                    if (-not $first) { $first = $x.CommandLine }
+                  }
                 }
               }
-              "$seen $hidden $bad $sqlLogin"
+              [pscustomobject]@{ seen = $seen; hidden = $hidden; bad = $bad; sqlLogin = $sqlLogin; version = $version; first = $first }
             }
             $said = AsReader 'python' "-m sqlhc.win_sqlcmd --server $server --windows-auth --sqlcmd `"$sqlcmd`" --out `"$out`" $kitTrust"
             $code = $LASTEXITCODE
             $stop.Set()
             Show $said
-            $seen, $hidden, $bad, $sqlLogin = "$(Receive-Job $watch -Wait)" -split ' '
-            Result 'command lines' ([int]$seen -gt 0 -and $bad -eq '0' -and $sqlLogin -eq '0') `
-              "sqlcmd seen $seen times, not readable $hidden, with the password $bad, not with a Windows login $sqlLogin. Samples only"
+            $w = Receive-Job $watch -Wait
+            Result 'command lines' ($w -and $w.seen -gt 0 -and $w.bad -eq 0 -and $w.sqlLogin -eq 0) `
+              ("sqlcmd seen $($w.seen) times with a query, $($w.version) times with --version only, not readable $($w.hidden), " +
+               "with the password $($w.bad), not with a Windows login $($w.sqlLogin) $($w.first). Samples only")
 
             $json = Join-Path $out 'results.json'
             $report = (Test-Path $json) -and (Test-Path (Join-Path $out 'report.md')) -and (Test-Path (Join-Path $out 'report.html'))
