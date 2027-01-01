@@ -243,3 +243,5 @@ docker rm -f sqlhc-lab
 
 Running the lab accepts the SQL Server Developer Edition licence. Never run `lab/seed-demo.sql` on a real
 server, because it plants defects on purpose.
+
+If you would rather pay someone to help with this, see <https://smokintokens.codes/services/>.
