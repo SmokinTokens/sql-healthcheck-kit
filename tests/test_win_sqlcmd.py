@@ -622,9 +622,9 @@ class MainTests(WindowsCase):
 
 class ClaimTests(unittest.TestCase):
     """What the code and the docs say about Windows is what ran, with its limits. No program starts here."""
-    RAN = ("SQL login", "SQL Server 17.0 Express", "15.0.1300.359", "English Windows")
-    NOT_COVERED = ("domain login", "remote server", "SQL Server Agent", "Windows language",
-                   "Windows PowerShell 5.1", "other than 17.0 Express")
+    RAN = ("SQL login", "SQL Server 17.0 Express", "15.0.1300.359", "English Windows",
+           "Windows login", "SQL Server 2022 Developer", "16.0.1000.6")
+    NOT_COVERED = ("domain login", "remote server", "Windows language", "Windows PowerShell 5.1", "Windows 10 or 11")
 
     @staticmethod
     def read(page):
@@ -643,7 +643,7 @@ class ClaimTests(unittest.TestCase):
         for limit in self.NOT_COVERED:
             self.assertIn(limit, not_covered)
             self.assertIn(limit, doc)
-        self.assertIn("one setup only", win_sqlcmd.NOTICE)
+        self.assertIn("two setups only", win_sqlcmd.NOTICE)
 
     def test_nothing_still_says_that_no_run_exists(self):
         for text in (str(win_sqlcmd.__doc__), win_sqlcmd.NOTICE, self.read("docs/windows.md")):

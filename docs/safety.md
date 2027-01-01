@@ -36,6 +36,6 @@ Back to the [README](../README.md).
   (opt out with `--full-query-text`).
 - **No dependencies.** Python 3.8+ standard library plus Microsoft's `sqlcmd`. Runs on Linux
   and macOS. `python3 -m sqlhc` feeds SQL through `/dev/stdin`, so on Windows use WSL, or see
-  [Windows without WSL](windows.md) (Python 3.13+, tested in one setup only).
+  [Windows without WSL](windows.md) (Python 3.13+, tested in two setups only).
 - **Passwords never on the command line.** The password comes from the `SQLCMDPASSWORD`
   environment variable, or use Windows authentication (`-E`).
