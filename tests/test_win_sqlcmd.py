@@ -4,6 +4,7 @@ These tests run on Linux. They prove what the kit sends and how it reads an answ
 They do not prove that a real sqlcmd.exe on Windows behaves like the fake one.
 """
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -476,6 +477,119 @@ class EncodingTests(WindowsCase):
         self.assertEqual(self.conn().query("SELECT 1"), (1, "", "Sqlcmd: Error: Login failed for user 'hc_reader'."))
 
 
+class FakeConsole:
+    """The two console calls of kernel32. page 0 = no console."""
+    def __init__(self, page):
+        self.page, self.set = page, []
+
+    def GetConsoleOutputCP(self):
+        return self.page
+
+    def SetConsoleOutputCP(self, page):
+        self.set.append(page)
+        if not self.page:
+            return 0
+        self.page = page
+        return 1
+
+
+class ConsoleTests(unittest.TestCase):
+    """The code page of the console window. No program starts here, so these tests also run on Windows."""
+    GOOD = (0, ENCODING_TEXT + "\n\n(1 rows affected)\n", "")
+
+    def start(self, page=437):
+        self.console, self.seen = FakeConsole(page), []
+        self.fails = self.leaves = None
+        for p in (mock.patch.object(win_sqlcmd, "_kernel32", return_value=self.console),
+                  mock.patch.object(win_sqlcmd, "find", return_value="sqlcmd.exe"),
+                  mock.patch.object(win_sqlcmd, "flavor", return_value="odbc"),
+                  mock.patch.object(win_sqlcmd, "run", side_effect=self.sqlcmd)):
+            p.start()
+            self.addCleanup(p.stop)
+        return WindowsSqlcmd("srv", windows_auth=True)
+
+    def sqlcmd(self, cmd, sql, timeout, env=None):
+        self.seen.append(self.console.page)
+        if self.leaves:
+            self.console.page = self.leaves
+        if self.fails:
+            raise self.fails
+        return self.GOOD
+
+    def test_utf8_before_the_first_sqlcmd_and_the_old_page_after(self):
+        conn = self.start()
+        self.assertEqual(conn.query("SELECT 1")[0], 0)
+        self.assertEqual((self.seen, self.console.page), ([65001, 65001], 437))
+
+    def test_old_page_comes_back_after_an_error(self):
+        conn = self.start()
+        for problem in (subprocess.TimeoutExpired("sqlcmd", 1), OSError("x"), KeyboardInterrupt()):
+            self.fails = problem
+            with self.assertRaises(type(problem)):
+                conn.query("SELECT 1")
+            self.assertEqual(self.console.page, 437, problem)
+        self.assertEqual(self.seen, [65001, 65001, 65001])
+
+    def test_old_page_comes_back_after_a_refused_test_text(self):
+        conn = self.start()
+        self.GOOD = (0, "???\n\n(1 rows affected)\n", "")
+        self.assertEqual(conn.query("SELECT 1")[0], 1)
+        self.assertEqual((len(self.seen), self.console.page), (1, 437))  # refused, and not sent again
+
+    def test_a_page_that_sqlcmd_leaves_is_replaced_by_the_old_one(self):
+        conn = self.start()
+        self.leaves = 850
+        conn.query("SELECT 1")
+        self.assertEqual(self.console.page, 437)
+
+    def test_a_change_between_two_queries_does_not_reach_the_next_one(self):
+        conn = self.start()
+        with win_sqlcmd.utf8_console():
+            conn.query("SELECT 1")
+            self.console.page = 1252  # another program in the same window
+            conn.query("SELECT 2")
+        self.assertEqual(self.seen, [65001, 65001, 65001])
+        self.assertEqual(self.console.page, 437)
+
+    def test_no_console_is_not_an_error(self):
+        conn = self.start(0)
+        self.assertEqual(conn.query("SELECT 1")[0], 0)
+        self.assertEqual((self.seen, self.console.set), ([0, 0], []))
+
+    def test_the_whole_run_is_in_utf8_and_the_old_page_comes_back(self):
+        self.start()
+        for end in (None, SystemExit("refusing to run"), KeyboardInterrupt(), OSError("x")):
+            during = []
+
+            def main(argv):
+                during.append(self.console.page)
+                if end:
+                    raise end
+                return 0
+            with mock.patch.object(runner, "Sqlcmd", runner.Sqlcmd), mock.patch.object(runner, "main", main), \
+                    mock.patch.object(win_sqlcmd, "on_windows", return_value=True), \
+                    mock.patch.object(win_sqlcmd, "MIN_PYTHON", (3, 0)), contextlib.redirect_stderr(io.StringIO()):
+                if end:
+                    with self.assertRaises(type(end)):
+                        win_sqlcmd.main([])
+                else:
+                    self.assertEqual(win_sqlcmd.main([]), 0)
+            self.assertEqual((during, self.console.page), ([65001], 437), end)
+
+
+class Kernel32Tests(unittest.TestCase):
+    def test_none_on_a_system_without_it(self):
+        with mock.patch.object(ctypes, "WinDLL", None, create=True):
+            self.assertIsNone(win_sqlcmd._kernel32())
+
+    def test_loads_kernel32_and_declares_both_calls(self):
+        with mock.patch.object(ctypes, "WinDLL", create=True) as load:
+            k = win_sqlcmd._kernel32()
+        load.assert_called_once_with("kernel32", use_last_error=True)
+        self.assertEqual((k.GetConsoleOutputCP.argtypes, k.GetConsoleOutputCP.restype), ([], ctypes.c_uint))
+        self.assertEqual((k.SetConsoleOutputCP.argtypes, k.SetConsoleOutputCP.restype), ([ctypes.c_uint], ctypes.c_int))
+
+
 class MainTests(WindowsCase):
     def test_refuses_another_platform(self):
         with mock.patch.object(win_sqlcmd, "on_windows", return_value=False), self.assertRaises(SystemExit) as cm:
@@ -508,9 +622,9 @@ class MainTests(WindowsCase):
 
 class ClaimTests(unittest.TestCase):
     """What the code and the docs say about Windows is what ran, with its limits. No program starts here."""
-    RAN = ("SQL login", "SQL Server 17.0 Express", "15.0.1300.359", "English Windows")
-    NOT_COVERED = ("domain login", "remote server", "SQL Server Agent", "Windows language",
-                   "Windows PowerShell 5.1", "other than 17.0 Express")
+    RAN = ("SQL login", "SQL Server 17.0 Express", "15.0.1300.359", "English Windows",
+           "Windows login", "SQL Server 2022 Developer", "16.0.1000.6")
+    NOT_COVERED = ("domain login", "remote server", "Windows language", "Windows PowerShell 5.1", "Windows 10 or 11")
 
     @staticmethod
     def read(page):
@@ -529,7 +643,7 @@ class ClaimTests(unittest.TestCase):
         for limit in self.NOT_COVERED:
             self.assertIn(limit, not_covered)
             self.assertIn(limit, doc)
-        self.assertIn("one setup only", win_sqlcmd.NOTICE)
+        self.assertIn("two setups only", win_sqlcmd.NOTICE)
 
     def test_nothing_still_says_that_no_run_exists(self):
         for text in (str(win_sqlcmd.__doc__), win_sqlcmd.NOTICE, self.read("docs/windows.md")):
