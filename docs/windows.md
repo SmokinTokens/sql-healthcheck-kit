@@ -67,6 +67,63 @@ them only in an isolated, disposable test lab
 The tool writes the same three files as on Linux. [The guide for your DBA](run-the-collector.md) explains
 how to read them and what to remove before you share them.
 
+## Put labels on names
+
+**This tool has not run on real Windows yet.** Its Windows part was tested on Linux with fake answers of
+Windows. Check the rights of the list yourself, as shown below, or use the tool in WSL.
+
+The label tool replaces database names before you share a report.
+[The guide for your DBA](run-the-collector.md#put-labels-on-names-optional-tool) explains its options and
+what it does not hide. It needs Python 3.13 or newer. Use a normal PowerShell window, not one that you
+started as administrator: a folder made there can be closed to your normal windows.
+
+```powershell
+python -m sqlhc.label report-myserver --out report-myserver-labelled --all-databases
+```
+
+The tool writes the real names to `report-myserver-labelled-labels-DO-NOT-SEND.json`. Only you, the
+administrators of this machine and Windows itself get rights to that file. Look at them:
+
+```powershell
+icacls report-myserver-labelled-labels-DO-NOT-SEND.json
+```
+
+You must see three entries and no more: your own account, `NT AUTHORITY\SYSTEM` and
+`BUILTIN\Administrators`, each with `(F)` and without `(I)`. Another Windows language shows other names
+for the last two. If you see something else, delete the list and use WSL.
+
+For a second run, give the list to the tool, so that each name gets the same label again:
+
+```powershell
+python -m sqlhc.label report-myserver-2 --out report-myserver-2-labelled --old-list report-myserver-labelled-labels-DO-NOT-SEND.json
+```
+
+Zip the new folder, not the first one and not the list:
+
+```powershell
+Compress-Archive -Path report-myserver-labelled -DestinationPath healthcheck-myserver.zip
+```
+
+**Where the list can be.** The tool looks at the drive before it writes a name. It stops, and leaves
+nothing behind, when the list would be:
+
+- on a drive without access rights, such as FAT32 or exFAT (many USB sticks);
+- on a network drive or share, because another computer decides there who can read it.
+
+Then use `--list` with a file on a local NTFS drive, for example in your user folder. `--list` can be on
+another drive than the report.
+
+**When you move or copy the list.** The tool cannot protect a file that you put in another place:
+
+- A move to another folder on the same drive keeps the rights.
+- A move to another drive makes a new file with the rights of the new folder. A copy does that too, also
+  on the same drive. Others may be able to read it there.
+- On FAT32 or exFAT the rights are gone.
+- A backup, or a folder that is synchronized (for example OneDrive), makes copies with their own rights.
+
+So leave the list where it is. If you must move it, look at the rights again with `icacls`. Microsoft
+describes [these rules](https://learn.microsoft.com/en-us/troubleshoot/windows-client/windows-security/permissions-on-copying-moving-files).
+
 ## How it differs from Linux and macOS
 
 - Windows has no `/dev/stdin`, so the SQL of each check goes to `sqlcmd` in a short-lived file in a new
@@ -77,8 +134,8 @@ how to read them and what to remove before you share them.
   command.
 - It refuses output that it cannot read without a change to a name, for example a line break inside a
   name. That check then shows as an error.
-- The label tool (`sqlhc.label`) is not for Windows, because it needs Unix file rights to keep its list
-  private. Use it in WSL.
+- The label tool (`sqlhc.label`) keeps its list private with Windows access rights in place of Unix file
+  rights. See [Put labels on names](#put-labels-on-names).
 
 ## What was tested
 
@@ -108,5 +165,6 @@ names the database and `AUTO_CLOSE`. The script then switched `AUTO_CLOSE` off f
 - SQL Server other than 17.0 Express.
 - Windows 10 or 11, a Windows user without administrator rights, and a server with many databases.
 - The `-C` and `--trust-cert` options, and a comparison of two runs.
+- The label tool: it has not run on real Windows yet.
 - Whether each check finds a problem there. The only planted problem was one untrusted constraint
   (check D04).
