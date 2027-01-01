@@ -19,11 +19,15 @@ It needs no network and no SQL Server.
 import argparse
 import contextlib
 import copy
+import heapq
 import json
 import os
 import re
+import signal
 import sys
+import threading
 
+from . import win_private
 from .checks import DB_CHECKS, PRIV_PROBE, SERVER_CHECKS, TOO_POWERFUL
 from .compare import SYSTEM_DBS, CompareError, _db_of, load, read_json
 from .html_report import render_html
@@ -35,6 +39,24 @@ UNPARSABLE = "(unparsable name)"  # the collector's own word in skipped_dbs; in 
 # What these checks show when DB_NAME() cannot name the database. All others read sys.databases.name, which is
 # always a real name, also when it is spelled NULL or ?, or show the number of the database (S21, S22).
 MISSING = {"S06": "NULL", "S13": "NULL", "S14": "?", "S48": "NULL"}
+# From 3.13 on, os.mkdir(mode=0o700) makes a private folder on Windows too; before that the mode is ignored.
+WINDOWS_PYTHON = (3, 13)
+WINDOWS_NOTE = ("  Note: on Windows this tool was tested in one setup only. Look at the rights of the list with icacls, "
+                "as docs/windows.md shows.")
+# The collector stores what S59 could not judge as one text: START; NAME: CAUSE; NAME: CAUSE. These are its causes.
+S59_START = next(c for c in SERVER_CHECKS if c["id"] == "S59")["unjudged"]["error"] + "; "
+S59_CAUSES = (
+    "NULL settings with AUTO_CLOSE ON: consistent with a database closed by AUTO_CLOSE; closure itself not measured; "
+    "delayed durability or target recovery time unknown",
+    "unknown: delayed durability or target recovery time is NULL or undocumented; cause not established")
+S59_CAUSE = re.compile(": (?:" + "|".join(map(re.escape, S59_CAUSES)) + r")(?=; |\Z)")
+S59_HIDDEN = re.compile(r"\(not visible to this login\): [0-9]+ database\(s\) have files in sys\.master_files but no "
+                        r"sys\.databases row this login can see; settings unknown(?=; |\Z)")
+S59_TAIL = re.compile(r"(?:; [0-9]+ output line\(s\) could not be parsed \(odd characters in a name\?\))?\Z")
+S59_LEFT_OUT = ("the label tool left out the databases and causes here, because it could not tell for sure where a "
+                "database name ends")
+S59_NO_NAMES = re.compile(re.escape(S59_START + S59_LEFT_OUT) + S59_TAIL.pattern)
+LONGEST_NAME = 128  # of a database in SQL Server, which counts a character above U+FFFF as two
 COUNT_NOTE = re.compile(r"[0-9]+ (?:ONLINE user )?database\(s\) have ")
 NOT_HIDDEN = """\
 The new files are NOT anonymous. The tool does not hide:
@@ -42,7 +64,7 @@ The new files are NOT anonymous. The tool does not hide:
   - schema, table, index, column, constraint, statistic, trigger, procedure, key and certificate names
   - job names, the query text in S14, and drive or mount point names
   - the instance name, which can be part of the service name in S36 and S47
-  - the text of check errors, which can hold any name, also the server name
+  - the text of check errors, which can hold any name, also the server name (only S59 gets the database labels)
   - server version, sizes, counts and dates"""
 
 
@@ -172,6 +194,51 @@ def _database(chk, row, real=()):
     return name
 
 
+def _s59(data):
+    """(parts, tail) of the S59 error, or None when it is not the text that lists databases.
+
+    parts = [(name, rest)], with name None for hidden databases. It is None when there is more than one way to
+    read the text, or none: a name can hold any sign, also "; " and a whole cause."""
+    error = data["results"]["server"]["S59"].get("error", "")
+    if not error.startswith(S59_START):
+        return None
+    tail = S59_TAIL.search(error, len(S59_START)).group(0)
+    text = error[len(S59_START):len(error) - len(tail)]
+    cause = {m.start(): m.end() for m in S59_CAUSE.finditer(text)}
+    # Each place where a part can start: how many ways lead there (2 = more than one), and the last step.
+    ways, todo, end = {0: (1, None)}, [0], len(text) + 2
+    while todo:
+        start = heapq.heappop(todo)  # the first one, so that every way to it is known
+        steps = [(text[start:i], text[i:cause[i]], cause[i] + 2)
+                 for i in range(start + 1, start + LONGEST_NAME + 1)
+                 if i in cause and i - start + sum(c > "\uffff" for c in text[start:i]) <= LONGEST_NAME]
+        hidden = S59_HIDDEN.match(text, start)
+        if hidden:
+            steps.append((None, hidden.group(0), hidden.end() + 2))
+        for name, rest, after in steps:
+            if after not in ways:
+                heapq.heappush(todo, after)
+            ways[after] = (min(2, ways[start][0] + ways.get(after, (0,))[0]), (start, name, rest))
+    if ways.get(end, (0,))[0] != 1:
+        return None, tail
+    parts = []
+    while end:
+        end, name, rest = ways[end][1]
+        parts.append((name, rest))
+    return parts[::-1], tail
+
+
+def _label_s59(data, names):
+    """Put the labels into the S59 error. When a name cannot be found for sure, leave all names and causes out."""
+    found, dbs = _s59(data), names["databases"]
+    if found is None or not (dbs or names["all_databases"]):
+        return
+    parts, tail = found
+    text = S59_LEFT_OUT if parts is None else "; ".join(
+        rest if name is None else dbs.get(name, name) + rest for name, rest in parts)
+    data["results"]["server"]["S59"]["error"] = S59_START + text + tail
+
+
 def _rows(data):
     """(check, name of the database or None, row) for each row; None = a check of the instance."""
     for chk in SERVER_CHECKS:
@@ -186,6 +253,7 @@ def _rows(data):
 def names_in(data):
     """Each user database that the file names, once, in a fixed order."""
     found = [_database(chk, row) for chk, db, row in _rows(data) if db is None]
+    found += [name for name, _ in (_s59(data) or [None])[0] or []]  # S59 can be the only place of a name
     return list(dict.fromkeys(_listed(data) + [n for n in found if n is not None]))
 
 
@@ -269,6 +337,7 @@ def put_labels(data, names, chosen=()):
     for x in ("dbs", "restricted_dbs", "skipped_dbs"):
         data[x] = [n if x == "skipped_dbs" and n == UNPARSABLE else dbs.get(n, n) for n in data[x]]
     data["results"]["db"] = {dbs.get(n, n): checks for n, checks in data["results"]["db"].items()}
+    _label_s59(data, names)
     return data
 
 
@@ -304,7 +373,10 @@ def still_there(data, names):
 
 
 def _inside(path, folder):
-    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    # normcase() changes nothing on Linux and macOS. Windows reads C:\Report and c:\report as one place.
+    path, folder = (os.path.normcase(os.path.realpath(p)) for p in (path, folder))
+    if os.path.splitdrive(path)[0] != os.path.splitdrive(folder)[0]:
+        return False  # two drives of Windows; commonpath() stops there
     return os.path.commonpath([path, folder]) == folder
 
 
@@ -316,6 +388,10 @@ def _fixed(path):
 
 def _places(first, new, names_path):
     """Refuse a place where a file could be lost, or where the list could be sent by accident."""
+    if win_private.on_windows():
+        for name, path in (("REPORT_FOLDER", os.path.realpath(first)), ("--out", new), ("--list", names_path)):
+            if win_private.odd_path(path):
+                raise LabelError(f"{name}: use an ordinary path such as C:\\folder\\name")
     if os.path.lexists(new):
         raise LabelError(f"--out must be a new folder: {show(new)} is already there")
     if not os.path.isdir(os.path.dirname(new)):
@@ -345,48 +421,99 @@ def _undo(made, folder):
             os.rmdir(folder)  # does nothing when there is something else in it
 
 
+def _new_list(path):
+    """A new, empty file for the list, as a file descriptor."""
+    if win_private.on_windows():
+        return win_private.create(path)
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+
+
+def _not_private(fd, st):
+    """What to tell the user when others may be able to read the list, or ""."""
+    if win_private.on_windows():
+        why = win_private.problem(fd)
+        return why and (f"the list cannot be private in this place: {why}. "
+                        "Use --list with a file on a local NTFS drive, for example in your user folder")
+    if st.st_mode & 0o077 or st.st_uid != os.geteuid():
+        return ("the list cannot be private in this place (for example on a Windows drive in WSL). "
+                "Use --list with a file in your Linux home folder")
+    return ""
+
+
+@contextlib.contextmanager
+def _hold_ctrl_c():
+    """On Windows, note Ctrl+C and stop only where the code calls what this gives.
+
+    Else it can come after a file was made and before the tool noted it, and the file would stay.
+    After the last call everything is written, so a later Ctrl+C in here changes nothing."""
+    pressed = []
+
+    def stop_if_pressed():
+        if pressed:
+            raise KeyboardInterrupt
+    # Without these, Ctrl+C never raises KeyboardInterrupt in here: another thread, a handler that is not from
+    # Python (None; Python could not put it back), or Ctrl+C that is switched off.
+    if not win_private.on_windows() or threading.current_thread() is not threading.main_thread() \
+            or signal.getsignal(signal.SIGINT) in (None, signal.SIG_IGN):
+        yield stop_if_pressed
+        return
+    before = signal.signal(signal.SIGINT, lambda *_: pressed.append(True))
+    try:
+        yield stop_if_pressed
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
 def save(new, files, names_path, names):
     """All of it or nothing. The list is first, because it must be private before a name goes into it."""
-    fd = os.open(names_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    folder, made = None, []
-    try:
-        with open(fd, "w", encoding="utf-8") as f:
-            st = os.fstat(f.fileno())
-            made.append((names_path, st))
-            if st.st_mode & 0o077 or st.st_uid != os.geteuid():
-                raise LabelError("the list cannot be private in this place (for example on a Windows drive in WSL). "
-                                 "Use --list with a file in your Linux home folder")
-            _write(f, json.dumps(names, indent=1) + "\n")
-        os.mkdir(new, 0o700)  # stops when somebody made it in the meantime
-        folder = new
-        for name, text in files.items():
-            with open(os.path.join(new, name), "x", encoding="utf-8") as f:
-                made.append((f.name, os.fstat(f.fileno())))
-                _write(f, text)
-    except BaseException:  # also Ctrl+C: leave no half folder and no list behind
-        _undo(made, folder)
-        raise
+    with _hold_ctrl_c() as stop_if_pressed:
+        fd = _new_list(names_path)
+        folder, made = None, []
+        try:
+            with open(fd, "w", encoding="utf-8") as f:
+                st = os.fstat(f.fileno())
+                made.append((names_path, st))
+                why = _not_private(f.fileno(), st)
+                if why:
+                    raise LabelError(why)
+                stop_if_pressed()
+                _write(f, json.dumps(names, indent=1) + "\n")
+            os.mkdir(new, 0o700)  # stops when somebody made it in the meantime
+            folder = new
+            for name, text in files.items():
+                with open(os.path.join(new, name), "x", encoding="utf-8") as f:
+                    made.append((f.name, os.fstat(f.fileno())))
+                    stop_if_pressed()
+                    _write(f, text)
+            stop_if_pressed()
+        except BaseException:  # also Ctrl+C: leave no half folder and no list behind
+            _undo(made, folder)
+            raise
 
 
 def run(a):
     if not a.out or a.list == "":
         raise LabelError("--out and --list need a name")
+    if win_private.on_windows() and sys.version_info < WINDOWS_PYTHON:
+        raise LabelError("on Windows this tool needs Python %d.%d or newer" % WINDOWS_PYTHON)
     new = _fixed(a.out)
     names_path = _fixed(a.list) if a.list else new + "-labels-DO-NOT-SEND.json"
     data = read_results(a.folder)
     names = read_list(a.old_list) if a.old_list else new_list()
     names["all_databases"] = names["all_databases"] or a.all_databases
     _places(a.folder, new, names_path)
-    shared = shared_word(data, names_in(data))
+    present = names_in(data)  # of the first file: with labels in it, the S59 text can have more than one reading
+    shared = shared_word(data, present)
     data = put_labels(data, names, a.database)
     save(new, {"results.json": json.dumps(data, indent=1), "report.md": render_markdown(data)[0],
                "report.html": render_html(data)[0]}, names_path, names)
-    used = set(names["databases"].values())
-    plain = [n for n in names_in(data) if n not in used]
-    left, lost = still_there(data, names), unnamed(data, names_in(data))
+    plain = [n for n in present if n not in names["databases"]]
+    left, lost = still_there(data, names), unnamed(data, present)
     print(f"New folder: {show(new)} (results.json, report.md, report.html)")
     print(f"List of labels: {show(names_path)}")
     print("  This list holds the real names: do not send it. Keep it for the next run (--old-list).")
+    if win_private.on_windows():
+        print(WINDOWS_NOTE)
     print("Databases without a label: " + (", ".join(show(n) for n in plain) or "none"))
     if lost:
         print("Rows without a database name; their file or table names have no label: "
@@ -395,6 +522,9 @@ def run(a):
         print("A database here is really called NULL or ?, the word for a missing name. These rows count as rows of it, "
               "but some can be of a database that this login cannot see: "
               + ", ".join(f"{c} ({n}x)" for c, n in shared.items()))
+    if S59_NO_NAMES.match(data["results"]["server"]["S59"].get("error", "")):
+        print("S59 error: the tool left out the databases and causes, because it could not tell for sure where a "
+              "database name ends. They are in the first report.")
     print(NOT_HIDDEN)
     if left:
         print("A name or SID that has a label is still in these places: "
