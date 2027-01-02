@@ -7,7 +7,7 @@ The checks below were run in a lab, not on a production server. See the end of t
 
 | Your server | Use | Result in the lab |
 |---|---|---|
-| Default instance on port 1433 | `-S sql01` | not tested (lab used 14333 only; a bare name there failed, as expected) |
+| Default instance on port 1433 | `-S sql01` | works (a bare name fails when the server uses another port) |
 | Any instance on another port, for example 14333 | `-S sql01,14333` | works |
 | Same, forced TCP | `-S tcp:sql01,14333` | works |
 | Named instance, port known | `-S 'sql01\PROD,14333'` | works (the port wins; the name is not checked) |
@@ -79,6 +79,17 @@ could not connect or run the privilege probe: Sqlcmd: Error: Microsoft ODBC Driv
 That line alone does not say whether the port, the instance name or a firewall is
 wrong. Use the sqlcmd test above.
 
+**The connection breaks during the run.** What you see depends on the moment. If the first query already
+fails, you get the `could not connect` line above. The lab cut the network at two later places:
+
+- Just before the last server check: `refusing to run: login can change master (probe failed); ...` and no
+  report. `probe failed` means that the collector could not read the rights of the login. A lost
+  connection can give this text too, so test the connection before you change any rights.
+- Just before the fifth database check: the collector still wrote a report, but with exit code 1 and
+  `errors` above 0. The note about the failed checks stands below the top findings, and the list "Check
+  errors" is at the end. Such a report can miss findings. Do not use it: run the check again with a new
+  folder name.
+
 ## 4. Which sqlcmd to use
 
 Use the ODBC `sqlcmd` from `mssql-tools18`. That is the version the tool is tested with.
@@ -100,11 +111,30 @@ Throwaway SQL Server 2022 container (16.0.4325.4 CU28) with `tcpport = 14333`,
 container, login `hc_reader` from `sql/grant-reader.sql`. 19 sqlcmd cases and 6
 collector cases. Every sqlcmd case that worked read `encrypt_option = TRUE` and
 `local_tcp_port = 14333` back from `sys.dm_exec_connections`. The collector cases
-that worked used the same server settings; their own output does not show these values. The collector ran in
-the lab with the lab-only `--docker` option. These connection cases were not tested with
-a Windows client, a remote host, SQL Server Browser, SQL Server 2025 or Azure SQL. The checks
+that worked used the same server settings; their own output does not show these values. In this run the
+collector used the lab-only `--docker` option.
+
+**From a second container.** On 2027-01-01 `lab/run-remote.py` ran the kit (version 0.4.0) from a second
+container, over a private container network on one machine. Server: SQL Server 2022 (16.0.4325.4 CU28).
+Client: sqlcmd 18.7.0001.1 and Python 3.13.15, login `hc_reader`, no `--docker` and no `--trust-cert`, so the
+client checked the certificate. The result:
+
+- The bare name on port 1433 and the name with port 14333 each gave a full report with no check error.
+  Both connections were encrypted TCP from another address.
+- The run on port 1433 listed the same findings as two `--docker` runs on the same server.
+- An unknown certificate authority, a name that is not in the certificate and a wrong port each gave an
+  error and no report.
+- The driver cut the network before the last server check: no report. It cut the network before the
+  fifth database check: a report with 9 of 84 checks as errors, and 26 findings in place of 31.
+
+This was Linux to Linux on one machine, not a real network with a firewall. The output of the run is not in
+this repository.
+
+**Not tested.** These connection cases were not tested with a Windows client, a SQL Server on Windows, a
+server on another physical machine, SQL Server Browser, SQL Server 2025 or Azure SQL. The checks
 themselves also ran on other versions: see [Tested on](../README.md#tested-on).
-A second lab run with `tlsprotocols = 1.2,1.3` did not accept any connection
+
+**TLS 1.3.** Another lab run with `tlsprotocols = 1.2,1.3` did not accept any connection
 (manual sqlcmd probe as sa; the matrix script stopped at its readiness wait). Mandatory gave `Unable to complete login process due to delay in login response`;
 Strict gave 0x2746. The cause was not proven; issue #878 cites the Microsoft Learn
 TLS 1.3 page as listing Windows only for TLS 1.3 support.
