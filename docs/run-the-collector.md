@@ -55,10 +55,10 @@ type its password when sqlcmd asks.
 
 Certificate error ("certificate chain was issued by an authority that is not
 trusted")? sqlcmd 18 encrypts the connection and checks the server's certificate by
-default. The right fix is a trusted certificate on the server. If your team accepts
-the server's self-signed certificate for this check, add `-C` to every `sqlcmd`
-command in this guide and `--trust-cert` in step 3. Both skip the check of the
-server's identity, so use them only on your own network.
+default. Use a certificate from a CA your machine trusts, and connect with the name
+that is in the certificate. `-C` for sqlcmd and `--trust-cert` for the collector skip
+this identity check. Use them only in an isolated, disposable test lab, never for a
+production server. See [Connection problems](connection-edges.md).
 
 When it works, it prints nothing at all. That silence is the success signal; the confirm step below proves the permissions.
 Any line that starts with `Msg` is an error: stop, and fix the cause before step 3.
@@ -91,7 +91,7 @@ export SQLCMDPASSWORD="$HC_PW"
 python3 -m sqlhc --server myserver --user hc_reader --out report-myserver
 ```
 
-Add `--trust-cert` only if you chose `-C` in step 2 (self-signed certificate).
+For an isolated, disposable test lab only, add `--trust-cert` if you chose `-C` in step 2.
 
 It prints one line like this:
 `{"report": ".../report.md", ..., "counts": {"high": 3, "medium": 7, "low": 5}, "errors": 0, ...}`
