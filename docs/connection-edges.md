@@ -130,11 +130,11 @@ client checked the certificate. The result:
 - The run on port 1433 listed the same findings as two `--docker` runs on the same server.
 - An unknown certificate authority, a name that is not in the certificate and a wrong port each gave an
   error and no report.
-- The driver cut the network before the last server check: no report. It cut the network before the
-  fifth database check: a report with 9 of 84 checks as errors, and 26 findings in place of 31.
+- The driver cut the network before the last server check: no report, and the text that the rights could
+  not be read. It cut the network before the fifth database check: a report with 9 of 84 checks as
+  errors, and 26 findings in place of 31. Both report files said `INCOMPLETE` above the top findings.
 
-The texts for a broken connection in section 3 are newer than that run. They, and the limit for a server
-that does not answer, have offline tests only.
+The limit for a server that does not answer (section 3) has offline tests only.
 
 This was Linux to Linux on one machine, not a real network with a firewall. The output of the run is not in
 this repository.
