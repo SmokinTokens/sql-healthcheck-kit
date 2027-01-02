@@ -55,10 +55,10 @@ type its password when sqlcmd asks.
 
 Certificate error ("certificate chain was issued by an authority that is not
 trusted")? sqlcmd 18 encrypts the connection and checks the server's certificate by
-default. The right fix is a trusted certificate on the server. If your team accepts
-the server's self-signed certificate for this check, add `-C` to every `sqlcmd`
-command in this guide and `--trust-cert` in step 3. Both skip the check of the
-server's identity, so use them only on your own network.
+default. Use a certificate from a CA your machine trusts, and connect with the name
+that is in the certificate. `-C` for sqlcmd and `--trust-cert` for the collector skip
+this identity check. Use them only in an isolated, disposable test lab, never for a
+production server. See [Connection problems](connection-edges.md).
 
 When it works, it prints nothing at all. That silence is the success signal; the confirm step below proves the permissions.
 Any line that starts with `Msg` is an error: stop, and fix the cause before step 3.
@@ -91,25 +91,29 @@ export SQLCMDPASSWORD="$HC_PW"
 python3 -m sqlhc --server myserver --user hc_reader --out report-myserver
 ```
 
-Add `--trust-cert` only if you chose `-C` in step 2 (self-signed certificate).
+For an isolated, disposable test lab only, add `--trust-cert` if you chose `-C` in step 2.
 
 It prints one line like this:
 `{"report": ".../report.md", ..., "counts": {"high": 3, "medium": 7, "low": 5}, "errors": 0, ...}`
 
 - `errors: 0` and exit code 0: done.
 - That line is printed, but `errors` is more than 0 (exit code 1): some checks failed.
-  The report lists them under "Check errors". Read those lines in step 4 (they are raw
-  server messages). If you can fix the cause, run again with a new folder name.
+  The report says `INCOMPLETE` at the top and lists them under "Check errors". Read those
+  lines in step 4 (most are raw server messages). If you can fix the cause, run again with a
+  new folder name.
 - No such line, only an error message: the run did not finish. Do not send that
   folder, even if some files are in it. Common causes are a wrong server name, a wrong
   password, a certificate error (see `--trust-cert`) or a full disk. Fix the cause and
   run again with a new folder name, for example `--out report-myserver-2`.
-- "refusing to run": the collector found that the login has more rights than it needs
-  (for example it is in sysadmin), OR it could not verify the login's rights (a
-  permission probe failed or gave an answer it could not read). No report was written.
-  Read the message: it says which case it is. Use the `hc_reader` login from step 2,
-  check that step 2 finished without errors, and run again. Do not use
-  `--allow-powerful-login`. If it still refuses, ask for help as the start of this guide says.
+- "refusing to run": no report was written. Read the message, because it says which case it is:
+  - "login holds" or "login can change": the login has more rights than it needs (for
+    example it is in sysadmin). Use the `hc_reader` login from step 2.
+  - "could not read the rights of the login": the reason stands in the brackets. It can be a
+    lost connection, so test the connection first (see [Connection problems](connection-edges.md)).
+    Then check that step 2 finished without errors.
+
+  Then run again. Do not use `--allow-powerful-login`. If it still refuses, ask for help as the
+  start of this guide says.
 
 The folder `report-myserver/` now holds three files:
 

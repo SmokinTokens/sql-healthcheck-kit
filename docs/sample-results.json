@@ -1307,7 +1307,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "a45fffa59007558e16216f1a59021be685aaccd94b9bb788d3039e694ca1745e",
    "version": 1
@@ -1366,7 +1366,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "3c91123ec4637455fd4172586b83fa1860945ecfbf8ddb655e09d34f64f44c7e",
    "version": 1
@@ -1425,7 +1425,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "81754d78dc091c50f48c36bb4ae8b841a20fda4879358e0e8af2f6ff1c2831d0",
    "version": 1
@@ -1484,7 +1484,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "8d58dd754176c8e798ad9f2ecc238ea25edf5f97666e213f6924559f63677165",
    "version": 1
@@ -1543,7 +1543,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "b634924cae9c729a338084949f377c5ea14116879b112b2f831345003294d580",
    "version": 1
@@ -1602,7 +1602,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "d26dce1f451196ddb2995f08236c917398c202699a2aa11c198359bcae3a3559",
    "version": 1
@@ -1661,7 +1661,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "c285d7e3741d735ad806808372853fe405ae9915df6b0280cc240c352396f99b",
    "version": 1
@@ -1720,7 +1720,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "d88c4eead090d11e7129a184635122f24f0f8f4b510d47bc8a0e9be8864c0e70",
    "version": 1
@@ -1779,7 +1779,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "4d67a5b47c200f0d86e7228af073864888163ac15894c55d37cfb149395d3ae4",
    "version": 1
@@ -1838,7 +1838,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "46436ba61b7c32ccde00142019390eb86b8354b4b6592eb5d092424b60799f64",
    "version": 1
@@ -1897,7 +1897,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "8c8e98cede34e1fc52c3f2e6cf41c8fbcf6cdf921c4a15eb1c717167a05259f0",
    "version": 1
@@ -1956,7 +1956,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "a0ee4fe5104c5d4cccbdc2829878fbc3d5845c42d54ebaa520e7f331913eb845",
    "version": 1
@@ -2015,7 +2015,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "cff1e0674f99cb879441eaa10ac7481d560fcde6eeb0d0e3843515578f52c98a",
    "version": 1
@@ -2074,7 +2074,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "92854ad283bdadd131676bb704318d5fe4ac509eab170af69dbddd796384e813",
    "version": 1
@@ -2133,7 +2133,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "303df50ef91865b177d9667d5fff1b099a5ad9407228298f44f9a5cc41132745",
    "version": 1
@@ -2192,7 +2192,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "6c2498ca766d3a4c658d88f8f1c33ac0dfc742eaaa11f707f7b7baf4809dbcd0",
    "version": 1
@@ -2251,7 +2251,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "09d7bcaf63aafd5afb0a08971128a64daff32212396c51cea87a88bafae287ed",
    "version": 1
@@ -2310,7 +2310,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "65d83d99becc0a5e06ccdddfb4d06ffbd49369967d012b1c596eff82add3d12e",
    "version": 1
@@ -2369,7 +2369,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "b0d4440f33460ca22de1da302260ee340074ccc5d0bc7fc88eb4a0bee6840e2b",
    "version": 1
@@ -2428,7 +2428,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "c535ab81d661ad4c07510dd0b1e1a3c7085113a97c44a4a1681c56da23d44cec",
    "version": 1
@@ -2487,7 +2487,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "4f0fe9e7c9498e0b8c1d3c3bccfe8d628970e1a601820b0bbbb9806a4b2957a5",
    "version": 1
@@ -2546,7 +2546,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "2c2293a58dcfa243c81db037e529a5341f2d89b3cd45f1666fdec95329825d29",
    "version": 1
@@ -2605,7 +2605,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "18df7325610677d93ce33e833a44441bf56951633e6be0e9b1110f7cbaa54a85",
    "version": 1
@@ -2664,7 +2664,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "f4908b451f3872c0e1d45b80f4cd13c4ee2b4c58412d2a6bd89871222db3e5c1",
    "version": 1
@@ -2723,7 +2723,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "5f746d8720c0cf46136b38438d975588f6f1d80e5b3db151f8b5752611617a29",
    "version": 1
@@ -2782,7 +2782,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "ec92c04f4e7142eea2080adf824046e10b799b1a5c0118e9cdedcba40177116c",
    "version": 1
@@ -2841,7 +2841,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "5106e6a67c05362926dc1a324ff8c36366965610bd4924d79212e6fd98b108d6",
    "version": 1
@@ -2900,7 +2900,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "dfb975da3dd0a96f8fff51541c511cb1dc87dbdeac0b582877709c36e32c8ada",
    "version": 1
@@ -2959,7 +2959,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "9506e9a33c523b5300a1277702db3c81bdad29a59167e5ac6567328907017336",
    "version": 1
@@ -3018,7 +3018,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "7e2efcac9799008eb96e56b18c7da5c98cd9fb7aff6f36021343db90df9dc467",
    "version": 1
@@ -3077,7 +3077,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "128e50d38bd13e7b36e1b591abf72439c3a55efe06a21f98701adcf46246ca3a",
    "version": 1
@@ -3136,7 +3136,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "99bd193cde1f18055ba57b93558e83a9a63862ec3e60cfb50165d94636c830a6",
    "version": 1
@@ -3195,7 +3195,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "d910401693fb987b124815a43e2c92e79a913db3f8e370254ccc6952ec40fb2c",
    "version": 1
@@ -3254,7 +3254,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "8e8f112fe5987955654843d8396902da6db73499b4284f50da033fddcf6df411",
    "version": 1
@@ -3313,7 +3313,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "15221ca226208ee8c36b6357613a5a9474403392adc1b42bf4d2647bd1660a37",
    "version": 1
@@ -3372,7 +3372,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "5b0b1b0af2e1bfb30810bd37c2566c742b371c005e1ba5ff7b81db3851150663",
    "version": 1
@@ -3431,7 +3431,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "27a34951ffebca5e40ac9691b02a12b571fb7f001fef15454814fd34d1818e9b",
    "version": 1
@@ -3490,7 +3490,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "bdba4f2ffc29013203f2a1ff881fcb0b78b0648d77f8fbc22da0c584214566b2",
    "version": 1
@@ -3549,7 +3549,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "3370bd70cc7d11082c920727aabde3b00664406202a78930c215c4dd9356ddf7",
    "version": 1
@@ -3608,7 +3608,7 @@
     "sqlhc/checks.py": "a26a85d43e57d6ac38548eb522d1d2a24226f0a4a12a77e06816fc59ce77dbf3",
     "sqlhc/lab_proofs.py": "96188e05b2ae3e3686e19ecedc4857d8b2990fb0399fbcb01b903ac2c2591fc7",
     "sqlhc/redact.py": "3c369722a50ef8b39679316a5f697ce099a79213f21649fff2770eda2b4b4b2a",
-    "sqlhc/runner.py": "eab1709065bc3786c4c3f88b30d4fda52000ea2af5766a952a2fe6208c372c84"
+    "sqlhc/runner.py": "88378a0179d82794f928f3cc7f22ab23ce3dd6c314edea5a67392442051714ae"
    },
    "sql_sha256": "3dd60f2e035a89678ad6c99b0cb3ec7104771250e6f02dc8fe722cffcbead817",
    "version": 1

@@ -48,6 +48,8 @@ HOST, OTHER_HOST = "sqllab.test", "sqlother.test"  # both reach the server; only
 PORT, OTHER_PORT = 1433, 14333
 REPORT_FILES = ("report.md", "report.html", "results.json")
 NO_CONNECTION = "could not connect or run the privilege probe: "
+NO_ANSWER = "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Login timeout expired."
+TOP_FINDINGS = "category-prioritized findings"
 KIT_HERE = [sys.executable, "-m", "sqlhc"]
 POLL, READY_SECS, CUT_SECS, SETTLE, STOP_SECS = 2, 240, 90, 2, 5
 LATE = 4  # the late cut comes before this database check (counted from 0), so some of them have answered
@@ -126,30 +128,28 @@ def judge_full(rc, err, files, since, until):
 
 
 def judge_cut_late(rc, err, files, since, until):
-    """A cut between two database checks: the kit writes a report that must name every lost check."""
+    """A cut between two database checks: the kit writes a report that must name every lost check
+    and must say INCOMPLETE above the top findings."""
     out, data = judge_report(files, since, until)
     lost = ["DemoShop/" + c["id"] for c in DB_CHECKS[LATE:]]
     seen = [cid for cid, _ in runner.errors_of(data)] if data else []
-    note = "Note: %d check(s) could not run, so this summary may miss risks." % len(lost)
+    note = "The assessment is INCOMPLETE: %d check(s) could not run, so this summary may miss risks." % len(lost)
     pages = {n: files.get(n, b"").decode("utf-8", "replace") for n in REPORT_FILES[:2]}
     return out + [("exit code 1", rc == 1, rc), ("no Python traceback", "Traceback" not in err, ""),
                   ("exactly the lost checks are check errors", seen == lost, seen),
-                  ("both reports say that checks could not run", all(note in p for p in pages.values()), "")], data
+                  ("both reports say INCOMPLETE above the top findings",
+                   all(0 <= p.find(note) < p.find(TOP_FINDINGS) for p in pages.values()), "")], data
 
 
-def cut_facts(files, data, full):
+def cut_facts(data, full):
     """What a reader of the late-cut report sees next to the report of the full run."""
     def counts(d):
         sev = [f[0]["severity"] for f in runner.findings_of(d)]
         return ", ".join("%d %s" % (sev.count(s), s) for s in ("high", "medium", "low"))
-    md = files["report.md"].decode("utf-8")
     return ["- Findings in the full run: %s. In the cut run: %s." % (
                 counts(full) if full else "not known", counts(data)),
             "- Check errors in the cut run: %d of %d checks." % (len(runner.errors_of(data)),
-                                                                len(SERVER_CHECKS) + len(DB_CHECKS)),
-            "- The word INCOMPLETE is in report.md: %s." % ("yes" if "INCOMPLETE" in md else "no"),
-            "- The note \"could not run\" comes after the top findings: %s." % (
-                "yes" if 0 <= md.find("**", md.find("## Executive summary")) < md.find("could not run") else "no")]
+                                                                len(SERVER_CHECKS) + len(DB_CHECKS))]
 
 
 def results_by_place(data):
@@ -504,15 +504,16 @@ class Lab:
     def cut_early(self):
         rc, err, _, there, _ = self.cut("cut-in-server-checks", last_server_check())
         self.record("cut-in-server-checks", judge_refused(
-            rc, err, there, "refusing to run: login can change master (probe failed)"))
+            rc, err, there, "refusing to run: could not read the rights of the login in %s (%s)" % (
+                ", ".join(PROBE_SYSTEM_DBS), NO_ANSWER)))
 
     def cut_late(self):
         rc, err, files, _, since = self.cut("cut-in-database-checks", late_query())
         judgements, data = judge_cut_late(rc, err, files, since, now())
         self.record("cut-in-database-checks", judgements)
-        if data and "report.md" in files:
+        if data:
             self.notes += ["", "## What the report of the late cut shows", ""]
-            self.notes += cut_facts(files, data, self.data.get("full-run"))
+            self.notes += cut_facts(data, self.data.get("full-run"))
 
     def other_port(self):
         self.write_conf(OTHER_PORT)
@@ -539,7 +540,7 @@ class Lab:
             "wrong-name", OTHER_HOST, certificate + "subject name does not match host name]")
         yield "wrong-port", lambda: self.refused(
             "wrong-port", "%s,%d" % (HOST, OTHER_PORT),
-            NO_CONNECTION + "Sqlcmd: Error: Microsoft ODBC Driver 18 for SQL Server : Login timeout expired.")
+            NO_CONNECTION + NO_ANSWER)
         yield "cut-in-server-checks", self.cut_early
         yield "cut-in-database-checks", self.cut_late
         yield "other-port", self.other_port

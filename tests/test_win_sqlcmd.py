@@ -690,7 +690,8 @@ class MainTests(WindowsCase):
                 mock.patch.object(win_sqlcmd, "MIN_PYTHON", (3, 0)), \
                 contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
             win_sqlcmd.main(["--server", "srv", "--user", "hc_reader", "--sqlcmd", self.exe])
-        self.assertIsInstance(seen[0], WindowsSqlcmd)
+        self.assertIsInstance(seen[0], runner.HangLimit)
+        self.assertIsInstance(seen[0].conn, WindowsSqlcmd)
         self.assertIn(win_sqlcmd.NOTICE, said.getvalue())
         self.assertIs(runner.Sqlcmd, Sqlcmd)
 

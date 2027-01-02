@@ -171,6 +171,38 @@ class Sqlcmd:
             return 1, "", f"sqlcmd output is not valid {enc} text, so names in it cannot be trusted"
 
 
+MAX_HANGS = 2
+
+
+class HangLimit:
+    """A connection on which a query without an answer is an error, not the end of the run.
+
+    Each such query costs the whole time limit of Sqlcmd. After MAX_HANGS of them with no good
+    answer in between, no more queries are sent, so a dead server does not cost that time for
+    each check that is left. An error does not start the count again: a lost connection gives
+    errors too."""
+
+    def __init__(self, conn):
+        self.conn, self.hangs = conn, 0
+
+    def query(self, sql, db="master"):
+        if self.hangs >= MAX_HANGS:
+            return 1, "", "not run: earlier queries got no answer, so no more were sent"
+        try:
+            rc, out, err = self.conn.query(sql, db)
+        except subprocess.TimeoutExpired as e:
+            self.hangs += 1
+            return 1, "", f"no answer in {e.timeout:g} s, so sqlcmd was stopped"
+        if not rc:
+            self.hangs = 0
+        return rc, out, err
+
+
+def first_line(out, err):
+    """First line of a failed query's text, capped: the whole text can echo server details."""
+    return ((err or out).strip().splitlines() or ["error"])[0][:200]
+
+
 _ROWCOUNT = re.compile(r"^\((\d+) rows? affected\)$")
 
 
@@ -229,9 +261,7 @@ def run_check(conn, chk, db, full_text=False, major=None):
         return {"error": absent["error"]}
     rc, out, err = conn.query(chk["sql"], db)
     if rc:
-        # Error text can echo server details; keep only the first line, capped.
-        first = ((err or out).strip().splitlines() or ["error"])[0]
-        return {"error": first[:200]}
+        return {"error": first_line(out, err)}
     dropped = [0]
     rows = rows_of(out, len(chk["cols"]), dropped)
     if chk.get("id") in KIT_TEXT:
@@ -332,16 +362,18 @@ def _open_refused(out, err, db):
 
 
 def db_probe(conn, db):
-    """Return the write-capable roles/permissions the login has in one database ([] = fine).
-    Fails closed: an unreadable probe counts as powerful. A connect-time refusal to open the
-    database is reported as ["cannot open"], still powerful unless collect() excuses it."""
+    """Return (rights, problem, refused) for one database.
+
+    rights: the write-capable roles/permissions the login has there ([] = none seen).
+    problem: why the rights could not be read, or None. collect() must refuse then.
+    refused: the server did not open the database at connect time; collect() can excuse that."""
     rc, out, err = conn.query(DB_PRIV_PROBE["sql"], db)
-    rows = rows_of(out, len(DB_PRIV_PROBE["cols"])) if not rc else []
+    if rc:
+        return [], first_line(out, err), _open_refused(out, err, db)
+    rows = rows_of(out, len(DB_PRIV_PROBE["cols"]))
     if not rows or any(v not in ("0", "1") for v in rows[0]):
-        if rc and _open_refused(out, err, db):
-            return ["cannot open"]
-        return ["probe failed"]
-    return [k for k, v in zip(DB_PRIV_PROBE["cols"], rows[0]) if v == "1"]
+        return [], "the answer could not be read", False
+    return [k for k, v in zip(DB_PRIV_PROBE["cols"], rows[0]) if v == "1"], None, False
 
 
 def kit_stamp():
@@ -361,8 +393,7 @@ def kit_stamp():
 def collect(conn, full_text=False, allow_powerful=False):
     rc, out, err = conn.query(PRIV_PROBE["sql"])
     if rc:
-        raise SystemExit("could not connect or run the privilege probe: " +
-                         ((err or out).strip().splitlines() or ["?"])[0][:200])
+        raise SystemExit("could not connect or run the privilege probe: " + first_line(out, err))
     probe_rows = rows_of(out, len(PRIV_PROBE["cols"]))
     if not probe_rows or any(v not in ("0", "1") for v in probe_rows[0]):
         # Fail closed: an unreadable probe must never count as "not powerful".
@@ -382,38 +413,51 @@ def collect(conn, full_text=False, allow_powerful=False):
     rc, out, err = conn.query(
         "SELECT name FROM sys.databases WHERE database_id > 4 AND state = 0 AND HAS_DBACCESS(name) = 1")
     if rc:
-        results["server"]["DBLIST"] = {"error": ((err or out).strip().splitlines() or ["error"])[0][:200]}
+        results["server"]["DBLIST"] = {"error": first_line(out, err)}
     dropped = [0]
     dbs = [r[0] for r in rows_of(out, 1, dropped)] if not rc else []
     skipped = [d for d in dbs if not DB_NAME_OK.match(d)]
     skipped += ["(unparsable name)"] * dropped[0]
     dbs = [d for d in dbs if DB_NAME_OK.match(d)]
-    db_powerful = {}
+    db_powerful, unread, failed = {}, {}, []
     for db in list(PROBE_SYSTEM_DBS) + dbs:
-        dp = db_probe(conn, db)
-        if dp:
-            db_powerful[db] = dp
+        rights, problem, refused = db_probe(conn, db)
+        if rights:
+            db_powerful[db] = rights
+        if problem is not None:
+            unread[db] = problem
+        if refused and db in dbs:
+            failed.append(db)
     # A RESTRICTED_USER database admits only db_owner, dbcreator and sysadmin, so the server
     # refuses to open it for a least-privilege reader (error 4060) and no probe SQL runs. That
     # refusal is not a sign of power: a reader that IS db_owner there can connect, so its probe
     # answers and is judged as usual, and dbcreator/sysadmin are refused by the server probe
-    # above. So only a connect-time refusal ("cannot open") is excused, and only for a user
+    # above. So only a connect-time refusal (`refused`) is excused, and only for a user
     # database that a read from master, made AFTER the refusal, still shows as ONLINE and
     # RESTRICTED_USER. It is skipped by D01-D12 (listed in restricted_dbs) and S41 lists it.
     # Every other failure (SQL errors, deadlocks, unusable output, system databases) still refuses.
-    failed = [d for d, p in db_powerful.items() if p == ["cannot open"] and d in dbs]
     restricted = []
     if failed:
         rc, out, err = conn.query(RESTRICTED_SQL)
         still = {r[0] for r in rows_of(out, 1)} if not rc else set()
         restricted = [d for d in failed if d in still]
         for d in restricted:
-            del db_powerful[d]
+            del unread[d]
         dbs = [d for d in dbs if d not in restricted]
-    if db_powerful and not allow_powerful:
-        raise SystemExit("refusing to run: login can change " + "; ".join(
-            f"{d} ({', '.join(p)})" for d, p in db_powerful.items()) +
-            ". Use a least-privilege login (sql/grant-reader.sql) or pass --allow-powerful-login.")
+    if (db_powerful or unread) and not allow_powerful:
+        why, advice = [], []
+        if db_powerful:
+            why.append("login can change " + "; ".join(f"{d} ({', '.join(p)})" for d, p in db_powerful.items()))
+            advice.append("Use a least-privilege login (sql/grant-reader.sql) or pass --allow-powerful-login.")
+        if unread:
+            # Not a sign of too many rights: a lost connection ends here too.
+            same = {}
+            for d, p in unread.items():
+                same.setdefault(p, []).append(d)
+            why.append("could not read the rights of the login in " +
+                       "; ".join(f"{', '.join(ds)} ({p})" for p, ds in same.items()))
+            advice.append("Test the connection first, then check that sql/grant-reader.sql ran without errors.")
+        raise SystemExit("refusing to run: " + "; ".join(why) + ". " + " ".join(advice))
     for db in dbs:
         results["db"][db] = {chk["id"]: run_check(conn, chk, db, full_text) for chk in DB_CHECKS}
     secs = (datetime.datetime.now() - started).total_seconds()
@@ -523,6 +567,9 @@ def render_markdown(data, title="SQL Server Health Check"):
         L.append(f"- Not opened: {', '.join(esc(d) for d in restricted)} (RESTRICTED_USER; this login cannot "
                  "connect, so per-database checks and its rights there were not checked; S41 lists them).")
     L += ["", "## Executive summary", ""]
+    if errors:
+        L += [f"**The assessment is INCOMPLETE: {len(errors)} check(s) could not run, so this summary may miss "
+              "risks.** See Check errors at the end.", ""]
     top = top_findings(findings)
     partial = partial_reads(data)
     incomplete = bool(errors or data["skipped_dbs"] or partial or restricted)
@@ -539,9 +586,6 @@ def render_markdown(data, title="SQL Server Health Check"):
             places = len({f[1] for f in findings if f[0]["id"] == chk["id"]})
             scope = esc(where) if places == 1 else f"{places} places"
             L.append(f"{i}. **{chk['title']}** ({chk['area']}, {chk['severity']}, {scope}): {IMPACT[chk['id']]}")
-    if errors:
-        L += ["", f"Note: {len(errors)} check(s) could not run, so this summary may miss risks. "
-                  "See Check errors at the end."]
     if data["skipped_dbs"]:
         L += ["", f"Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                   "so this summary may miss risks in them."]
@@ -607,7 +651,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     conn = Sqlcmd(a.server, a.user, a.windows_auth, a.trust_cert, a.docker, a.sqlcmd,
                   docker_cmd=a.docker_cmd)
-    data = collect(conn, a.full_query_text, a.allow_powerful_login)
+    data = collect(HangLimit(conn), a.full_query_text, a.allow_powerful_login)
     from .html_report import render_html
     md, counts, errors = render_markdown(data)
     page, _, _ = render_html(data)
