@@ -199,7 +199,7 @@ class HangTests(unittest.TestCase):
         fake, starts = os.path.join(folder, "sqlcmd"), os.path.join(folder, "starts")
         with open(fake, "w") as f:
             f.write('#!/bin/sh\necho x >> "%s"\nexec sleep 60\n' % starts)
-        os.chmod(fake, 0o755)
+        os.chmod(fake, 0o500)
         conn = runner.HangLimit(runner.Sqlcmd("x", windows_auth=True, sqlcmd=fake, timeout=1))
         begin = time.monotonic()
         got = [conn.query("SELECT 1") for _ in range(5)]
