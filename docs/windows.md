@@ -190,7 +190,8 @@ names the database and `AUTO_CLOSE`. The script then switched `AUTO_CLOSE` off f
 **Not covered:**
 
 - A domain login.
-- A remote server, or a server certificate that is checked over a network.
+- A remote server, or a server certificate that is checked over a network. Only a Linux client was tested
+  that way: see [how this was tested](connection-edges.md#how-this-was-tested).
 - Another Windows language.
 - Windows PowerShell 5.1.
 - SQL Server on Windows other than these two, and updates for SQL Server 2022.
