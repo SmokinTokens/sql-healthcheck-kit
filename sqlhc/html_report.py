@@ -112,6 +112,9 @@ def render_html(data, title="SQL Server Health Check"):
     from .summary import IMPACT, top_findings
 
     P.append("<h2>Executive summary</h2>")
+    if errors:
+        P.append(f'<p class="note"><b>The assessment is INCOMPLETE: {len(errors)} check(s) could not run, so this '
+                 "summary may miss risks.</b> See Check errors at the end.</p>")
     top = top_findings(findings)
     partial = partial_reads(data)
     if top:
@@ -128,9 +131,6 @@ def render_html(data, title="SQL Server Health Check"):
                  "do not treat this as a clean result.</p>")
     else:
         P.append("<p>No findings. Nothing in this run needs action; see the context sections below.</p>")
-    if errors:
-        P.append(f"<p>Note: {len(errors)} check(s) could not run, so this summary may miss risks. "
-                 "See Check errors at the end.</p>")
     if data["skipped_dbs"]:
         P.append(f"<p>Note: {len(data['skipped_dbs'])} database(s) were skipped and not checked, "
                  "so this summary may miss risks in them.</p>")

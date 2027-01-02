@@ -353,8 +353,7 @@ class FullRunTests(unittest.TestCase):
         lost = len(remote.DB_CHECKS) - remote.LATE
         self.assertIn("- Check errors in the cut run: %d of %d checks." % (
             lost, len(remote.DB_CHECKS) + len(remote.SERVER_CHECKS)), self.summary)
-        self.assertIn("- The word INCOMPLETE is in report.md: no.", self.summary)
-        self.assertIn("comes after the top findings: yes.", self.summary)
+        self.assertIn("PASS cut-in-database-checks: both reports say INCOMPLETE above the top findings", self.summary)
 
     def test_differences_lists_the_value_that_moves_by_itself(self):
         text = (self.box.out / "differences.md").read_text(encoding="utf-8")
@@ -510,8 +509,15 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(len(judge(hidden)), 2)
         for name in remote.REPORT_FILES[:2]:
             files = written(self.cut_data())
-            files[name] = files[name].replace(b"could not run", b"ran")
-            self.assertEqual(judge(None, files=files), ["both reports say that checks could not run"])
+            page = files[name].decode()
+            at = page.index("The assessment is INCOMPLETE")
+            note = page[at:page.index("risks.", at) + 6]
+            below = page.replace(note, "").replace("## Findings", note + "## Findings").replace(
+                "<h2>Findings", note + "<h2>Findings")
+            self.assertIn(note, below)
+            for bad in (page.replace("INCOMPLETE", "complete"), below):
+                files[name] = bad.encode()
+                self.assertEqual(judge(None, files=files), ["both reports say INCOMPLETE above the top findings"])
 
     SAME = "same finding items as the --docker runs"
 

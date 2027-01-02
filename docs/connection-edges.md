@@ -79,16 +79,22 @@ could not connect or run the privilege probe: Sqlcmd: Error: Microsoft ODBC Driv
 That line alone does not say whether the port, the instance name or a firewall is
 wrong. Use the sqlcmd test above.
 
-**The connection breaks during the run.** What you see depends on the moment. If the first query already
-fails, you get the `could not connect` line above. The lab cut the network at two later places:
+**The connection breaks during the run.** What you see depends on the moment:
 
-- Just before the last server check: `refusing to run: login can change master (probe failed); ...` and no
-  report. `probe failed` means that the collector could not read the rights of the login. A lost
-  connection can give this text too, so test the connection before you change any rights.
-- Just before the fifth database check: the collector still wrote a report, but with exit code 1 and
-  `errors` above 0. The note about the failed checks stands below the top findings, and the list "Check
-  errors" is at the end. Such a report can miss findings. Do not use it: run the check again with a new
-  folder name.
+- The first query already fails: the `could not connect` line above, and no report.
+- It breaks before the collector has read the rights of the login in each database:
+  `refusing to run: could not read the rights of the login in master, msdb, model (...)` and no report. The
+  sqlcmd error stands in the brackets. This text does not say that the login has too many rights, so test
+  the connection before you change any rights.
+- It breaks during the database checks: the collector still writes a report, but with exit code 1 and
+  `errors` above 0. Both report files say `INCOMPLETE` above the top findings, and the list "Check errors"
+  is at the end. Such a report can miss findings. Do not use it: run the check again with a new folder name.
+
+**The server stops answering.** The collector waits 120 seconds for each query. Then it stops `sqlcmd`, and
+that check gets the error `no answer in 120 s, so sqlcmd was stopped`. After two such queries with no good
+answer between them, it sends no more queries: each check that is left gets the error
+`not run: earlier queries got no answer, so no more were sent`. What you get then depends on the moment, as
+above. Two slow checks in a row on a busy server have the same effect, so run the check again at a quiet time.
 
 ## 4. Which sqlcmd to use
 
@@ -126,6 +132,9 @@ client checked the certificate. The result:
   error and no report.
 - The driver cut the network before the last server check: no report. It cut the network before the
   fifth database check: a report with 9 of 84 checks as errors, and 26 findings in place of 31.
+
+The texts for a broken connection in section 3 are newer than that run. They, and the limit for a server
+that does not answer, have offline tests only.
 
 This was Linux to Linux on one machine, not a real network with a firewall. The output of the run is not in
 this repository.

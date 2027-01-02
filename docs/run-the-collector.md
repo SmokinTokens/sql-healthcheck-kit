@@ -98,18 +98,22 @@ It prints one line like this:
 
 - `errors: 0` and exit code 0: done.
 - That line is printed, but `errors` is more than 0 (exit code 1): some checks failed.
-  The report lists them under "Check errors". Read those lines in step 4 (they are raw
-  server messages). If you can fix the cause, run again with a new folder name.
+  The report says `INCOMPLETE` at the top and lists them under "Check errors". Read those
+  lines in step 4 (most are raw server messages). If you can fix the cause, run again with a
+  new folder name.
 - No such line, only an error message: the run did not finish. Do not send that
   folder, even if some files are in it. Common causes are a wrong server name, a wrong
   password, a certificate error (see `--trust-cert`) or a full disk. Fix the cause and
   run again with a new folder name, for example `--out report-myserver-2`.
-- "refusing to run": the collector found that the login has more rights than it needs
-  (for example it is in sysadmin), OR it could not verify the login's rights (a
-  permission probe failed or gave an answer it could not read). No report was written.
-  Read the message: it says which case it is. Use the `hc_reader` login from step 2,
-  check that step 2 finished without errors, and run again. Do not use
-  `--allow-powerful-login`. If it still refuses, ask for help as the start of this guide says.
+- "refusing to run": no report was written. Read the message, because it says which case it is:
+  - "login holds" or "login can change": the login has more rights than it needs (for
+    example it is in sysadmin). Use the `hc_reader` login from step 2.
+  - "could not read the rights of the login": the reason stands in the brackets. It can be a
+    lost connection, so test the connection first (see [Connection problems](connection-edges.md)).
+    Then check that step 2 finished without errors.
+
+  Then run again. Do not use `--allow-powerful-login`. If it still refuses, ask for help as the
+  start of this guide says.
 
 The folder `report-myserver/` now holds three files:
 

@@ -8,13 +8,13 @@
 
 ## Executive summary
 
+**The assessment is INCOMPLETE: 2 check(s) could not run, so this summary may miss risks.** See Check errors at the end.
+
 Top 3 category-prioritized findings (data loss before security, then configuration, then speed):
 
 1. **Databases without a recent full backup (7 days)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no full backup in the last 7 days, so a disk failure or mistake could lose data unless backups are kept another way; confirm coverage with a test restore.
 2. **FULL recovery databases without log backups (24 h)** (Recoverability, high, \(instance\)): For the listed databases, this server's backup history shows no log backup in the last 24 hours, so a failure could lose recent work and the log file may keep growing; confirm actual backup coverage.
 3. **Suspect pages (823/824 errors) in msdb.dbo.suspect_pages** (Integrity, high, \(instance\)): A recorded suspect_pages entry flags possible page damage, but is not proof of a read-error event or current corruption; have a DBA run DBCC CHECKDB, check SQL Server and storage logs, and confirm good backups.
-
-Note: 2 check(s) could not run, so this summary may miss risks. See Check errors at the end.
 
 ## Summary
 
